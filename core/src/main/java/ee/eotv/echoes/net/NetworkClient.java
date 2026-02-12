@@ -12,13 +12,14 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public class NetworkClient {
     private final Client client = new Client();
     private volatile NetMessages.JoinResponse joinResponse;
+    private volatile NetMessages.LobbyJoinedResponse lobbyResponse;
     private volatile NetMessages.StartGame startGame;
     private volatile NetMessages.WorldState latestWorldState;
     private final Queue<NetMessages.EchoEvent> echoEvents = new ConcurrentLinkedQueue<>();
     private final Queue<NetMessages.SoundEvent> soundEvents = new ConcurrentLinkedQueue<>();
     private volatile boolean disconnected = false;
 
-    public void connect(String host, Player.Role role) throws IOException {
+    public void connect(String host) throws IOException {
         Network.register(client.getKryo());
         client.start();
         client.connect(5000, host, Network.TCP_PORT, Network.UDP_PORT);
@@ -27,6 +28,8 @@ public class NetworkClient {
             public void received(Connection connection, Object object) {
                 if (object instanceof NetMessages.JoinResponse) {
                     joinResponse = (NetMessages.JoinResponse) object;
+                } else if (object instanceof NetMessages.LobbyJoinedResponse) {
+                    lobbyResponse = (NetMessages.LobbyJoinedResponse) object;
                 } else if (object instanceof NetMessages.StartGame) {
                     startGame = (NetMessages.StartGame) object;
                 } else if (object instanceof NetMessages.WorldState) {
@@ -42,14 +45,14 @@ public class NetworkClient {
                 disconnected = true;
             }
         });
-
-        NetMessages.JoinRequest join = new NetMessages.JoinRequest();
-        join.role = role;
-        client.sendTCP(join);
     }
 
     public NetMessages.JoinResponse getJoinResponse() {
         return joinResponse;
+    }
+
+    public NetMessages.LobbyJoinedResponse getLobbyResponse() {
+        return lobbyResponse;
     }
 
     public NetMessages.StartGame getStartGame() {
@@ -70,6 +73,19 @@ public class NetworkClient {
 
     public boolean isDisconnected() {
         return disconnected;
+    }
+
+    public void createLobby(Player.Role preferredRole) {
+        NetMessages.CreateLobbyRequest req = new NetMessages.CreateLobbyRequest();
+        req.preferredRole = Player.toNetRole(preferredRole);
+        client.sendTCP(req);
+    }
+
+    public void joinLobby(int lobbyId, Player.Role preferredRole) {
+        NetMessages.JoinLobbyRequest req = new NetMessages.JoinLobbyRequest();
+        req.lobbyId = lobbyId;
+        req.preferredRole = Player.toNetRole(preferredRole);
+        client.sendTCP(req);
     }
 
     public void sendInput(NetMessages.InputState input) {

@@ -16,8 +16,10 @@ import box2dLight.ConeLight;
 import box2dLight.RayHandler;
 import ee.eotv.echoes.world.LevelManager;
 import ee.eotv.echoes.managers.SoundManager;
+import ee.eotv.echoes.net.NetMessages;
 
 public class Player {
+    public static final short CATEGORY_PLAYER = 0x0002;
     public interface ActionListener {
         void onStep(Player player);
         void onLightToggle(Player player, boolean lightOn);
@@ -29,8 +31,21 @@ public class Player {
         STONES
     }
 
+    public static NetMessages.Role toNetRole(Role roleValue) {
+        if (roleValue == null) return NetMessages.Role.FLASHLIGHT;
+        if (roleValue == Role.STONES) return NetMessages.Role.STONES;
+        return NetMessages.Role.FLASHLIGHT;
+    }
+
+    public static Role fromNetRole(NetMessages.Role roleValue) {
+        if (roleValue == null) return Role.FLASHLIGHT;
+        if (roleValue == NetMessages.Role.STONES) return Role.STONES;
+        return Role.FLASHLIGHT;
+    }
+
     private Body body;
     private ConeLight flashlight;
+    private RayHandler rayHandler;
 
     private float walkSpeed = 4.0f;
     private float runSpeed = 8.0f;
@@ -59,11 +74,16 @@ public class Player {
     private boolean facingRight = true;
     private boolean isDowned = false;
     private boolean isFrozen = false;
+    private float flashlightDistance = 45f;
+    private int flashlightRays = 200;
+    private float flashlightCone = 35f;
+    private Color flashlightColor = new Color(1f, 1f, 0.9f, 1f);
 
     // Hoiame nurka meeles, et uuendada valgust render tsüklis
     private float currentAngle = 0f;
 
     public Player(World world, RayHandler rayHandler, float x, float y) {
+        this.rayHandler = rayHandler;
         BodyDef bodyDef = new BodyDef();
         bodyDef.type = BodyDef.BodyType.DynamicBody;
         bodyDef.position.set(x, y);
@@ -73,51 +93,63 @@ public class Player {
 
         CircleShape shape = new CircleShape();
         shape.setRadius(0.4f);
-        body.createFixture(shape, 1.0f);
+        Fixture fixture = body.createFixture(shape, 1.0f);
+        Filter filter = fixture.getFilterData();
+        filter.categoryBits = CATEGORY_PLAYER;
+        fixture.setFilterData(filter);
         shape.dispose();
 
         // VALGUS: Ei kinnita enam kehale (attachToBody puudub), et saaksime ise suunda ja asukohta määrata
-        flashlight = new ConeLight(rayHandler, 200, new Color(1f, 1f, 0.9f, 1f), 45f, x, y, 0, 35f);
-        flashlight.setSoft(true);
-
-        // --- TEKSTUURID JA ANIMATSIOON (KÄSITSI LÕIKAMINE) ---
-        texture = new Texture(Gdx.files.internal("images/characters.png"));
-
-        // SIIN SAAD MUUTA KOORDINAATE, KUI PILT ON NIHES:
-        int frameWidth = 20;  // Ühe kaadri laius
-        int frameHeight = 35; // Ühe kaadri kõrgus
-
-        // Rüütel on 2. reas. (1. rida on 0-15px, 2. rida algab 16px pealt)
-        int startX = 9;
-        int startY = 35;
-        int padding = 12; // Kui piltide vahel on tühimik, suurenda seda (nt 1)
-
-        TextureRegion[] walkFrames = new TextureRegion[4];
-
-        for (int i = 0; i < 4; i++) {
-            walkFrames[i] = new TextureRegion(
-                texture,
-                startX + (i * (frameWidth + padding)),
-                startY,
-                frameWidth,
-                frameHeight
-            );
+        if (rayHandler != null) {
+            createFlashlight(x, y);
         }
 
-        runAnimation = new Animation<>(0.1f, walkFrames);
-        // Seismise pilt on esimene kaader
-        idleFrame = new TextureRegion(texture, startX, startY, frameWidth, frameHeight);
+        // --- TEXTURE/ANIMATION (skip in headless) ---
+        if (Gdx.gl != null) {
+            texture = new Texture(Gdx.files.internal("images/characters.png"));
+
+            int frameWidth = 20;
+            int frameHeight = 35;
+
+            int startX = 9;
+            int startY = 35;
+            int padding = 12;
+
+            TextureRegion[] walkFrames = new TextureRegion[4];
+
+            for (int i = 0; i < 4; i++) {
+                walkFrames[i] = new TextureRegion(
+                    texture,
+                    startX + (i * (frameWidth + padding)),
+                    startY,
+                    frameWidth,
+                    frameHeight
+                );
+            }
+
+            runAnimation = new Animation<>(0.1f, walkFrames);
+            idleFrame = new TextureRegion(texture, startX, startY, frameWidth, frameHeight);
+        }
 
         stateTime = 0f;
     }
 
     public void render(SpriteBatch batch) {
+        if (texture == null || runAnimation == null || idleFrame == null) return;
+        if (!isLightOn && flashlight != null) {
+            flashlight.remove();
+            flashlight = null;
+        } else if (isLightOn && flashlight == null && rayHandler != null) {
+            createFlashlight(body.getPosition().x, body.getPosition().y);
+        }
         stateTime += Gdx.graphics.getDeltaTime();
 
         // 1. Uuendame taskulambi asukohta ja suunda käsitsi
         // See tagab, et valgus püsib täpselt mängija peal ja pöörleb sujuvalt
-        flashlight.setPosition(body.getPosition().x, body.getPosition().y);
-        flashlight.setDirection(currentAngle);
+        if (flashlight != null) {
+            flashlight.setPosition(body.getPosition().x, body.getPosition().y);
+            flashlight.setDirection(currentAngle);
+        }
 
         // 2. Valime õige kaadri (animatsioon või seismine)
         TextureRegion currentFrame;
@@ -202,8 +234,7 @@ public class Player {
         }
 
         if (input.toggleLight && canUseFlashlight() && !isDowned) {
-            isLightOn = !isLightOn;
-            flashlight.setActive(isLightOn);
+            setLightOn(!isLightOn);
             if (actionListener != null) {
                 actionListener.onLightToggle(this, isLightOn);
             } else if (sm != null) {
@@ -253,13 +284,15 @@ public class Player {
             stepTimer += delta;
             float currentInterval = isRunning ? 0.3f : 0.6f;
 
-            runAnimation.setFrameDuration(isRunning ? 0.07f : 0.15f);
+            if (runAnimation != null) {
+                runAnimation.setFrameDuration(isRunning ? 0.07f : 0.15f);
+            }
 
             if (stepTimer >= currentInterval) {
                 float echoRadius = isRunning ? 32f : 18f;
                 Color echoColor = isRunning ?
-                    new Color(0.5f, 0.7f, 1f, 0.5f) :
-                    new Color(0.4f, 0.5f, 0.8f, 0.5f);
+                    new Color(0.5f, 0.7f, 1f, 0.65f) :
+                    new Color(0.4f, 0.5f, 0.8f, 0.6f);
 
                 if (lm != null) {
                     lm.addEcho(body.getPosition().x, body.getPosition().y, echoRadius, echoColor);
@@ -280,9 +313,29 @@ public class Player {
 
     public float getAimAngle() { return currentAngle; }
 
+    public void setAimAngle(float angle) {
+        currentAngle = angle;
+    }
+
+    public void setLightOn(boolean lightOn) {
+        isLightOn = lightOn && canUseFlashlight();
+        if (!isLightOn) {
+            if (flashlight != null) {
+                flashlight.remove();
+                flashlight = null;
+            }
+            return;
+        }
+        if (flashlight == null && rayHandler != null) {
+            createFlashlight(body.getPosition().x, body.getPosition().y);
+        }
+    }
+
     public void setPosition(float x, float y) {
         body.setTransform(x, y, body.getAngle());
-        flashlight.setPosition(x, y); // Uuendame ka valgust koheselt
+        if (flashlight != null) {
+            flashlight.setPosition(x, y); // Uuendame ka valgust koheselt
+        }
     }
 
     public void setNetworkState(float x, float y, float vx, float vy, boolean lightOn, boolean running,
@@ -290,8 +343,7 @@ public class Player {
                                 float aimAngle, Role roleValue, boolean downed) {
         body.setTransform(x, y, body.getAngle());
         body.setLinearVelocity(vx, vy);
-        isLightOn = lightOn && canUseFlashlight(roleValue);
-        flashlight.setActive(isLightOn);
+        setLightOn(lightOn && canUseFlashlight(roleValue));
         isRunning = running;
         isMoving = moving;
         stamina = staminaValue;
@@ -309,8 +361,7 @@ public class Player {
     public void setRole(Role role) {
         this.role = role;
         if (!canUseFlashlight()) {
-            isLightOn = false;
-            flashlight.setActive(false);
+            setLightOn(false);
         }
     }
 
@@ -320,8 +371,7 @@ public class Player {
         isDowned = downed;
         if (isDowned) {
             isRunning = false;
-            flashlight.setActive(false);
-            isLightOn = false;
+            setLightOn(false);
         }
     }
 
@@ -355,6 +405,17 @@ public class Player {
     }
 
     public void dispose() {
-        texture.dispose();
+        if (flashlight != null) {
+            flashlight.remove();
+            flashlight = null;
+        }
+        if (texture != null) texture.dispose();
+    }
+
+    private void createFlashlight(float x, float y) {
+        flashlight = new ConeLight(rayHandler, flashlightRays, flashlightColor, flashlightDistance, x, y, currentAngle, flashlightCone);
+        flashlight.setSoft(true);
     }
 }
+
+

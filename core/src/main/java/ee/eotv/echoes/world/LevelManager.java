@@ -11,6 +11,7 @@ import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.ExitZone;
 import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.Player;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -20,6 +21,7 @@ public class LevelManager {
     public RayHandler rayHandler;
     public WorldContactListener contactListener;
     private ArrayList<PointLight> activeEchoes = new ArrayList<>();
+    private boolean lightingEnabled = true;
 
     // Nimekirjad objektidest
     private ArrayList<Item> items = new ArrayList<>();
@@ -65,14 +67,23 @@ public class LevelManager {
     };
 
     public LevelManager() {
+        this(true);
+    }
+
+    public LevelManager(boolean enableLighting) {
         world = new World(new Vector2(0, 0), true);
         contactListener = new WorldContactListener();
         world.setContactListener(contactListener);
 
-        rayHandler = new RayHandler(world);
-        rayHandler.setAmbientLight(0f, 0f, 0f, 0f);
-        rayHandler.setShadows(true);
-        rayHandler.setBlurNum(1);
+        lightingEnabled = enableLighting;
+        if (enableLighting) {
+            rayHandler = new RayHandler(world);
+            rayHandler.setAmbientLight(0f, 0f, 0f, 0f);
+            rayHandler.setShadows(true);
+            rayHandler.setBlurNum(1);
+        } else {
+            rayHandler = null;
+        }
 
         createLevelFromMap();
         setExitUnlocked(generators.isEmpty());
@@ -108,7 +119,7 @@ public class LevelManager {
     public void setExitUnlocked(boolean unlocked) {
         if (exitUnlocked == unlocked) return;
         exitUnlocked = unlocked;
-        if (exitUnlocked && exitZone != null && exitLight == null) {
+        if (rayHandler != null && exitUnlocked && exitZone != null && exitLight == null) {
             float centerX = exitZone.getBounds().x + exitZone.getBounds().width * 0.5f;
             float centerY = exitZone.getBounds().y + exitZone.getBounds().height * 0.5f;
             exitLight = new PointLight(rayHandler, 64, new Color(1f, 0.95f, 0.8f, 1f), 7f, centerX, centerY);
@@ -207,8 +218,13 @@ public class LevelManager {
     }
 
     public void addEcho(float x, float y, float radius, Color color) {
-        PointLight echo = new PointLight(rayHandler, 64, color, radius, x, y);
+        if (rayHandler == null || !lightingEnabled) return;
+        Color adjusted = new Color(color);
+        adjusted.a *= 0.6f;
+        PointLight echo = new PointLight(rayHandler, 64, adjusted, radius, x, y);
+        echo.setContactFilter((short) 0x0001, (short) 0, (short) ~Player.CATEGORY_PLAYER);
         echo.setSoft(true);
+        echo.setXray(false);
         activeEchoes.add(echo);
     }
 
@@ -236,6 +252,16 @@ public class LevelManager {
     public void dispose() {
         if (exitLight != null) exitLight.remove();
         world.dispose();
-        rayHandler.dispose();
+        if (rayHandler != null) {
+            rayHandler.dispose();
+        }
+    }
+
+    public boolean isLightingEnabled() {
+        return lightingEnabled && rayHandler != null;
+    }
+
+    public void setLightingEnabled(boolean enabled) {
+        lightingEnabled = enabled;
     }
 }
