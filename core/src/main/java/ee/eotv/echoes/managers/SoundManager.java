@@ -72,7 +72,7 @@ public class SoundManager implements Disposable {
 
     public void playStep(float volume) {
         if (stepSound != null) {
-            long id = stepSound.play(volume);
+            long id = stepSound.play(scaleSfx(volume));
             stepSound.setPitch(id, MathUtils.random(0.9f, 1.1f));
         }
     }
@@ -82,7 +82,7 @@ public class SoundManager implements Disposable {
     }
 
     public void playThrow(float volume) {
-        if (throwSound != null) throwSound.play(volume);
+        if (throwSound != null) throwSound.play(scaleSfx(volume));
     }
 
     public void playHit() {
@@ -90,7 +90,7 @@ public class SoundManager implements Disposable {
     }
 
     public void playHit(float volume) {
-        if (hitSound != null) hitSound.play(volume);
+        if (hitSound != null) hitSound.play(scaleSfx(volume));
     }
 
     public void playCollect() {
@@ -98,7 +98,7 @@ public class SoundManager implements Disposable {
     }
 
     public void playCollect(float volume) {
-        if (collectSound != null) collectSound.play(volume);
+        if (collectSound != null) collectSound.play(scaleSfx(volume));
     }
 
     public void playDoor() {
@@ -106,7 +106,7 @@ public class SoundManager implements Disposable {
     }
 
     public void playDoor(float volume) {
-        if (doorSound != null) doorSound.play(volume);
+        if (doorSound != null) doorSound.play(scaleSfx(volume));
     }
 
     public void playLightOn() {
@@ -114,7 +114,7 @@ public class SoundManager implements Disposable {
     }
 
     public void playLightOn(float volume) {
-        if (lightOnSound != null) lightOnSound.play(volume);
+        if (lightOnSound != null) lightOnSound.play(scaleSfx(volume));
     }
 
     public void playLightOff() {
@@ -122,24 +122,42 @@ public class SoundManager implements Disposable {
     }
 
     public void playLightOff(float volume) {
-        if (lightOffSound != null) lightOffSound.play(volume);
+        if (lightOffSound != null) lightOffSound.play(scaleSfx(volume));
     }
 
     // --- UUS: Click meetod ---
     public void playClick() {
-        if (clickSound != null) clickSound.play(1.0f);
+        if (clickSound != null) clickSound.play(scaleSfx(1.0f));
     }
 
     // --- UUS: Menüü muusika meetodid ---
     public void playMenuMusic() {
         if (menuMusic != null) {
+            menuMusic.setLooping(true); // Paneb kordama
+            menuMusic.setVolume(scaleMusic(1f));
             // Kontrollime, et muusika juba ei käiks, et vältida topeltkäivitamist
             if (!menuMusic.isPlaying()) {
-                menuMusic.setLooping(true); // Paneb kordama
-                menuMusic.setVolume(1f);  // Helitugevus (soovi korral muuda)
                 menuMusic.play();
             }
         }
+    }
+
+    public void refreshVolumes() {
+        if (menuMusic != null && menuMusic.isPlaying()) {
+            menuMusic.setVolume(scaleMusic(1f));
+        }
+    }
+
+    private float scaleSfx(float baseVolume) {
+        return clamp01(baseVolume) * SettingsManager.getMasterVolume() * SettingsManager.getSfxVolume();
+    }
+
+    private float scaleMusic(float baseVolume) {
+        return clamp01(baseVolume) * SettingsManager.getMasterVolume() * SettingsManager.getMusicVolume();
+    }
+
+    private float clamp01(float value) {
+        return Math.max(0f, Math.min(1f, value));
     }
 
     public void stopMenuMusic() {
