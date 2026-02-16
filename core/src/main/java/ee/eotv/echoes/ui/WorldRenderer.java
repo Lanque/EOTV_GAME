@@ -5,7 +5,12 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import ee.eotv.echoes.entities.*;
+import com.badlogic.gdx.math.MathUtils;
+import ee.eotv.echoes.entities.Door;
+import ee.eotv.echoes.entities.Enemy;
+import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.Item;
+import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.world.LevelManager;
 
@@ -14,6 +19,9 @@ public class WorldRenderer {
     private final SpriteBatch batch;
     private final ShapeRenderer shapeRenderer;
     private final LevelManager levelManager;
+    private final ParticleEffects particleEffects;
+    private float shakeTimeRemaining = 0f;
+    private float shakeIntensity = 0f;
 
     // Set this to false if you're using door tiles instead of shapes
     private boolean renderDoorShapes = false;
@@ -22,6 +30,7 @@ public class WorldRenderer {
         this.batch = batch;
         this.levelManager = levelManager;
         this.shapeRenderer = new ShapeRenderer();
+        this.particleEffects = new ParticleEffects();
     }
 
     public void render(
@@ -34,7 +43,15 @@ public class WorldRenderer {
         Gdx.gl.glClearColor(0, 0, 0, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
+        float delta = Gdx.graphics.getDeltaTime();
+        updateShake(delta);
         camera.position.set(localPlayer.getPosition(), 0);
+        if (shakeTimeRemaining > 0f) {
+            float t = shakeTimeRemaining / 0.08f;
+            float scale = Math.max(0f, t);
+            camera.position.x += MathUtils.random(-shakeIntensity, shakeIntensity) * scale;
+            camera.position.y += MathUtils.random(-shakeIntensity, shakeIntensity) * scale;
+        }
         camera.update();
 
         // ===== STEP 1: RENDER MAP AT FULL BRIGHTNESS =====
@@ -127,6 +144,34 @@ public class WorldRenderer {
         shapeRenderer.end();
 
         Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    public void spawnStoneImpactParticles(float x, float y, boolean enemyHit) {
+        spawnStoneImpactParticles(x, y, enemyHit, true);
+    }
+
+    public void spawnStoneThrowParticles(float x, float y, float dirX, float dirY) {
+        particleEffects.spawnStoneThrowEffect(x, y, dirX, dirY);
+    }
+
+    public void spawnStoneFlightTrail(float x, float y, float vx, float vy) {
+        particleEffects.spawnStoneFlightTrail(x, y, vx, vy);
+    }
+
+    public void spawnStoneImpactParticles(float x, float y, boolean enemyHit, boolean withShake) {
+        particleEffects.spawnStoneImpact(
+            x, y, enemyHit ? ParticleEffects.ImpactType.ENEMY_DARK : ParticleEffects.ImpactType.WORLD_DUST
+        );
+        if (withShake) {
+            shakeTimeRemaining = 0.08f;
+            shakeIntensity = enemyHit ? 0.09f : 0.06f;
+        }
+    }
+
+    private void updateShake(float delta) {
+        if (shakeTimeRemaining <= 0f) return;
+        shakeTimeRemaining -= delta;
+        if (shakeTimeRemaining < 0f) shakeTimeRemaining = 0f;
     }
 
     public void dispose() {

@@ -18,16 +18,21 @@ import java.util.Iterator;
 
 public class StoneManager {
     public interface StoneImpactListener {
-        void onStoneImpact(float x, float y, float radius, Color color);
+        void onStoneImpact(float x, float y, float radius, Color color, boolean enemyHit);
     }
 
     public interface StoneThrowListener {
-        void onStoneThrow(float x, float y);
+        void onStoneThrow(float x, float y, float dirX, float dirY, float power);
+    }
+
+    public interface StoneFlightListener {
+        void onStoneFlight(float x, float y, float vx, float vy);
     }
 
     private class Stone {
         Body body;
         float timeAlive = 0;
+        float trailTimer = 0;
         // boolean echoed = false; // Seda pole enam vaja, sest kivi kaob kohe
         public Stone(Body b) { this.body = b; }
     }
@@ -43,6 +48,7 @@ public class StoneManager {
     public boolean isCharging = false;
     private StoneImpactListener impactListener;
     private StoneThrowListener throwListener;
+    private StoneFlightListener flightListener;
 
     public StoneManager(World world, LevelManager lm, SoundManager sm) {
         this.world = world;
@@ -58,6 +64,10 @@ public class StoneManager {
         this.throwListener = listener;
     }
 
+    public void setFlightListener(StoneFlightListener listener) {
+        this.flightListener = listener;
+    }
+
     public void handleInput(Player p, Camera cam) {
         if (!p.canThrowStones()) return;
         if (Gdx.input.isButtonPressed(Input.Buttons.LEFT) && p.ammo > 0) {
@@ -66,7 +76,10 @@ public class StoneManager {
         } else if (isCharging) {
             throwStone(p, cam, currentPower);
             if (throwListener != null) {
-                throwListener.onStoneThrow(p.getPosition().x, p.getPosition().y);
+                Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
+                cam.unproject(mouse);
+                Vector2 dir = new Vector2(mouse.x - p.getPosition().x, mouse.y - p.getPosition().y).nor();
+                throwListener.onStoneThrow(p.getPosition().x, p.getPosition().y, dir.x, dir.y, currentPower);
             } else if (soundManager != null) {
                 soundManager.playThrow();
             }
@@ -129,7 +142,7 @@ public class StoneManager {
         throwStoneAt(pos, dir, Math.min(power, maxPower));
         p.ammo--;
         if (throwListener != null) {
-            throwListener.onStoneThrow(pos.x, pos.y);
+            throwListener.onStoneThrow(pos.x, pos.y, dir.x, dir.y, Math.min(power, maxPower));
         } else if (soundManager != null) {
             soundManager.playThrow();
         }
@@ -151,7 +164,8 @@ public class StoneManager {
         b.createFixture(fdef);
         s.dispose();
 
-        b.applyLinearImpulse(dir.scl(power), b.getWorldCenter(), true);
+        Vector2 impulse = new Vector2(dir).scl(power);
+        b.applyLinearImpulse(impulse, b.getWorldCenter(), true);
         stones.add(new Stone(b));
     }
 
@@ -160,6 +174,14 @@ public class StoneManager {
         while (iter.hasNext()) {
             Stone s = iter.next();
             s.timeAlive += delta;
+            s.trailTimer += delta;
+
+            if (flightListener != null && s.trailTimer >= 0.03f) {
+                s.trailTimer = 0f;
+                Vector2 pos = s.body.getPosition();
+                Vector2 vel = s.body.getLinearVelocity();
+                flightListener.onStoneFlight(pos.x, pos.y, vel.x, vel.y);
+            }
 
             // Kui kivi on lennanud 0.6 sekundit (maandub)
             if (s.timeAlive > 0.6f) {
@@ -169,6 +191,7 @@ public class StoneManager {
                 Color echoColor = new Color(0.4f, 0.7f, 1f, 1f);
                 levelManager.addEcho(echoX, echoY, 15f, echoColor);
                 if (impactListener == null && soundManager != null) soundManager.playHit();
+                boolean enemyHit = didImpactHitEnemy(echoX, echoY);
 
                 if (levelManager != null) {
                     for (ee.eotv.echoes.entities.Enemy enemy : levelManager.getEnemies()) {
@@ -178,7 +201,7 @@ public class StoneManager {
                     }
                 }
                 if (impactListener != null) {
-                    impactListener.onStoneImpact(echoX, echoY, 15f, echoColor);
+                    impactListener.onStoneImpact(echoX, echoY, 15f, echoColor, enemyHit);
                 }
 
                 // 2. MUUDA KOHE KORJATAVAKS ESEMEKS
@@ -190,5 +213,17 @@ public class StoneManager {
                 iter.remove();
             }
         }
+    }
+
+    private boolean didImpactHitEnemy(float x, float y) {
+        if (levelManager == null) return false;
+        final float hitRadius = 0.8f;
+        for (ee.eotv.echoes.entities.Enemy enemy : levelManager.getEnemies()) {
+            if (!enemy.isActive()) continue;
+            if (enemy.getPosition().dst(x, y) <= hitRadius) {
+                return true;
+            }
+        }
+        return false;
     }
 }

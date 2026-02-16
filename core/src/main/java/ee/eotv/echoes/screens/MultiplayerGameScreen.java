@@ -22,6 +22,7 @@ import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import com.badlogic.gdx.utils.TimeUtils;
 import ee.eotv.echoes.Main;
 import ee.eotv.echoes.entities.Door;
+import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Player;
@@ -230,6 +231,8 @@ public class MultiplayerGameScreen implements Screen {
                 throwStone.targetY = mouse.y;
                 throwStone.power = currentPower;
                 client.sendThrow(throwStone);
+                Vector2 dir = new Vector2(mouse.x - localPlayer.getPosition().x, mouse.y - localPlayer.getPosition().y).nor();
+                worldRenderer.spawnStoneThrowParticles(localPlayer.getPosition().x, localPlayer.getPosition().y, dir.x, dir.y);
                 currentPower = 0f;
                 isCharging = false;
             }
@@ -384,8 +387,36 @@ public class MultiplayerGameScreen implements Screen {
         Queue<NetMessages.SoundEvent> sounds = client.getSoundEvents();
         NetMessages.SoundEvent event;
         while ((event = sounds.poll()) != null) {
+            if (event.type == NetMessages.SoundType.THROW) {
+                Vector2 dir = estimateThrowDirection(event.x, event.y);
+                worldRenderer.spawnStoneThrowParticles(event.x, event.y, dir.x, dir.y);
+            }
+            if (event.type == NetMessages.SoundType.HIT) {
+                boolean localImpact = localPlayer != null && localPlayer.getPosition().dst(event.x, event.y) <= 9f;
+                worldRenderer.spawnStoneImpactParticles(event.x, event.y, isEnemyImpact(event.x, event.y), localImpact);
+            }
             playSoundWithDistance(event.type, event.x, event.y);
         }
+    }
+
+    private Vector2 estimateThrowDirection(float x, float y) {
+        Player source = localPlayer;
+        if (remotePlayer != null && remotePlayer.getPosition().dst(x, y) < localPlayer.getPosition().dst(x, y)) {
+            source = remotePlayer;
+        }
+        float angleRad = source.getAimAngle() * com.badlogic.gdx.math.MathUtils.degreesToRadians;
+        return new Vector2(com.badlogic.gdx.math.MathUtils.cos(angleRad), com.badlogic.gdx.math.MathUtils.sin(angleRad));
+    }
+
+    private boolean isEnemyImpact(float x, float y) {
+        final float hitRadius = 0.8f;
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!enemy.isActive()) continue;
+            if (enemy.getPosition().dst(x, y) <= hitRadius) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Player.Role oppositeRole(Player.Role role) {

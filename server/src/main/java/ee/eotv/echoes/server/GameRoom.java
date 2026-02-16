@@ -61,7 +61,7 @@ public class GameRoom {
         this.levelManager = new LevelManager(false);
         this.stoneManager = new StoneManager(levelManager.world, levelManager, null);
         this.stoneManager.setImpactListener(this::sendStoneImpact);
-        this.stoneManager.setThrowListener((x, y) -> sendSoundEvent(NetMessages.SoundType.THROW, x, y));
+        this.stoneManager.setThrowListener((x, y, dirX, dirY, power) -> sendSoundEvent(NetMessages.SoundType.THROW, x, y));
 
         this.hostPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, 2, 25);
         this.hostPlayerEntity.setActionListener(createActionListener());
@@ -521,7 +521,7 @@ public class GameRoom {
         sendEchoEvent(player.getPosition().x, player.getPosition().y, radius, color);
     }
 
-    private void sendStoneImpact(float x, float y, float radius, Color color) {
+    private void sendStoneImpact(float x, float y, float radius, Color color, boolean enemyHit) {
         sendEchoEvent(x, y, radius, color);
         sendSoundEvent(NetMessages.SoundType.HIT, x, y);
     }
