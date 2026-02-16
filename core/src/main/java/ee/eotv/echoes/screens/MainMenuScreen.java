@@ -19,6 +19,7 @@ import ee.eotv.echoes.Main;
 import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.managers.SoundManager; // UUS IMPORT
 import ee.eotv.echoes.screens.MultiplayerMenuScreen;
+import ee.eotv.echoes.screens.SettingsScreen;
 
 public class MainMenuScreen implements Screen {
     private final Main game;
@@ -27,12 +28,16 @@ public class MainMenuScreen implements Screen {
     private SoundManager soundManager; // UUS: Helihaldur
 
     public MainMenuScreen(Main game) {
+        this(game, null);
+    }
+
+    public MainMenuScreen(Main game, SoundManager sharedSoundManager) {
         this.game = game;
         stage = new Stage(new ScreenViewport());
         Gdx.input.setInputProcessor(stage);
 
         // Initsialiseerime helid ja paneme muusika käima
-        soundManager = new SoundManager();
+        soundManager = (sharedSoundManager != null) ? sharedSoundManager : new SoundManager();
         soundManager.playMenuMusic();
 
         createMenu();
@@ -54,6 +59,15 @@ public class MainMenuScreen implements Screen {
                 soundManager.playClick(); // Mängi klikki
                 soundManager.stopMenuMusic(); // Peata muusika enne mängu minekut
                 game.setScreen(new GameScreen(game, false));
+            }
+        });
+
+        TextButton settingsBtn = new TextButton("SETTINGS", skin);
+        settingsBtn.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                soundManager.playClick();
+                game.setScreen(new SettingsScreen(game, soundManager));
             }
         });
 
@@ -93,6 +107,7 @@ public class MainMenuScreen implements Screen {
         table.add(newGameBtn).width(200).height(50).pad(10).row();
         table.add(loadGameBtn).width(200).height(50).pad(10).row();
         table.add(multiplayerBtn).width(200).height(50).pad(10).row();
+        table.add(settingsBtn).width(200).height(50).pad(10).row();
         table.add(exitBtn).width(200).height(50).pad(10);
 
         stage.addActor(table);
