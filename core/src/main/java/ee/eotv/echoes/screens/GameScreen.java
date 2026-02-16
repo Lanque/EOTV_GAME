@@ -84,6 +84,15 @@ public class GameScreen implements Screen {
 
         soundManager = new SoundManager();
         stoneManager = new StoneManager(levelManager.world, levelManager, soundManager);
+        stoneManager.setImpactListener((x, y, radius, color, enemyHit) -> {
+            soundManager.playHit();
+            worldRenderer.spawnStoneImpactParticles(x, y, enemyHit);
+        });
+        stoneManager.setThrowListener((x, y, dirX, dirY, power) -> {
+            soundManager.playThrow();
+            worldRenderer.spawnStoneThrowParticles(x, y, dirX, dirY);
+        });
+        stoneManager.setFlightListener((x, y, vx, vy) -> worldRenderer.spawnStoneFlightTrail(x, y, vx, vy));
 
         hud = new Hud();
         overlayFont = new BitmapFont();
@@ -446,5 +455,3 @@ public class GameScreen implements Screen {
         }
     }
 }
-
-
