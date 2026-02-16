@@ -9,7 +9,6 @@ import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
-import ee.eotv.echoes.world.LevelManager;
 
 import java.util.ArrayList;
 import java.util.Iterator;

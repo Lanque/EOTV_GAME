@@ -30,7 +30,7 @@ import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.NetworkClient;
 import ee.eotv.echoes.ui.Hud;
-import ee.eotv.echoes.ui.WorldRenderer; // UUS IMPORT
+import ee.eotv.echoes.ui.WorldRenderer;
 import ee.eotv.echoes.world.LevelManager;
 
 import java.util.Queue;

@@ -14,9 +14,9 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.physics.box2d.*;
 import box2dLight.ConeLight;
 import box2dLight.RayHandler;
-import ee.eotv.echoes.world.LevelManager;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.net.NetMessages;
+import ee.eotv.echoes.world.LevelManager;
 
 public class Player {
     public static final short CATEGORY_PLAYER = 0x0002;
@@ -74,9 +74,9 @@ public class Player {
     private boolean facingRight = true;
     private boolean isDowned = false;
     private boolean isFrozen = false;
-    private float flashlightDistance = 45f;
-    private int flashlightRays = 200;
-    private float flashlightCone = 35f;
+    private float flashlightDistance = 10f;
+    private int flashlightRays = 64;
+    private float flashlightCone = 30f;
     private Color flashlightColor = new Color(1f, 1f, 0.9f, 1f);
 
     // Hoiame nurka meeles, et uuendada valgust render tsüklis

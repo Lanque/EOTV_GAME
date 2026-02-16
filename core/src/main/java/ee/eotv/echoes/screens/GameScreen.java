@@ -11,6 +11,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
@@ -27,7 +28,7 @@ import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.world.LevelManager;
 import ee.eotv.echoes.ui.Hud;
-import ee.eotv.echoes.ui.WorldRenderer; // <--- UUS IMPORT (Vajalik!)
+import ee.eotv.echoes.ui.WorldRenderer;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.SaveManager;
 
@@ -38,7 +39,7 @@ public class GameScreen implements Screen {
     private final Main game;
 
     private LevelManager levelManager;
-    private WorldRenderer worldRenderer; // <--- UUS: Renderdaja muutuja
+    private WorldRenderer worldRenderer;
     private Player player;
 
     private StoneManager stoneManager;
@@ -73,8 +74,9 @@ public class GameScreen implements Screen {
         // --- UUS: Loome renderdaja ---
         worldRenderer = new WorldRenderer(game.batch, levelManager);
 
-        // MÄNGIJA START
-        player = new Player(levelManager.world, levelManager.rayHandler, 2, 25);
+        // MÄNGIJA START - Use spawn position from Tiled
+        Vector2 spawnPos = levelManager.getPlayerSpawnPosition();
+        player = new Player(levelManager.world, levelManager.rayHandler, spawnPos.x, spawnPos.y);
         player.setRole(Player.Role.ALL); // Üksikmängus on tal kõik asjad
 
         // ZOMBID (Debug info Main klassile, nagu sul oli)
@@ -128,6 +130,10 @@ public class GameScreen implements Screen {
                     stoneManager.handleInput(player, camera);
                 }
                 levelManager.update(delta);
+
+                // CHECK IF GENERATORS ARE DONE AND AUTO-OPEN EXIT DOOR
+                levelManager.checkGeneratorCompletion();
+
                 stoneManager.update(delta);
 
                 // Vaenlaste AI
@@ -446,5 +452,3 @@ public class GameScreen implements Screen {
         }
     }
 }
-
-
