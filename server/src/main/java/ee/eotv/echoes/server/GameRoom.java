@@ -26,6 +26,9 @@ public class GameRoom {
     private static final float GENERATOR_REPAIR_TIME = 10f;
     private static final float GENERATOR_REPAIR_RANGE = 1.2f;
 
+    // FIX: Small offset so the two players don't spawn on top of each other
+    private static final float SPAWN_OFFSET_X = 1.5f;
+
     public final int id;
     private final Connection hostConnection;
     private Connection guestConnection;
@@ -64,7 +67,12 @@ public class GameRoom {
         this.stoneManager.setImpactListener(this::sendStoneImpact);
         this.stoneManager.setThrowListener((x, y, dirX, dirY, power) -> sendSoundEvent(NetMessages.SoundType.THROW, x, y));
 
-        this.hostPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, 2, 25);
+        // FIX: Use the spawn position read from the map instead of hardcoded (2, 25)
+        float spawnX = levelManager.getPlayerSpawnX();
+        float spawnY = levelManager.getPlayerSpawnY();
+        System.out.println("Host player spawning at map spawn: " + spawnX + ", " + spawnY);
+
+        this.hostPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, spawnX, spawnY);
         this.hostPlayerEntity.setActionListener(createActionListener());
         this.players.put(HOST_ID, hostPlayerEntity);
     }
@@ -99,7 +107,12 @@ public class GameRoom {
             guestRole = role;
         }
 
-        guestPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, 4, 25);
+        // FIX: Use the spawn position read from the map, offset slightly so players don't overlap
+        float spawnX = levelManager.getPlayerSpawnX();
+        float spawnY = levelManager.getPlayerSpawnY();
+        System.out.println("Guest player spawning at map spawn (+ offset): " + (spawnX + SPAWN_OFFSET_X) + ", " + spawnY);
+
+        guestPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, spawnX + SPAWN_OFFSET_X, spawnY);
         guestPlayerEntity.setActionListener(createActionListener());
         players.put(GUEST_ID, guestPlayerEntity);
 
@@ -515,15 +528,24 @@ public class GameRoom {
     }
 
     private void sendEchoForStep(Player player) {
-        float radius = player.isRunning ? 24f : 18f;
+        float radius = player.isRunning ? 8f : 4f;
         Color color = player.isRunning
-            ? new Color(0.5f, 0.7f, 1f, 0.7f)
-            : new Color(0.4f, 0.5f, 0.8f, 0.65f);
+            ? new Color(0.5f, 0.7f, 1f, 0.4f)
+            : new Color(0.4f, 0.5f, 0.8f, 0.35f);
         sendEchoEvent(player.getPosition().x, player.getPosition().y, radius, color);
     }
 
     private void sendStoneImpact(float x, float y, float radius, Color color, boolean enemyHit) {
-        sendEchoEvent(x, y, radius, color);
+        NetMessages.EchoEvent event = new NetMessages.EchoEvent();
+        event.x = x;
+        event.y = y;
+        event.radius = radius;
+        event.r = color.r;
+        event.g = color.g;
+        event.b = color.b;
+        event.a = color.a;
+        event.isStoneImpact = true;  // ← ADD THIS LINE
+        broadcastTCP(event);
         sendSoundEvent(NetMessages.SoundType.HIT, x, y);
     }
 

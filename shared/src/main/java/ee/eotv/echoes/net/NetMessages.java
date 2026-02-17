@@ -139,6 +139,7 @@ public class NetMessages {
         public float g;
         public float b;
         public float a;
+        public boolean isStoneImpact = false;
     }
 
     public static class SoundEvent {

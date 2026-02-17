@@ -379,7 +379,12 @@ public class MultiplayerGameScreen implements Screen {
         Queue<NetMessages.EchoEvent> echoes = client.getEchoEvents();
         NetMessages.EchoEvent event;
         while ((event = echoes.poll()) != null) {
-            levelManager.addEcho(event.x, event.y, event.radius, new Color(event.r, event.g, event.b, event.a));
+            Color c = new Color(event.r, event.g, event.b, event.a);
+            if (event.isStoneImpact) {
+                levelManager.addStoneEcho(event.x, event.y, event.radius, c);
+            } else {
+                levelManager.addEcho(event.x, event.y, event.radius, c);
+            }
         }
     }
 

@@ -6,9 +6,6 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.maps.MapLayer;
 import com.badlogic.gdx.maps.objects.RectangleMapObject;
 import com.badlogic.gdx.maps.tiled.TiledMap;
-import com.badlogic.gdx.maps.tiled.TiledMapTile;
-import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
-import com.badlogic.gdx.maps.tiled.TiledMapTileSet;
 import com.badlogic.gdx.maps.tiled.TmxMapLoader;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -17,10 +14,9 @@ import box2dLight.PointLight;
 import box2dLight.RayHandler;
 import ee.eotv.echoes.entities.*;
 import java.util.ArrayList;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.Gdx;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -32,7 +28,15 @@ public class LevelManager {
     public RayHandler rayHandler;
     public WorldContactListener contactListener;
 
+    // Footstep echoes — fade out quickly, no trail
     private ArrayList<PointLight> activeEchoes = new ArrayList<>();
+
+    // Stone impact echoes — stay bright for 1 second, then fade gradually
+    private ArrayList<PointLight> stoneEchoes = new ArrayList<>();
+    private ArrayList<Float>      stoneEchoTimers = new ArrayList<>();
+    private static final float    STONE_ECHO_HOLD_TIME = 1.0f;  // seconds at full brightness
+    private static final float    STONE_ECHO_FADE_TIME = 0.6f;  // seconds to fade out after hold
+
     private boolean lightingEnabled = true;
 
     private ArrayList<Item> items = new ArrayList<>();
@@ -67,13 +71,8 @@ public class LevelManager {
 
         for (int i = 0; i < map.getLayers().getCount(); i++) {
             String name = map.getLayers().get(i).getName();
-            if (name.equals("floor")) {
-                layers[layerCount++] = i;
-            } else if (name.equals("wall")) {
-                layers[layerCount++] = i;
-            } else if (name.equals("dungeon")) {
-                layers[layerCount++] = i;
-            } else if (name.equals("doors")) {
+            if (name.equals("floor") || name.equals("wall") ||
+                name.equals("dungeon") || name.equals("doors")) {
                 layers[layerCount++] = i;
             }
         }
@@ -83,7 +82,6 @@ public class LevelManager {
             System.arraycopy(layers, 0, finalLayers, 0, layerCount);
             mapRenderer.render(finalLayers);
         } else {
-            System.out.println("No specific layers found, rendering all layers");
             mapRenderer.render();
         }
     }
@@ -96,7 +94,7 @@ public class LevelManager {
         lightingEnabled = enableLighting;
 
         if (enableLighting) {
-            // CLIENT: load with full graphics
+            // CLIENT: load with full graphics via libGDX (handles Y-flip automatically)
             try {
                 map = new TmxMapLoader().load("maps/level1.tmx");
                 System.out.println("Map loaded successfully!");
@@ -105,11 +103,13 @@ public class LevelManager {
                 e.printStackTrace();
             }
 
-            mapRenderer = new OrthogonalTiledMapRenderer(map, 1/32f);
+            mapRenderer = new OrthogonalTiledMapRenderer(map, 1 / 32f);
             System.out.println("Map renderer created with unit scale: 1/32");
 
             rayHandler = new RayHandler(world);
-            rayHandler.setAmbientLight(0.02f, 0.02f, 0.05f, 0.3f);
+            RayHandler.useDiffuseLight(true);
+            RayHandler.setGammaCorrection(true);
+            rayHandler.setAmbientLight(0.02f, 0.02f, 0.02f, 0.02f);
             rayHandler.setShadows(true);
 
             loadWalls();
@@ -125,53 +125,121 @@ public class LevelManager {
         try {
             File file = new File(path);
             if (!file.exists()) {
-                System.err.println("Map file not found: " + path);
+                String[] alternates = {
+                    "maps/level1.tmx",
+                    "../assets/maps/level1.tmx",
+                    "server/assets/maps/level1.tmx"
+                };
+                for (String alt : alternates) {
+                    File f = new File(alt);
+                    if (f.exists()) { file = f; break; }
+                }
+            }
+            if (!file.exists()) {
+                System.err.println("Map file not found! Tried: " + path);
+                System.err.println("Working directory: " + new File(".").getAbsolutePath());
                 return;
             }
+
+            System.out.println("Loading server map from: " + file.getAbsolutePath());
 
             DocumentBuilder builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
             Document doc = builder.parse(file);
             doc.getDocumentElement().normalize();
 
-            float mapHeightPx = 40 * 32f; // 40 tiles * 32px = 1280px
+            Element mapElement = doc.getDocumentElement();
+            int mapHeightTiles = Integer.parseInt(mapElement.getAttribute("height"));
+            int tileHeight     = Integer.parseInt(mapElement.getAttribute("tileheight"));
+            float mapHeightPx  = mapHeightTiles * tileHeight;
 
-            NodeList objectGroups = doc.getElementsByTagName("objectgroup");
-            for (int g = 0; g < objectGroups.getLength(); g++) {
-                Element group = (Element) objectGroups.item(g);
+            System.out.println("Map: " + mapElement.getAttribute("width") + "x" + mapHeightTiles
+                + " tiles, tilesize=" + mapElement.getAttribute("tilewidth") + "x" + tileHeight
+                + ", totalHeightPx=" + mapHeightPx);
+
+            NodeList allGroups = doc.getElementsByTagName("objectgroup");
+            System.out.println("Found " + allGroups.getLength() + " objectgroup(s):");
+            for (int g = 0; g < allGroups.getLength(); g++) {
+                Element grp = (Element) allGroups.item(g);
+                System.out.println("  -> '" + grp.getAttribute("name") + "'");
+            }
+
+            for (int g = 0; g < allGroups.getLength(); g++) {
+                Element group = (Element) allGroups.item(g);
                 String groupName = group.getAttribute("name");
 
-                NodeList objects = group.getElementsByTagName("object");
-                for (int i = 0; i < objects.getLength(); i++) {
-                    Element obj = (Element) objects.item(i);
+                NodeList childNodes = group.getChildNodes();
+                int objCount = 0;
 
-                    float x = Float.parseFloat(obj.getAttribute("x"));
-                    float y = Float.parseFloat(obj.getAttribute("y"));
-                    float w = obj.hasAttribute("width") ? Float.parseFloat(obj.getAttribute("width")) : 0;
-                    float h = obj.hasAttribute("height") ? Float.parseFloat(obj.getAttribute("height")) : 0;
+                for (int i = 0; i < childNodes.getLength(); i++) {
+                    Node node = childNodes.item(i);
+                    if (node.getNodeType() != Node.ELEMENT_NODE) continue;
+                    Element obj = (Element) node;
+                    if (!obj.getTagName().equals("object")) continue;
+
+                    String xStr = obj.getAttribute("x");
+                    String yStr = obj.getAttribute("y");
+                    if (xStr.isEmpty() || yStr.isEmpty()) continue;
+
+                    float x = Float.parseFloat(xStr);
+                    float y = Float.parseFloat(yStr);
+                    float w = obj.hasAttribute("width")  ? Float.parseFloat(obj.getAttribute("width"))  : 0f;
+                    float h = obj.hasAttribute("height") ? Float.parseFloat(obj.getAttribute("height")) : 0f;
+
                     String name = obj.getAttribute("name");
-
-                    float ww = w / 32f;
-                    float wh = h / 32f;
-                    float wx = x / 32f;
-                    float wy;
-
-                    if (groupName.equals("Walls")) {
-                        wy = (mapHeightPx - y - h) / 32f;
-                        createWall(wx, wy, ww, wh);
-                    } else if (groupName.equals("Spawns")) {
-                        wy = (mapHeightPx - y) / 32f;
-                        if (name != null && !name.isEmpty()) {
-                            handleSpawn(name, wx, wy, ww, wh, null);
+                    if (name == null || name.isEmpty()) {
+                        name = obj.getAttribute("class");
+                    }
+                    if (name == null || name.isEmpty()) {
+                        NodeList props = obj.getElementsByTagName("property");
+                        for (int p = 0; p < props.getLength(); p++) {
+                            Element prop = (Element) props.item(p);
+                            String propName = prop.getAttribute("name");
+                            if ("type".equalsIgnoreCase(propName) || "class".equalsIgnoreCase(propName)) {
+                                name = prop.getAttribute("value");
+                                break;
+                            }
                         }
                     }
+
+                    float wx = x / 32f;
+                    float ww = w / 32f;
+                    float wh = h / 32f;
+                    float wy = (mapHeightPx - y - h) / 32f;
+
+                    if (groupName.equals("Walls")) {
+                        createWall(wx, wy, ww, wh);
+                        objCount++;
+
+                    } else if (groupName.equals("Spawns")) {
+                        if (name == null || name.isEmpty()) {
+                            System.out.println("  [SKIP] id=" + obj.getAttribute("id")
+                                + " at (" + x + "," + y + ") has no name");
+                            continue;
+                        }
+
+                        float centerX = wx + ww / 2f;
+                        float centerY = wy + wh / 2f;
+                        System.out.println("  [SPAWN] '" + name + "' raw=("
+                            + x + "," + y + ") size=" + w + "x" + h
+                            + " -> world center=(" + centerX + "," + centerY + ")");
+
+                        handleSpawn(name, wx, wy, ww, wh, null);
+                        objCount++;
+                    }
+                }
+
+                if (groupName.equals("Walls") || groupName.equals("Spawns")) {
+                    System.out.println("Processed " + objCount + " objects in group '" + groupName + "'");
                 }
             }
 
-            System.out.println("Server map loaded successfully!");
-            System.out.println("  - " + generators.size() + " generators");
-            System.out.println("  - " + doors.size() + " doors");
-            System.out.println("  - " + enemies.size() + " enemies");
-            System.out.println("  - " + items.size() + " items");
+            System.out.println("=== Server map loaded ===");
+            System.out.println("  Player spawn: (" + playerSpawnX + ", " + playerSpawnY + ")");
+            System.out.println("  Generators:   " + generators.size());
+            System.out.println("  Doors:        " + doors.size());
+            System.out.println("  Enemies:      " + enemies.size());
+            System.out.println("  Items:        " + items.size());
+            System.out.println("  Exit zone:    " + (exitZone != null ? "YES" : "NO"));
 
         } catch (Exception e) {
             System.err.println("Failed to load map (server): " + e.getMessage());
@@ -181,28 +249,24 @@ public class LevelManager {
 
     private void loadSpawns() {
         MapLayer spawnLayer = map.getLayers().get("Spawns");
-        if (spawnLayer == null) {
-            spawnLayer = map.getLayers().get("Objects");
-        }
+        if (spawnLayer == null) spawnLayer = map.getLayers().get("Objects");
         if (spawnLayer == null) {
             System.err.println("WARNING: No 'Spawns' or 'Objects' layer found in map!");
             return;
         }
 
         int spawnCount = 0;
-
         for (RectangleMapObject obj : spawnLayer.getObjects().getByType(RectangleMapObject.class)) {
             Rectangle r = obj.getRectangle();
-            String type = obj.getName();
-            if (type == null) {
-                type = (String) obj.getProperties().get("type");
-            }
 
+            String type = obj.getName();
+            if (type == null || type.isEmpty()) type = (String) obj.getProperties().get("type");
+            if (type == null || type.isEmpty()) type = (String) obj.getProperties().get("class");
             if (type == null) continue;
 
-            float x = r.x / 32f;
-            float y = r.y / 32f;
-            float width = r.width / 32f;
+            float x      = r.x      / 32f;
+            float y      = r.y      / 32f;
+            float width  = r.width  / 32f;
             float height = r.height / 32f;
 
             handleSpawn(type, x, y, width, height, obj);
@@ -210,18 +274,18 @@ public class LevelManager {
         }
 
         System.out.println("Loaded " + spawnCount + " spawn points");
-        System.out.println("Level contains:");
-        System.out.println("  - " + generators.size() + " generators");
-        System.out.println("  - " + doors.size() + " doors");
-        System.out.println("  - " + enemies.size() + " enemies");
-        System.out.println("  - " + items.size() + " items");
+        System.out.println("  Player spawn: (" + playerSpawnX + ", " + playerSpawnY + ")");
+        System.out.println("  Generators: " + generators.size());
+        System.out.println("  Doors: " + doors.size());
+        System.out.println("  Enemies: " + enemies.size());
+        System.out.println("  Items: " + items.size());
     }
 
     private void handleSpawn(String type, float x, float y, float width, float height, RectangleMapObject obj) {
         type = type.toLowerCase().trim();
 
-        float centerX = x + width / 2;
-        float centerY = y + height / 2;
+        float centerX = x + width  / 2f;
+        float centerY = y + height / 2f;
 
         switch (type) {
             case "player":
@@ -229,7 +293,7 @@ public class LevelManager {
             case "player_spawn":
                 this.playerSpawnX = centerX;
                 this.playerSpawnY = centerY;
-                System.out.println("Player spawn at: " + centerX + ", " + centerY);
+                System.out.println("Player spawn set to: " + centerX + ", " + centerY);
                 break;
 
             case "enemy":
@@ -278,7 +342,7 @@ public class LevelManager {
                 break;
 
             default:
-                System.out.println("Unknown spawn type: " + type + " at " + centerX + ", " + centerY);
+                System.out.println("Unknown spawn type: '" + type + "' at " + centerX + ", " + centerY);
                 break;
         }
     }
@@ -315,26 +379,24 @@ public class LevelManager {
         generators.add(new Generator(x, y));
     }
 
-    public ArrayList<Item> getItems() { return items; }
-    public ArrayList<Door> getDoors() { return doors; }
-    public ArrayList<Enemy> getEnemies() { return enemies; }
-    public ArrayList<Generator> getGenerators() { return generators; }
-    public ExitZone getExitZone() { return exitZone; }
-    public Door getExitDoor() { return exitDoor; }
-    public boolean isExitUnlocked() { return exitUnlocked; }
-    public boolean isLightingEnabled() { return lightingEnabled; }
-    public void setLightingEnabled(boolean enabled) { lightingEnabled = enabled; }
+    public ArrayList<Item>      getItems()          { return items; }
+    public ArrayList<Door>      getDoors()           { return doors; }
+    public ArrayList<Enemy>     getEnemies()         { return enemies; }
+    public ArrayList<Generator> getGenerators()      { return generators; }
+    public ExitZone             getExitZone()        { return exitZone; }
+    public Door                 getExitDoor()        { return exitDoor; }
+    public boolean              isExitUnlocked()     { return exitUnlocked; }
+    public boolean              isLightingEnabled()  { return lightingEnabled; }
+    public void                 setLightingEnabled(boolean e) { lightingEnabled = e; }
 
-    public float getPlayerSpawnX() { return playerSpawnX; }
-    public float getPlayerSpawnY() { return playerSpawnY; }
+    public float   getPlayerSpawnX()        { return playerSpawnX; }
+    public float   getPlayerSpawnY()        { return playerSpawnY; }
     public Vector2 getPlayerSpawnPosition() { return new Vector2(playerSpawnX, playerSpawnY); }
 
     public void checkGeneratorCompletion() {
         if (areAllGeneratorsRepaired() && !exitUnlocked) {
             exitUnlocked = true;
-            if (exitDoor != null) {
-                exitDoor.open();
-            }
+            if (exitDoor != null) exitDoor.open();
             System.out.println("All generators repaired! Exit is now unlocked!");
         }
     }
@@ -342,10 +404,10 @@ public class LevelManager {
     private void createWall(float x, float y, float w, float h) {
         BodyDef bdef = new BodyDef();
         bdef.type = BodyDef.BodyType.StaticBody;
-        bdef.position.set(x + w / 2, y + h / 2);
+        bdef.position.set(x + w / 2f, y + h / 2f);
         Body body = world.createBody(bdef);
         PolygonShape shape = new PolygonShape();
-        shape.setAsBox(w / 2, h / 2);
+        shape.setAsBox(w / 2f, h / 2f);
         body.createFixture(shape, 0);
         shape.dispose();
     }
@@ -354,41 +416,82 @@ public class LevelManager {
         world.step(1 / 60f, 6, 2);
 
         if (rayHandler != null) {
+            // --- Footstep echoes: fade out very quickly (no trail) ---
             for (int i = activeEchoes.size() - 1; i >= 0; i--) {
                 PointLight echo = activeEchoes.get(i);
                 Color color = echo.getColor();
-                color.a -= delta * 0.8f;
+                color.a -= delta * 8f;  // gone in ~0.1 seconds
                 echo.setColor(color);
                 if (color.a <= 0.01f) {
                     echo.remove();
                     activeEchoes.remove(i);
                 }
             }
+
+            // --- Stone echoes: hold bright for HOLD_TIME, then fade over FADE_TIME ---
+            for (int i = stoneEchoes.size() - 1; i >= 0; i--) {
+                float timer = stoneEchoTimers.get(i) - delta;
+                stoneEchoTimers.set(i, timer);
+
+                if (timer <= 0f) {
+                    // Timer expired — remove immediately
+                    stoneEchoes.get(i).remove();
+                    stoneEchoes.remove(i);
+                    stoneEchoTimers.remove(i);
+                } else if (timer <= STONE_ECHO_FADE_TIME) {
+                    // In the fade window — gradually reduce alpha
+                    PointLight echo = stoneEchoes.get(i);
+                    Color color = echo.getColor();
+                    // Fade from full alpha to 0 linearly over FADE_TIME seconds
+                    color.a = (timer / STONE_ECHO_FADE_TIME) * echo.getColor().a;
+                    // Use a small floor so the setColor call always makes progress
+                    color.a -= delta * (1f / STONE_ECHO_FADE_TIME);
+                    if (color.a < 0f) color.a = 0f;
+                    echo.setColor(color);
+                }
+                // If timer > FADE_TIME we are still in the hold phase — do nothing, keep full brightness
+            }
         }
     }
 
     public void dispose() {
-        for (PointLight echo : activeEchoes) {
-            echo.remove();
-        }
+        for (PointLight echo : activeEchoes) echo.remove();
         activeEchoes.clear();
 
+        for (PointLight echo : stoneEchoes) echo.remove();
+        stoneEchoes.clear();
+        stoneEchoTimers.clear();
+
         world.dispose();
-        if (rayHandler != null) rayHandler.dispose();
-        if (map != null) map.dispose();
+        if (rayHandler  != null) rayHandler.dispose();
+        if (map         != null) map.dispose();
         if (mapRenderer != null) mapRenderer.dispose();
     }
 
+    // Called for footstep echoes — appears briefly with no trail
     public void addEcho(float x, float y, float radius, Color color) {
         if (rayHandler == null) return;
         Color adjusted = new Color(color);
-        adjusted.a *= 0.6f;
-        PointLight echo = new PointLight(rayHandler, 64, adjusted, radius, x, y);
+        adjusted.a *= 0.4f;
+        PointLight echo = new PointLight(rayHandler, 32, adjusted, radius, x, y);
         echo.setSoft(true);
         activeEchoes.add(echo);
     }
 
-    public void updateClient(float delta) {}
+    // Called for stone impact — bright flash that holds for 1 second then fades out
+    public void addStoneEcho(float x, float y, float radius, Color color) {
+        if (rayHandler == null) return;
+        Color adjusted = new Color(color);
+        adjusted.a = 0.85f;  // always start at high brightness regardless of input alpha
+        PointLight echo = new PointLight(rayHandler, 64, adjusted, radius, x, y);
+        echo.setSoft(true);
+        stoneEchoes.add(echo);
+        stoneEchoTimers.add(STONE_ECHO_HOLD_TIME + STONE_ECHO_FADE_TIME); // total lifetime
+    }
+
+    public void updateClient(float delta) {
+        update(delta);
+    }
 
     public boolean areAllGeneratorsRepaired() {
         if (generators.isEmpty()) return true;

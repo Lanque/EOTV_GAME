@@ -189,7 +189,7 @@ public class StoneManager {
                 float echoX = s.body.getPosition().x;
                 float echoY = s.body.getPosition().y;
                 Color echoColor = new Color(0.4f, 0.7f, 1f, 1f);
-                levelManager.addEcho(echoX, echoY, 15f, echoColor);
+                levelManager.addStoneEcho(echoX, echoY, 15f, echoColor);
                 if (impactListener == null && soundManager != null) soundManager.playHit();
                 boolean enemyHit = didImpactHitEnemy(echoX, echoY);
 
