@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import ee.eotv.echoes.world.LevelManager;
 
 public class GameRoom {
     private static final int HOST_ID = 1;

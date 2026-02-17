@@ -19,6 +19,12 @@ import ee.eotv.echoes.entities.*;
 import java.util.ArrayList;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.Gdx;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import java.io.File;
 
 public class LevelManager {
 
@@ -39,7 +45,7 @@ public class LevelManager {
     private Door exitDoor;
     private boolean exitUnlocked = false;
 
-    private float playerSpawnX = 5f;  // Default spawn position
+    private float playerSpawnX = 5f;
     private float playerSpawnY = 5f;
 
     private TiledMap map;
@@ -56,10 +62,8 @@ public class LevelManager {
 
         mapRenderer.setView(camera);
 
-
         int[] layers = new int[4];
         int layerCount = 0;
-
 
         for (int i = 0; i < map.getLayers().getCount(); i++) {
             String name = map.getLayers().get(i).getName();
@@ -74,13 +78,11 @@ public class LevelManager {
             }
         }
 
-
         if (layerCount > 0) {
             int[] finalLayers = new int[layerCount];
             System.arraycopy(layers, 0, finalLayers, 0, layerCount);
             mapRenderer.render(finalLayers);
         } else {
-
             System.out.println("No specific layers found, rendering all layers");
             mapRenderer.render();
         }
@@ -91,100 +93,93 @@ public class LevelManager {
         contactListener = new WorldContactListener();
         world.setContactListener(contactListener);
 
-        try {
-            // DEBUGGIMINE; ET KÕIK TÖÖTAKS CHECK
-            map = new TmxMapLoader().load("maps/level1.tmx");
-            System.out.println("Map loaded successfully!");
-
-
-            for (TiledMapTileSet tileset : map.getTileSets()) {
-                System.out.println("Tileset: " + tileset.getName() + " - Tiles: " + tileset.size());
-                if (tileset.size() == 0) {
-                    System.err.println("WARNING: Tileset '" + tileset.getName() + "' has no tiles! Check image path.");
-                }
-
-
-                if (tileset.size() > 0) {
-                    TiledMapTile firstTile = tileset.getTile(tileset.iterator().next().getId());
-                    if (firstTile != null && firstTile.getTextureRegion() != null) {
-                        System.out.println("  ✓ Tiles have textures");
-                    } else {
-                        System.err.println("  ✗ WARNING: Tiles exist but have NO TEXTURES!");
-                        System.err.println("  → Check that your tileset image path is correct in the .tmx file");
-                        System.err.println("  → Image should be in assets/maps/ or use relative path from there");
-                    }
-                }
-            }
-
-            // Check layers - ENHANCED DEBUG
-            System.out.println("\n=== LAYER DETAILS ===");
-            for (int i = 0; i < map.getLayers().getCount(); i++) {
-                MapLayer layer = map.getLayers().get(i);
-                System.out.println("Layer " + i + ": " + layer.getName() + " - Type: " + layer.getClass().getSimpleName());
-
-
-                if (layer instanceof TiledMapTileLayer) {
-                    TiledMapTileLayer tileLayer = (TiledMapTileLayer) layer;
-                    int tileCount = 0;
-                    TiledMapTileLayer.Cell firstCell = null;
-                    for (int x = 0; x < tileLayer.getWidth(); x++) {
-                        for (int y = 0; y < tileLayer.getHeight(); y++) {
-                            TiledMapTileLayer.Cell cell = tileLayer.getCell(x, y);
-                            if (cell != null) {
-                                tileCount++;
-                                if (firstCell == null) {
-                                    firstCell = cell;
-                                }
-                            }
-                        }
-                    }
-                    System.out.println("  - Dimensions: " + tileLayer.getWidth() + "x" + tileLayer.getHeight());
-                    System.out.println("  - Tile size: " + (int)tileLayer.getTileWidth() + "x" + (int)tileLayer.getTileHeight());
-                    System.out.println("  - Non-empty cells: " + tileCount);
-
-                    // Check if cells have tiles with textures
-                    if (firstCell != null && firstCell.getTile() != null) {
-                        TiledMapTile tile = firstCell.getTile();
-                        System.out.println("  - First tile ID: " + tile.getId());
-                        System.out.println("  - Has texture: " + (tile.getTextureRegion() != null));
-                        if (tile.getTextureRegion() != null) {
-                            System.out.println("  - Texture dimensions: " +
-                                tile.getTextureRegion().getRegionWidth() + "x" +
-                                tile.getTextureRegion().getRegionHeight());
-                        }
-                    } else if (tileCount > 0) {
-                        System.err.println("  ✗ WARNING: Layer has cells but they have no tiles!");
-                    }
-                }
-            }
-            System.out.println("=====================\n");
-
-        } catch (Exception e) {
-            System.err.println("Failed to load map: " + e.getMessage());
-            e.printStackTrace();
-        }
-
-
-        mapRenderer = new OrthogonalTiledMapRenderer(map, 1/32f);
-        System.out.println("Map renderer created with unit scale: 1/32");
-
         lightingEnabled = enableLighting;
 
         if (enableLighting) {
-            rayHandler = new RayHandler(world);
+            // CLIENT: load with full graphics
+            try {
+                map = new TmxMapLoader().load("maps/level1.tmx");
+                System.out.println("Map loaded successfully!");
+            } catch (Exception e) {
+                System.err.println("Failed to load map: " + e.getMessage());
+                e.printStackTrace();
+            }
 
+            mapRenderer = new OrthogonalTiledMapRenderer(map, 1/32f);
+            System.out.println("Map renderer created with unit scale: 1/32");
+
+            rayHandler = new RayHandler(world);
             rayHandler.setAmbientLight(0.02f, 0.02f, 0.05f, 0.3f);
             rayHandler.setShadows(true);
 
-
+            loadWalls();
+            loadSpawns();
+        } else {
+            // SERVER: parse TMX directly, no textures
+            loadMapServer("assets/maps/level1.tmx");
         }
+    }
 
-        loadWalls();
-        loadSpawns();
+    // SERVER-SIDE: parse TMX with plain XML, no LibGDX graphics
+    private void loadMapServer(String path) {
+        try {
+            File file = new File(path);
+            if (!file.exists()) {
+                System.err.println("Map file not found: " + path);
+                return;
+            }
+
+            DocumentBuilder builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
+            Document doc = builder.parse(file);
+            doc.getDocumentElement().normalize();
+
+            float mapHeightPx = 40 * 32f; // 40 tiles * 32px = 1280px
+
+            NodeList objectGroups = doc.getElementsByTagName("objectgroup");
+            for (int g = 0; g < objectGroups.getLength(); g++) {
+                Element group = (Element) objectGroups.item(g);
+                String groupName = group.getAttribute("name");
+
+                NodeList objects = group.getElementsByTagName("object");
+                for (int i = 0; i < objects.getLength(); i++) {
+                    Element obj = (Element) objects.item(i);
+
+                    float x = Float.parseFloat(obj.getAttribute("x"));
+                    float y = Float.parseFloat(obj.getAttribute("y"));
+                    float w = obj.hasAttribute("width") ? Float.parseFloat(obj.getAttribute("width")) : 0;
+                    float h = obj.hasAttribute("height") ? Float.parseFloat(obj.getAttribute("height")) : 0;
+                    String name = obj.getAttribute("name");
+
+                    float ww = w / 32f;
+                    float wh = h / 32f;
+                    float wx = x / 32f;
+                    float wy;
+
+                    if (groupName.equals("Walls")) {
+                        wy = (mapHeightPx - y - h) / 32f;
+                        createWall(wx, wy, ww, wh);
+                    } else if (groupName.equals("Spawns")) {
+                        wy = (mapHeightPx - y) / 32f;
+                        if (name != null && !name.isEmpty()) {
+                            handleSpawn(name, wx, wy, ww, wh, null);
+                        }
+                    }
+                }
+            }
+
+            System.out.println("Server map loaded successfully!");
+            System.out.println("  - " + generators.size() + " generators");
+            System.out.println("  - " + doors.size() + " doors");
+            System.out.println("  - " + enemies.size() + " enemies");
+            System.out.println("  - " + items.size() + " items");
+
+        } catch (Exception e) {
+            System.err.println("Failed to load map (server): " + e.getMessage());
+            e.printStackTrace();
+        }
     }
 
     private void loadSpawns() {
-        // Look for an "Objects" or "Spawns" layer
         MapLayer spawnLayer = map.getLayers().get("Spawns");
         if (spawnLayer == null) {
             spawnLayer = map.getLayers().get("Objects");
@@ -196,7 +191,6 @@ public class LevelManager {
 
         int spawnCount = 0;
 
-        // Load rectangle objects (for zones, doors, etc)
         for (RectangleMapObject obj : spawnLayer.getObjects().getByType(RectangleMapObject.class)) {
             Rectangle r = obj.getRectangle();
             String type = obj.getName();
@@ -206,7 +200,6 @@ public class LevelManager {
 
             if (type == null) continue;
 
-            // Convert pixel coordinates to game units
             float x = r.x / 32f;
             float y = r.y / 32f;
             float width = r.width / 32f;
@@ -218,7 +211,7 @@ public class LevelManager {
 
         System.out.println("Loaded " + spawnCount + " spawn points");
         System.out.println("Level contains:");
-        System.out.println("  - " + generators.size() + " generators (need " + generators.size() + " to unlock exit)");
+        System.out.println("  - " + generators.size() + " generators");
         System.out.println("  - " + doors.size() + " doors");
         System.out.println("  - " + enemies.size() + " enemies");
         System.out.println("  - " + items.size() + " items");
@@ -227,7 +220,6 @@ public class LevelManager {
     private void handleSpawn(String type, float x, float y, float width, float height, RectangleMapObject obj) {
         type = type.toLowerCase().trim();
 
-        // Use center of the rectangle for spawn position
         float centerX = x + width / 2;
         float centerY = y + height / 2;
 
@@ -235,7 +227,6 @@ public class LevelManager {
             case "player":
             case "playerspawn":
             case "player_spawn":
-                // Store player spawn position
                 this.playerSpawnX = centerX;
                 this.playerSpawnY = centerY;
                 System.out.println("Player spawn at: " + centerX + ", " + centerY);
@@ -249,21 +240,16 @@ public class LevelManager {
                 break;
 
             case "door":
-                // Regular doors require keycard to open
                 Door keycardDoor = new Door(world, centerX, centerY);
-                // Note: Door class doesn't have setLocked, so these doors work like normal doors
-                // You'll need to handle keycard logic in your game code
                 doors.add(keycardDoor);
-                System.out.println("Spawned door at: " + centerX + ", " + centerY + " (requires keycard)");
+                System.out.println("Spawned door at: " + centerX + ", " + centerY);
                 break;
 
             case "locked_door":
             case "exit_door":
-                // This is the main exit door - unlocks when all generators repaired
                 exitDoor = new Door(world, centerX, centerY);
-                // Note: Door will start closed, unlock it via open() when generators done
                 doors.add(exitDoor);
-                System.out.println("Spawned EXIT door at: " + centerX + ", " + centerY + " (unlocks when generators repaired)");
+                System.out.println("Spawned EXIT door at: " + centerX + ", " + centerY);
                 break;
 
             case "generator":
@@ -287,9 +273,8 @@ public class LevelManager {
             case "exitzone":
             case "exit_zone":
             case "main_exit":
-                // Create exit zone with the rectangle dimensions
                 exitZone = new ExitZone(x, y, width, height);
-                System.out.println("Exit zone at: " + centerX + ", " + centerY + " (unlocks when all generators repaired)");
+                System.out.println("Exit zone at: " + centerX + ", " + centerY);
                 break;
 
             default:
@@ -344,19 +329,12 @@ public class LevelManager {
     public float getPlayerSpawnY() { return playerSpawnY; }
     public Vector2 getPlayerSpawnPosition() { return new Vector2(playerSpawnX, playerSpawnY); }
 
-    /**
-     * Call this in your update loop to check if generators are done and unlock exit door
-     */
     public void checkGeneratorCompletion() {
         if (areAllGeneratorsRepaired() && !exitUnlocked) {
             exitUnlocked = true;
-
-            // Open the exit door (use open() method since Door doesn't have setLocked)
             if (exitDoor != null) {
                 exitDoor.open();
-                System.out.println("All generators repaired! Exit door opened!");
             }
-
             System.out.println("All generators repaired! Exit is now unlocked!");
         }
     }
@@ -375,25 +353,21 @@ public class LevelManager {
     public void update(float delta) {
         world.step(1 / 60f, 6, 2);
 
-        // Fade and remove old echoes
-        for (int i = activeEchoes.size() - 1; i >= 0; i--) {
-            PointLight echo = activeEchoes.get(i);
-            Color color = echo.getColor();
-
-            // Fade out over time
-            color.a -= delta * 0.8f; // Adjust fade speed
-            echo.setColor(color);
-
-            // Remove when fully faded
-            if (color.a <= 0.01f) {
-                echo.remove();
-                activeEchoes.remove(i);
+        if (rayHandler != null) {
+            for (int i = activeEchoes.size() - 1; i >= 0; i--) {
+                PointLight echo = activeEchoes.get(i);
+                Color color = echo.getColor();
+                color.a -= delta * 0.8f;
+                echo.setColor(color);
+                if (color.a <= 0.01f) {
+                    echo.remove();
+                    activeEchoes.remove(i);
+                }
             }
         }
     }
 
     public void dispose() {
-        // Clean up echoes
         for (PointLight echo : activeEchoes) {
             echo.remove();
         }
