@@ -238,6 +238,15 @@ public class GameScreen implements Screen {
             }
         });
 
+        TextButton settingsBtn = new TextButton("SETTINGS", skin);
+        settingsBtn.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                soundManager.playClick();
+                game.setScreen(new SettingsScreen(game, soundManager, GameScreen.this));
+            }
+        });
+
         TextButton exitBtn = new TextButton("EXIT TO MENU", skin);
         exitBtn.addListener(new ClickListener() {
             @Override
@@ -251,6 +260,7 @@ public class GameScreen implements Screen {
         menuTable.add(resumeBtn).width(200).height(50).pad(10).row();
         menuTable.add(saveBtn).width(200).height(50).pad(10).row();
         menuTable.add(loadBtn).width(200).height(50).pad(10).row();
+        menuTable.add(settingsBtn).width(200).height(50).pad(10).row();
         menuTable.add(exitBtn).width(200).height(50).pad(10);
         stage.addActor(menuTable);
     }
@@ -427,9 +437,12 @@ public class GameScreen implements Screen {
     @Override public void resize(int width, int height) { stage.getViewport().update(width, height, true); }
     @Override
     public void show() {
-        // TÄHTIS: Nullime sisendi protsessori, et MainMenu nupud enam ei töötaks.
-        // Mängus kasutame me pollingut (Gdx.input.isKeyPressed), seega null on okei.
-        Gdx.input.setInputProcessor(null);
+        // Kui tuleme tagasi settingsist paused olekus, peab menüü stage sisendit saama.
+        if (isPaused || isVictory || isGameOverState) {
+            Gdx.input.setInputProcessor(stage);
+        } else {
+            Gdx.input.setInputProcessor(null);
+        }
     }
     @Override public void pause() {}
     @Override public void resume() {}
