@@ -23,6 +23,7 @@ public class SettingsScreen implements Screen {
     private final Main game;
     private final Stage stage;
     private final SoundManager soundManager;
+    private final Screen backScreen;
     private Skin skin;
 
     private float master;
@@ -36,8 +37,13 @@ public class SettingsScreen implements Screen {
     private Label fullscreenValueLabel;
 
     public SettingsScreen(Main game, SoundManager soundManager) {
+        this(game, soundManager, null);
+    }
+
+    public SettingsScreen(Main game, SoundManager soundManager, Screen backScreen) {
         this.game = game;
         this.soundManager = soundManager;
+        this.backScreen = backScreen;
         this.stage = new Stage(new ScreenViewport());
         Gdx.input.setInputProcessor(stage);
 
@@ -138,7 +144,11 @@ public class SettingsScreen implements Screen {
         TextButton backBtn = new TextButton("BACK", skin);
         backBtn.addListener(new ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) {
-                game.setScreen(new MainMenuScreen(game, soundManager));
+                if (backScreen != null) {
+                    game.setScreen(backScreen);
+                } else {
+                    game.setScreen(new MainMenuScreen(game, soundManager));
+                }
             }
         });
 

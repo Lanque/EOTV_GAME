@@ -524,6 +524,14 @@ public class MultiplayerGameScreen implements Screen {
             }
         });
 
+        TextButton settingsBtn = new TextButton("SETTINGS", skin);
+        settingsBtn.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                game.setScreen(new SettingsScreen(game, soundManager, MultiplayerGameScreen.this));
+            }
+        });
+
         TextButton exitBtn = new TextButton("EXIT TO MENU", skin);
         exitBtn.addListener(new ClickListener() {
             @Override
@@ -534,6 +542,7 @@ public class MultiplayerGameScreen implements Screen {
         });
 
         pauseTable.add(resumeBtn).width(200).height(50).pad(10).row();
+        pauseTable.add(settingsBtn).width(200).height(50).pad(10).row();
         pauseTable.add(exitBtn).width(200).height(50).pad(10);
         stage.addActor(pauseTable);
 
@@ -733,7 +742,14 @@ public class MultiplayerGameScreen implements Screen {
             stage.getViewport().update(width, height, true);
         }
     }
-    @Override public void show() { }
+    @Override
+    public void show() {
+        if (isPaused || isGameOver || isVictory) {
+            Gdx.input.setInputProcessor(stage);
+        } else {
+            Gdx.input.setInputProcessor(null);
+        }
+    }
     @Override public void pause() { }
     @Override public void resume() { }
     @Override public void hide() { }
