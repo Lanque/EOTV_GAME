@@ -7,10 +7,13 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
@@ -18,7 +21,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
+import com.badlogic.gdx.utils.viewport.FitViewport;
+import com.badlogic.gdx.utils.Align;
 import ee.eotv.echoes.Main;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.Enemy;
@@ -27,7 +31,7 @@ import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.world.LevelManager;
 import ee.eotv.echoes.ui.Hud;
-import ee.eotv.echoes.ui.WorldRenderer; // <--- UUS IMPORT (Vajalik!)
+import ee.eotv.echoes.ui.WorldRenderer;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.SaveManager;
 
@@ -38,7 +42,7 @@ public class GameScreen implements Screen {
     private final Main game;
 
     private LevelManager levelManager;
-    private WorldRenderer worldRenderer; // <--- UUS: Renderdaja muutuja
+    private WorldRenderer worldRenderer;
     private Player player;
 
     private StoneManager stoneManager;
@@ -50,7 +54,7 @@ public class GameScreen implements Screen {
     private float generatorRepairTime = 10f;
     private float generatorRepairRange = 1.2f;
 
-    // --- MENÜÜD ---
+    // --- MENÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œD ---
     private boolean isPaused = false;
     private boolean debugDisableLighting = false;
     private boolean isVictory = false;
@@ -73,9 +77,10 @@ public class GameScreen implements Screen {
         // --- UUS: Loome renderdaja ---
         worldRenderer = new WorldRenderer(game.batch, levelManager);
 
-        // MÄNGIJA START
-        player = new Player(levelManager.world, levelManager.rayHandler, 2, 25);
-        player.setRole(Player.Role.ALL); // Üksikmängus on tal kõik asjad
+        // MÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¾NGIJA START - Use spawn position from Tiled
+        Vector2 spawnPos = levelManager.getPlayerSpawnPosition();
+        player = new Player(levelManager.world, levelManager.rayHandler, spawnPos.x, spawnPos.y);
+        player.setRole(Player.Role.ALL); // ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œksikmÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¤ngus on tal kÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµik asjad
 
         // ZOMBID (Debug info Main klassile, nagu sul oli)
         if (!levelManager.getEnemies().isEmpty()) {
@@ -95,10 +100,10 @@ public class GameScreen implements Screen {
         stoneManager.setFlightListener((x, y, vx, vy) -> worldRenderer.spawnStoneFlightTrail(x, y, vx, vy));
 
         hud = new Hud();
-        overlayFont = new BitmapFont();
+        overlayFont = createUiFont(22);
         overlayRenderer = new ShapeRenderer();
 
-        stage = new Stage(new ScreenViewport());
+        stage = new Stage(new FitViewport(1280, 720));
         skin = createBasicSkin();
 
         createPauseMenu();
@@ -137,6 +142,10 @@ public class GameScreen implements Screen {
                     stoneManager.handleInput(player, camera);
                 }
                 levelManager.update(delta);
+
+                // CHECK IF GENERATORS ARE DONE AND AUTO-OPEN EXIT DOOR
+                levelManager.checkGeneratorCompletion();
+
                 stoneManager.update(delta);
 
                 // Vaenlaste AI
@@ -171,7 +180,7 @@ public class GameScreen implements Screen {
                     }
                 }
 
-                // Võit
+                // VÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµit
                 updateGenerators(delta, repairTarget);
                 if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null) {
                     Rectangle playerRect = new Rectangle(player.getPosition().x - 0.2f, player.getPosition().y - 0.2f, 0.4f, 0.4f);
@@ -184,9 +193,9 @@ public class GameScreen implements Screen {
             }
         }
 
-        // --- 2. RENDERDAMINE (KÕIK UUS!) ---
+        // --- 2. RENDERDAMINE (KÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢IK UUS!) ---
         // Vana kood (levelManager.drawWorld jne) on kustutatud.
-        // Kasutame WorldRendererit. Teise mängija asemel on 'null', sest see on üksikmäng.
+        // Kasutame WorldRendererit. Teise mÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¤ngija asemel on 'null', sest see on ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¼ksikmÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¤ng.
         worldRenderer.render(camera, player, null, stoneManager, true);
 
         // --- 3. UI JA Overlay ---
@@ -201,7 +210,7 @@ public class GameScreen implements Screen {
         }
     }
 
-    // --- MENÜÜDE LOOGIKA (See on sama, mis sul enne oli) ---
+    // --- MENÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œDE LOOGIKA (See on sama, mis sul enne oli) ---
 
     private void createPauseMenu() {
         menuTable = new Table();
@@ -237,7 +246,6 @@ public class GameScreen implements Screen {
                 }
             }
         });
-
         TextButton settingsBtn = new TextButton("SETTINGS", skin);
         settingsBtn.addListener(new ClickListener() {
             @Override
@@ -246,7 +254,6 @@ public class GameScreen implements Screen {
                 game.setScreen(new SettingsScreen(game, soundManager, GameScreen.this));
             }
         });
-
         TextButton exitBtn = new TextButton("EXIT TO MENU", skin);
         exitBtn.addListener(new ClickListener() {
             @Override
@@ -281,7 +288,6 @@ public class GameScreen implements Screen {
                 game.setScreen(new GameScreen(game, false));
             }
         });
-
         TextButton exitBtn = new TextButton("EXIT TO MENU", skin);
         exitBtn.addListener(new ClickListener() {
             @Override
@@ -313,7 +319,6 @@ public class GameScreen implements Screen {
                 game.setScreen(new GameScreen(game, false));
             }
         });
-
         TextButton exitBtn = new TextButton("EXIT TO MENU", skin);
         exitBtn.addListener(new ClickListener() {
             @Override
@@ -343,7 +348,8 @@ public class GameScreen implements Screen {
         pixmap.setColor(1, 1, 1, 1);
         pixmap.fill();
         skin.add("white", new Texture(pixmap));
-        skin.add("default", new BitmapFont());
+        pixmap.dispose();
+        skin.add("default", createUiFont(18));
         TextButton.TextButtonStyle s = new TextButton.TextButtonStyle();
         s.up = skin.newDrawable("white", 0.3f, 0.3f, 0.3f, 0.9f);
         s.down = skin.newDrawable("white", 0.5f, 0.5f, 0.5f, 0.9f);
@@ -406,24 +412,24 @@ public class GameScreen implements Screen {
         Generator target = findRepairTarget(player);
         if (target == null || target.isRepaired()) return;
 
+        float viewportWidth = stage.getViewport().getWorldWidth();
+        float viewportHeight = stage.getViewport().getWorldHeight();
         String text = isHoldingRepair ? "Repairing generator..." : "Hold E to repair";
-        float textX = stage.getViewport().getWorldWidth() * 0.5f - 90f;
-        float textY = 60f;
+        float textY = viewportHeight * 0.085f;
 
-        overlayFont.getData().setScale(1.0f);
         game.batch.setProjectionMatrix(stage.getCamera().combined);
         game.batch.begin();
         overlayFont.setColor(1f, 1f, 1f, 1f);
-        overlayFont.draw(game.batch, text, textX, textY);
+        overlayFont.draw(game.batch, text, 0f, textY, viewportWidth, Align.center, false);
         game.batch.end();
 
         float progress = Math.min(target.getRepairProgress() / generatorRepairTime, 1f);
         if (!isHoldingRepair && progress <= 0f) return;
 
-        float barWidth = 160f;
-        float barHeight = 6f;
-        float barX = stage.getViewport().getWorldWidth() * 0.5f - barWidth * 0.5f;
-        float barY = 42f;
+        float barWidth = Math.max(140f, viewportWidth * 0.22f);
+        float barHeight = Math.max(6f, viewportHeight * 0.008f);
+        float barX = viewportWidth * 0.5f - barWidth * 0.5f;
+        float barY = viewportHeight * 0.058f;
 
         overlayRenderer.setProjectionMatrix(stage.getCamera().combined);
         overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
@@ -434,10 +440,42 @@ public class GameScreen implements Screen {
         overlayRenderer.end();
     }
 
+    private BitmapFont createUiFont(int size) {
+        int oversample = 2;
+        int rasterSize = size * oversample;
+
+        String[] assetCandidates = { "fonts/Inter-Regular.ttf", "fonts/Roboto-Regular.ttf", "fonts/NotoSans-Regular.ttf" };
+        for (String path : assetCandidates) {
+            if (Gdx.files.internal(path).exists()) return generateFont(Gdx.files.internal(path), rasterSize, size);
+        }
+        if (Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf").exists()) {
+            return generateFont(Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf"), rasterSize, size);
+        }
+        BitmapFont fallback = new BitmapFont();
+        fallback.getRegion().getTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
+        fallback.setUseIntegerPositions(false);
+        return fallback;
+    }
+
+    private BitmapFont generateFont(com.badlogic.gdx.files.FileHandle file, int rasterSize, int visualSize) {
+        FreeTypeFontGenerator gen = new FreeTypeFontGenerator(file);
+        FreeTypeFontGenerator.FreeTypeFontParameter p = new FreeTypeFontGenerator.FreeTypeFontParameter();
+        p.size = rasterSize;
+        p.hinting = FreeTypeFontGenerator.Hinting.AutoMedium;
+        p.minFilter = TextureFilter.Linear;
+        p.magFilter = TextureFilter.Linear;
+        p.genMipMaps = false;
+        p.characters = FreeTypeFontGenerator.DEFAULT_CHARS;
+        BitmapFont font = gen.generateFont(p);
+        font.getData().setScale((float) visualSize / rasterSize);
+        font.setUseIntegerPositions(false);
+        gen.dispose();
+        return font;
+    }
+
     @Override public void resize(int width, int height) { stage.getViewport().update(width, height, true); }
     @Override
     public void show() {
-        // Kui tuleme tagasi settingsist paused olekus, peab menüü stage sisendit saama.
         if (isPaused || isVictory || isGameOverState) {
             Gdx.input.setInputProcessor(stage);
         } else {

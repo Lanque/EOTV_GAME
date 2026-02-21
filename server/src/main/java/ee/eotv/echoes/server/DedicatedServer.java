@@ -1,6 +1,7 @@
 package ee.eotv.echoes.server;
 
 import com.badlogic.gdx.ApplicationAdapter;
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.headless.HeadlessApplication;
 import com.badlogic.gdx.backends.headless.HeadlessApplicationConfiguration;
 import com.esotericsoftware.kryonet.Connection;
@@ -11,6 +12,7 @@ import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.Network;
 
 import java.io.IOException;
+import java.net.BindException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -35,8 +37,17 @@ public class DedicatedServer extends ApplicationAdapter {
             server.bind(Network.TCP_PORT, Network.UDP_PORT);
             server.start();
             System.out.println("Dedicated Server started on port " + Network.TCP_PORT);
+        } catch (BindException e) {
+            System.err.println("Server start failed: port " + Network.TCP_PORT + " is already in use. Another server instance is likely running.");
+            e.printStackTrace();
+            if (server != null) server.stop();
+            Gdx.app.exit();
+            return;
         } catch (IOException e) {
             e.printStackTrace();
+            if (server != null) server.stop();
+            Gdx.app.exit();
+            return;
         }
 
         server.addListener(new Listener() {
@@ -130,8 +141,6 @@ public class DedicatedServer extends ApplicationAdapter {
         }
     }
 }
-
-
 
 
 

@@ -2,8 +2,8 @@ package ee.eotv.echoes.net;
 
 import com.esotericsoftware.kryo.Kryo;
 public class Network {
-    public static final int TCP_PORT = 54555;
-    public static final int UDP_PORT = 54777;
+    public static final int TCP_PORT = 8081;
+    public static final int UDP_PORT = 8089;
 
     public static void register(Kryo kryo) {
         kryo.register(NetMessages.JoinRequest.class);
@@ -21,11 +21,14 @@ public class Network {
         kryo.register(NetMessages.EnemyState[].class);
         kryo.register(NetMessages.ItemState.class);
         kryo.register(NetMessages.ItemState[].class);
+        kryo.register(NetMessages.ItemDelta.class);
+        kryo.register(NetMessages.ItemDelta[].class);
         kryo.register(NetMessages.DoorState.class);
         kryo.register(NetMessages.DoorState[].class);
         kryo.register(NetMessages.GeneratorState.class);
         kryo.register(NetMessages.GeneratorState[].class);
         kryo.register(NetMessages.EchoEvent.class);
+        kryo.register(NetMessages.StoneFlightEvent.class);
         kryo.register(NetMessages.SoundEvent.class);
         kryo.register(NetMessages.SoundType.class);
         kryo.register(NetMessages.Role.class);
