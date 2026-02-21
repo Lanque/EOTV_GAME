@@ -105,5 +105,5 @@ java -jar lwjgl3-1.0.0.jar
 This game operates on a **Dedicated Server** architecture.
 
 1. Run the server JAR on the TalTech server.
-2. Clients connect to the server IP on TCP port **54555** and UDP port **54777**.
+2. Clients connect to the server IP on TCP port **8081** and UDP port **8089**.
 3. One client creates a lobby (**HOST** button), the other joins with the same server IP and Lobby ID.

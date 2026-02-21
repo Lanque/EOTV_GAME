@@ -6,7 +6,9 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
@@ -14,7 +16,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
+import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
 import ee.eotv.echoes.managers.SettingsManager;
 import ee.eotv.echoes.managers.SoundManager;
@@ -23,6 +25,7 @@ public class SettingsScreen implements Screen {
     private final Main game;
     private final Stage stage;
     private final SoundManager soundManager;
+    private final Screen backScreen;
     private Skin skin;
 
     private float master;
@@ -36,9 +39,14 @@ public class SettingsScreen implements Screen {
     private Label fullscreenValueLabel;
 
     public SettingsScreen(Main game, SoundManager soundManager) {
+        this(game, soundManager, null);
+    }
+
+    public SettingsScreen(Main game, SoundManager soundManager, Screen backScreen) {
         this.game = game;
         this.soundManager = soundManager;
-        this.stage = new Stage(new ScreenViewport());
+        this.backScreen = backScreen;
+        this.stage = new Stage(new FitViewport(1280, 720));
         Gdx.input.setInputProcessor(stage);
 
         master = SettingsManager.getMasterVolume();
@@ -138,7 +146,11 @@ public class SettingsScreen implements Screen {
         TextButton backBtn = new TextButton("BACK", skin);
         backBtn.addListener(new ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) {
-                game.setScreen(new MainMenuScreen(game, soundManager));
+                if (backScreen != null) {
+                    game.setScreen(backScreen);
+                } else {
+                    game.setScreen(new MainMenuScreen(game, soundManager));
+                }
             }
         });
 
@@ -177,7 +189,7 @@ public class SettingsScreen implements Screen {
         s.add("white", new Texture(pixmap));
         pixmap.dispose();
 
-        s.add("default", new BitmapFont());
+        s.add("default", createUiFont(18));
 
         Label.LabelStyle labelStyle = new Label.LabelStyle(s.getFont("default"), Color.WHITE);
         s.add("default", labelStyle);
@@ -190,6 +202,39 @@ public class SettingsScreen implements Screen {
         s.add("default", buttonStyle);
 
         return s;
+    }
+
+    private BitmapFont createUiFont(int size) {
+        int oversample = 2;
+        int rasterSize = size * oversample;
+
+        String[] assetCandidates = { "fonts/Inter-Regular.ttf", "fonts/Roboto-Regular.ttf", "fonts/NotoSans-Regular.ttf" };
+        for (String path : assetCandidates) {
+            if (Gdx.files.internal(path).exists()) return generateFont(Gdx.files.internal(path), rasterSize, size);
+        }
+        if (Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf").exists()) {
+            return generateFont(Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf"), rasterSize, size);
+        }
+        BitmapFont fallback = new BitmapFont();
+        fallback.getRegion().getTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
+        fallback.setUseIntegerPositions(false);
+        return fallback;
+    }
+
+    private BitmapFont generateFont(com.badlogic.gdx.files.FileHandle file, int rasterSize, int visualSize) {
+        FreeTypeFontGenerator gen = new FreeTypeFontGenerator(file);
+        FreeTypeFontGenerator.FreeTypeFontParameter p = new FreeTypeFontGenerator.FreeTypeFontParameter();
+        p.size = rasterSize;
+        p.hinting = FreeTypeFontGenerator.Hinting.AutoMedium;
+        p.minFilter = TextureFilter.Linear;
+        p.magFilter = TextureFilter.Linear;
+        p.genMipMaps = false;
+        p.characters = FreeTypeFontGenerator.DEFAULT_CHARS;
+        BitmapFont font = gen.generateFont(p);
+        font.getData().setScale((float) visualSize / rasterSize);
+        font.setUseIntegerPositions(false);
+        gen.dispose();
+        return font;
     }
 
     private String percent(float v) {

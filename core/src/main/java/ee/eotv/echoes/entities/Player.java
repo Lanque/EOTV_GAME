@@ -74,10 +74,10 @@ public class Player {
     private boolean facingRight = true;
     private boolean isDowned = false;
     private boolean isFrozen = false;
-    private float flashlightDistance = 10f;
-    private int flashlightRays = 64;
-    private float flashlightCone = 30f;
-    private Color flashlightColor = new Color(1f, 1f, 0.9f, 0.8f);
+    private float flashlightDistance = 30f;
+    private int flashlightRays = 320;
+    private float flashlightCone = 32f;
+    private Color flashlightColor = new Color(1f, 1f, 0.9f, 1f);
 
     // Hoiame nurka meeles, et uuendada valgust render tsüklis
     private float currentAngle = 0f;
@@ -289,10 +289,14 @@ public class Player {
             }
 
             if (stepTimer >= currentInterval) {
-                float echoRadius = isRunning ? 8f : 4f;
+                float echoRadius = isRunning ? 32f : 18f;
                 Color echoColor = isRunning ?
                     new Color(0.5f, 0.7f, 1f, 0.65f) :
                     new Color(0.4f, 0.5f, 0.8f, 0.6f);
+                if (isLightOn && canUseFlashlight()) {
+                    echoRadius *= 0.6f;
+                    echoColor.a *= 0.55f;
+                }
 
                 if (lm != null) {
                     lm.addEcho(body.getPosition().x, body.getPosition().y, echoRadius, echoColor);
@@ -343,6 +347,21 @@ public class Player {
                                 float aimAngle, Role roleValue, boolean downed) {
         body.setTransform(x, y, body.getAngle());
         body.setLinearVelocity(vx, vy);
+        setLightOn(lightOn && canUseFlashlight(roleValue));
+        isRunning = running;
+        isMoving = moving;
+        stamina = staminaValue;
+        ammo = ammoValue;
+        hasKeycard = hasKeycardValue;
+        currentAngle = aimAngle;
+        isDowned = downed;
+        if (roleValue != null) {
+            role = roleValue;
+        }
+    }
+
+    public void syncNetworkStateNonPos(boolean lightOn, boolean running, boolean moving, float staminaValue,
+                                       int ammoValue, boolean hasKeycardValue, float aimAngle, Role roleValue, boolean downed) {
         setLightOn(lightOn && canUseFlashlight(roleValue));
         isRunning = running;
         isMoving = moving;
@@ -414,8 +433,8 @@ public class Player {
 
     private void createFlashlight(float x, float y) {
         flashlight = new ConeLight(rayHandler, flashlightRays, flashlightColor, flashlightDistance, x, y, currentAngle, flashlightCone);
+        flashlight.setContactFilter((short) 0x0001, (short) 0, (short) ~CATEGORY_PLAYER);
         flashlight.setSoft(true);
+        flashlight.setXray(false);
     }
 }
-
-

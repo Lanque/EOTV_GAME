@@ -21,8 +21,11 @@ import org.w3c.dom.NodeList;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
+import java.io.InputStream;
 
 public class LevelManager {
+    private static final float FIXED_STEP = 1f / 60f;
+    private static final float MAX_FRAME_DELTA = 0.25f;
 
     public World world;
     public RayHandler rayHandler;
@@ -30,12 +33,17 @@ public class LevelManager {
 
     // Footstep echoes — fade out quickly, no trail
     private ArrayList<PointLight> activeEchoes = new ArrayList<>();
+    private ArrayList<Float> activeEchoTimers = new ArrayList<>();
+    private ArrayList<Float> activeEchoBaseAlphas = new ArrayList<>();
+    private static final float FOOTSTEP_ECHO_HOLD_TIME = 0.10f;
+    private static final float FOOTSTEP_ECHO_FADE_TIME = 0.55f;
 
     // Stone impact echoes — stay bright for 1 second, then fade gradually
     private ArrayList<PointLight> stoneEchoes = new ArrayList<>();
     private ArrayList<Float>      stoneEchoTimers = new ArrayList<>();
-    private static final float    STONE_ECHO_HOLD_TIME = 1.0f;  // seconds at full brightness
-    private static final float    STONE_ECHO_FADE_TIME = 0.6f;  // seconds to fade out after hold
+    private ArrayList<Float>      stoneEchoBaseAlphas = new ArrayList<>();
+    private static final float    STONE_ECHO_HOLD_TIME = 0.80f;  // seconds at full brightness
+    private static final float    STONE_ECHO_FADE_TIME = 0.45f;  // seconds to fade out after hold
 
     private boolean lightingEnabled = true;
 
@@ -53,6 +61,7 @@ public class LevelManager {
     private float playerSpawnY = 5f;
 
     private TiledMap map;
+    private float physicsAccumulator = 0f;
 
     public LevelManager() {
         this(true);
@@ -124,6 +133,7 @@ public class LevelManager {
     private void loadMapServer(String path) {
         try {
             File file = new File(path);
+            Document doc = null;
             if (!file.exists()) {
                 String[] alternates = {
                     "maps/level1.tmx",
@@ -135,16 +145,34 @@ public class LevelManager {
                     if (f.exists()) { file = f; break; }
                 }
             }
-            if (!file.exists()) {
-                System.err.println("Map file not found! Tried: " + path);
-                System.err.println("Working directory: " + new File(".").getAbsolutePath());
-                return;
-            }
-
-            System.out.println("Loading server map from: " + file.getAbsolutePath());
 
             DocumentBuilder builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
-            Document doc = builder.parse(file);
+            if (file.exists()) {
+                System.out.println("Loading server map from: " + file.getAbsolutePath());
+                doc = builder.parse(file);
+            } else {
+                // Dedicated server tar/zip distribution does not necessarily include an external assets folder.
+                // Fall back to classpath resources bundled into server/core jars.
+                String[] classpathCandidates = { "maps/level1.tmx", "assets/maps/level1.tmx" };
+                for (String cp : classpathCandidates) {
+                    InputStream in = LevelManager.class.getClassLoader().getResourceAsStream(cp);
+                    if (in != null) {
+                        try {
+                            System.out.println("Loading server map from classpath resource: " + cp);
+                            doc = builder.parse(in);
+                            break;
+                        } finally {
+                            in.close();
+                        }
+                    }
+                }
+                if (doc == null) {
+                    System.err.println("Map file not found! Tried: " + path + ", alternates, and classpath resources.");
+                    System.err.println("Working directory: " + new File(".").getAbsolutePath());
+                    return;
+                }
+            }
+
             doc.getDocumentElement().normalize();
 
             Element mapElement = doc.getDocumentElement();
@@ -413,43 +441,51 @@ public class LevelManager {
     }
 
     public void update(float delta) {
-        world.step(1 / 60f, 6, 2);
+        float frameDelta = Math.min(delta, MAX_FRAME_DELTA);
+        physicsAccumulator += frameDelta;
+        while (physicsAccumulator >= FIXED_STEP) {
+            world.step(FIXED_STEP, 6, 2);
+            physicsAccumulator -= FIXED_STEP;
+        }
 
         if (rayHandler != null) {
-            // --- Footstep echoes: fade out very quickly (no trail) ---
             for (int i = activeEchoes.size() - 1; i >= 0; i--) {
-                PointLight echo = activeEchoes.get(i);
-                Color color = echo.getColor();
-                color.a -= delta * 8f;  // gone in ~0.1 seconds
-                echo.setColor(color);
-                if (color.a <= 0.01f) {
-                    echo.remove();
+                float timer = activeEchoTimers.get(i) - delta;
+                activeEchoTimers.set(i, timer);
+
+                if (timer <= 0f) {
+                    activeEchoes.get(i).remove();
                     activeEchoes.remove(i);
+                    activeEchoTimers.remove(i);
+                    activeEchoBaseAlphas.remove(i);
+                    continue;
+                }
+
+                if (timer <= FOOTSTEP_ECHO_FADE_TIME) {
+                    PointLight echo = activeEchoes.get(i);
+                    float baseAlpha = activeEchoBaseAlphas.get(i);
+                    float alpha = Math.max(0f, baseAlpha * (timer / FOOTSTEP_ECHO_FADE_TIME));
+                    Color c = echo.getColor();
+                    echo.setColor(c.r, c.g, c.b, alpha);
                 }
             }
 
-            // --- Stone echoes: hold bright for HOLD_TIME, then fade over FADE_TIME ---
             for (int i = stoneEchoes.size() - 1; i >= 0; i--) {
                 float timer = stoneEchoTimers.get(i) - delta;
                 stoneEchoTimers.set(i, timer);
 
                 if (timer <= 0f) {
-                    // Timer expired — remove immediately
                     stoneEchoes.get(i).remove();
                     stoneEchoes.remove(i);
                     stoneEchoTimers.remove(i);
+                    stoneEchoBaseAlphas.remove(i);
                 } else if (timer <= STONE_ECHO_FADE_TIME) {
-                    // In the fade window — gradually reduce alpha
                     PointLight echo = stoneEchoes.get(i);
-                    Color color = echo.getColor();
-                    // Fade from full alpha to 0 linearly over FADE_TIME seconds
-                    color.a = (timer / STONE_ECHO_FADE_TIME) * echo.getColor().a;
-                    // Use a small floor so the setColor call always makes progress
-                    color.a -= delta * (1f / STONE_ECHO_FADE_TIME);
-                    if (color.a < 0f) color.a = 0f;
-                    echo.setColor(color);
+                    float baseAlpha = stoneEchoBaseAlphas.get(i);
+                    float alpha = Math.max(0f, baseAlpha * (timer / STONE_ECHO_FADE_TIME));
+                    Color c = echo.getColor();
+                    echo.setColor(c.r, c.g, c.b, alpha);
                 }
-                // If timer > FADE_TIME we are still in the hold phase — do nothing, keep full brightness
             }
         }
     }
@@ -457,10 +493,13 @@ public class LevelManager {
     public void dispose() {
         for (PointLight echo : activeEchoes) echo.remove();
         activeEchoes.clear();
+        activeEchoTimers.clear();
+        activeEchoBaseAlphas.clear();
 
         for (PointLight echo : stoneEchoes) echo.remove();
         stoneEchoes.clear();
         stoneEchoTimers.clear();
+        stoneEchoBaseAlphas.clear();
 
         world.dispose();
         if (rayHandler  != null) rayHandler.dispose();
@@ -470,23 +509,29 @@ public class LevelManager {
 
     // Called for footstep echoes — appears briefly with no trail
     public void addEcho(float x, float y, float radius, Color color) {
-        if (rayHandler == null) return;
+        if (rayHandler == null || !lightingEnabled) return;
         Color adjusted = new Color(color);
-        adjusted.a *= 0.4f;
-        PointLight echo = new PointLight(rayHandler, 32, adjusted, radius, x, y);
+        adjusted.a = Math.max(0.55f, adjusted.a);
+        PointLight echo = new PointLight(rayHandler, 48, adjusted, radius, x, y);
+        echo.setContactFilter((short) 0x0001, (short) 0, (short) ~Player.CATEGORY_PLAYER);
         echo.setSoft(true);
+        echo.setXray(false);
         activeEchoes.add(echo);
+        activeEchoTimers.add(FOOTSTEP_ECHO_HOLD_TIME + FOOTSTEP_ECHO_FADE_TIME);
+        activeEchoBaseAlphas.add(adjusted.a);
     }
 
-    // Called for stone impact — bright flash that holds for 1 second then fades out
     public void addStoneEcho(float x, float y, float radius, Color color) {
-        if (rayHandler == null) return;
+        if (rayHandler == null || !lightingEnabled) return;
         Color adjusted = new Color(color);
-        adjusted.a = 0.85f;  // always start at high brightness regardless of input alpha
+        adjusted.a = 0.85f;
         PointLight echo = new PointLight(rayHandler, 64, adjusted, radius, x, y);
+        echo.setContactFilter((short) 0x0001, (short) 0, (short) ~Player.CATEGORY_PLAYER);
         echo.setSoft(true);
+        echo.setXray(false);
         stoneEchoes.add(echo);
-        stoneEchoTimers.add(STONE_ECHO_HOLD_TIME + STONE_ECHO_FADE_TIME); // total lifetime
+        stoneEchoTimers.add(STONE_ECHO_HOLD_TIME + STONE_ECHO_FADE_TIME);
+        stoneEchoBaseAlphas.add(adjusted.a);
     }
 
     public void updateClient(float delta) {
@@ -505,3 +550,5 @@ public class LevelManager {
         exitUnlocked = unlocked;
     }
 }
+
+

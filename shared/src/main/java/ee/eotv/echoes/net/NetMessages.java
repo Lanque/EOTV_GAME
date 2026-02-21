@@ -77,6 +77,7 @@ public class NetMessages {
         public PlayerState[] players;
         public EnemyState[] enemies;
         public ItemState[] items;
+        public ItemDelta[] itemDeltas;
         public DoorState[] doors;
         public GeneratorState[] generators;
         public boolean exitUnlocked;
@@ -112,6 +113,15 @@ public class NetMessages {
     }
 
     public static class ItemState {
+        public int id;
+        public float x;
+        public float y;
+        public ItemType type;
+    }
+
+    public static class ItemDelta {
+        public int id;
+        public boolean removed;
         public float x;
         public float y;
         public ItemType type;
@@ -140,6 +150,13 @@ public class NetMessages {
         public float b;
         public float a;
         public boolean isStoneImpact = false;
+    }
+
+    public static class StoneFlightEvent {
+        public float x;
+        public float y;
+        public float vx;
+        public float vy;
     }
 
     public static class SoundEvent {

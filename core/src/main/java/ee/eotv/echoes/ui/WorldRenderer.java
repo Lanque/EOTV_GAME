@@ -53,6 +53,7 @@ public class WorldRenderer {
             camera.position.y += MathUtils.random(-shakeIntensity, shakeIntensity) * scale;
         }
         camera.update();
+        particleEffects.update(delta, localPlayer, remotePlayer);
 
         // ===== STEP 1: RENDER MAP AT FULL BRIGHTNESS =====
         // This must happen BEFORE lighting
@@ -116,6 +117,7 @@ public class WorldRenderer {
             );
             levelManager.rayHandler.updateAndRender();
         }
+        particleEffects.render(camera, shapeRenderer);
 
         // ===== STEP 5: STONE TRAJECTORY (on top of lighting) =====
         if (showTrajectory && stoneManager != null && localPlayer.canThrowStones()) {

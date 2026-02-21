@@ -39,6 +39,7 @@ run {
 
 // JAR faili seadistus
 jar {
+  dependsOn ':core:jar', ':shared:jar'
   archiveFileName.set("${appName}-server.jar")
   duplicatesStrategy = DuplicatesStrategy.EXCLUDE
   from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }

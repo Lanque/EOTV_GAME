@@ -16,6 +16,7 @@ public class NetworkClient {
     private volatile NetMessages.StartGame startGame;
     private volatile NetMessages.WorldState latestWorldState;
     private final Queue<NetMessages.EchoEvent> echoEvents = new ConcurrentLinkedQueue<>();
+    private final Queue<NetMessages.StoneFlightEvent> stoneFlightEvents = new ConcurrentLinkedQueue<>();
     private final Queue<NetMessages.SoundEvent> soundEvents = new ConcurrentLinkedQueue<>();
     private volatile boolean disconnected = false;
 
@@ -36,6 +37,8 @@ public class NetworkClient {
                     latestWorldState = (NetMessages.WorldState) object;
                 } else if (object instanceof NetMessages.EchoEvent) {
                     echoEvents.add((NetMessages.EchoEvent) object);
+                } else if (object instanceof NetMessages.StoneFlightEvent) {
+                    stoneFlightEvents.add((NetMessages.StoneFlightEvent) object);
                 } else if (object instanceof NetMessages.SoundEvent) {
                     soundEvents.add((NetMessages.SoundEvent) object);
                 }
@@ -67,6 +70,10 @@ public class NetworkClient {
         return echoEvents;
     }
 
+    public Queue<NetMessages.StoneFlightEvent> getStoneFlightEvents() {
+        return stoneFlightEvents;
+    }
+
     public Queue<NetMessages.SoundEvent> getSoundEvents() {
         return soundEvents;
     }
@@ -89,7 +96,7 @@ public class NetworkClient {
     }
 
     public void sendInput(NetMessages.InputState input) {
-        client.sendTCP(input);
+        client.sendUDP(input);
     }
 
     public void sendThrow(NetMessages.ThrowStone throwStone) {
