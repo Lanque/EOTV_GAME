@@ -29,6 +29,7 @@ import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
@@ -165,7 +166,7 @@ public class MultiplayerGameScreen implements Screen {
         renderRevivePrompt();
         renderGeneratorPrompt();
 
-        if (!isGameOver && !isVictory && Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+        if (KeybindManager.isJustPressed(KeybindManager.Action.PAUSE)) {
             togglePause();
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.L)) {
@@ -196,7 +197,7 @@ public class MultiplayerGameScreen implements Screen {
         handleEchoEvents();
         handleStoneFlightEvents();
         handleSoundEvents();
-        updateReviveDisplayTimer(delta, Gdx.input.isKeyPressed(Input.Keys.E));
+        updateReviveDisplayTimer(delta, KeybindManager.isPressed(KeybindManager.Action.INTERACT));
     }
 
     private void handleClientInput() {
@@ -204,13 +205,13 @@ public class MultiplayerGameScreen implements Screen {
 
         NetMessages.InputState input = new NetMessages.InputState();
         input.playerId = localPlayerId;
-        input.up = Gdx.input.isKeyPressed(Input.Keys.W);
-        input.down = Gdx.input.isKeyPressed(Input.Keys.S);
-        input.left = Gdx.input.isKeyPressed(Input.Keys.A);
-        input.right = Gdx.input.isKeyPressed(Input.Keys.D);
-        input.run = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT);
-        input.toggleLight = Gdx.input.isKeyJustPressed(Input.Keys.SPACE) || Gdx.input.isKeyJustPressed(Input.Keys.F);
-        input.revive = Gdx.input.isKeyPressed(Input.Keys.E);
+        input.up = KeybindManager.isPressed(KeybindManager.Action.MOVE_UP);
+        input.down = KeybindManager.isPressed(KeybindManager.Action.MOVE_DOWN);
+        input.left = KeybindManager.isPressed(KeybindManager.Action.MOVE_LEFT);
+        input.right = KeybindManager.isPressed(KeybindManager.Action.MOVE_RIGHT);
+        input.run = KeybindManager.isPressed(KeybindManager.Action.RUN);
+        input.toggleLight = KeybindManager.isJustPressed(KeybindManager.Action.TOGGLE_FLASHLIGHT);
+        input.revive = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
 
         Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
         camera.unproject(mouse);
@@ -553,7 +554,7 @@ public class MultiplayerGameScreen implements Screen {
 
     private void renderGeneratorPrompt() {
         if (localPlayer.isDowned()) return;
-        boolean isHoldingRepair = Gdx.input.isKeyPressed(Input.Keys.E);
+        boolean isHoldingRepair = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
         boolean isReviving = isAttemptingRevive(localPlayer, remotePlayer, isHoldingRepair);
         if (isReviving) return;
 

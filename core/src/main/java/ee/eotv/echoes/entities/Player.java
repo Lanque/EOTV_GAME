@@ -1,7 +1,6 @@
 package ee.eotv.echoes.entities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
@@ -15,6 +14,7 @@ import com.badlogic.gdx.physics.box2d.*;
 import box2dLight.ConeLight;
 import box2dLight.RayHandler;
 import ee.eotv.echoes.managers.SoundManager;
+import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.world.LevelManager;
 
@@ -196,7 +196,7 @@ public class Player {
     }
 
     private void handleInput(Camera camera, float delta, SoundManager sm) {
-        boolean toggleLight = Gdx.input.isKeyJustPressed(Input.Keys.SPACE) || Gdx.input.isKeyJustPressed(Input.Keys.F);
+        boolean toggleLight = KeybindManager.isJustPressed(KeybindManager.Action.TOGGLE_FLASHLIGHT);
         applyInput(buildInputFromDevice(camera, toggleLight), delta, sm);
     }
 
@@ -209,11 +209,11 @@ public class Player {
     private PlayerInput buildInputFromDevice(Camera camera, boolean toggleLight) {
         PlayerInput input = new PlayerInput();
         input.toggleLight = toggleLight;
-        input.wantsToRun = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT);
-        input.up = Gdx.input.isKeyPressed(Input.Keys.W);
-        input.down = Gdx.input.isKeyPressed(Input.Keys.S);
-        input.left = Gdx.input.isKeyPressed(Input.Keys.A);
-        input.right = Gdx.input.isKeyPressed(Input.Keys.D);
+        input.wantsToRun = KeybindManager.isPressed(KeybindManager.Action.RUN);
+        input.up = KeybindManager.isPressed(KeybindManager.Action.MOVE_UP);
+        input.down = KeybindManager.isPressed(KeybindManager.Action.MOVE_DOWN);
+        input.left = KeybindManager.isPressed(KeybindManager.Action.MOVE_LEFT);
+        input.right = KeybindManager.isPressed(KeybindManager.Action.MOVE_RIGHT);
 
         Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
         camera.unproject(mouse);

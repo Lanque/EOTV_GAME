@@ -34,6 +34,7 @@ import ee.eotv.echoes.ui.Hud;
 import ee.eotv.echoes.ui.WorldRenderer;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.SaveManager;
+import ee.eotv.echoes.managers.KeybindManager;
 
 import java.util.Iterator;
 
@@ -117,7 +118,7 @@ public class GameScreen implements Screen {
 
     @Override
     public void render(float delta) {
-        if (!isVictory && !isGameOverState && Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+        if (!isVictory && !isGameOverState && KeybindManager.isJustPressed(KeybindManager.Action.PAUSE)) {
             togglePause();
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.L)) {
@@ -133,7 +134,7 @@ public class GameScreen implements Screen {
                 gameOverTable.setVisible(true);
                 Gdx.input.setInputProcessor(stage);
             } else {
-                boolean holdRepair = Gdx.input.isKeyPressed(Input.Keys.E);
+                boolean holdRepair = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
                 Generator repairTarget = (!player.isDowned() && holdRepair) ? findRepairTarget(player) : null;
                 player.setFrozen(repairTarget != null);
 
@@ -408,7 +409,7 @@ public class GameScreen implements Screen {
 
     private void renderGeneratorPrompt() {
         if (isPaused || isVictory || isGameOverState || player.isDowned()) return;
-        boolean isHoldingRepair = Gdx.input.isKeyPressed(Input.Keys.E);
+        boolean isHoldingRepair = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
         Generator target = findRepairTarget(player);
         if (target == null || target.isRepaired()) return;
 
