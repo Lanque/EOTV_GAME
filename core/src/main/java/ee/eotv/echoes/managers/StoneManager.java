@@ -12,6 +12,7 @@ import com.badlogic.gdx.physics.box2d.*;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.world.LevelManager;
+
 import java.util.ArrayList;
 import java.util.Iterator;
 
@@ -188,7 +189,7 @@ public class StoneManager {
                 float echoX = s.body.getPosition().x;
                 float echoY = s.body.getPosition().y;
                 Color echoColor = new Color(0.4f, 0.7f, 1f, 1f);
-                levelManager.addEcho(echoX, echoY, 15f, echoColor);
+                levelManager.addStoneEcho(echoX, echoY, 11f, echoColor);
                 if (impactListener == null && soundManager != null) soundManager.playHit();
                 boolean enemyHit = didImpactHitEnemy(echoX, echoY);
 
@@ -200,7 +201,7 @@ public class StoneManager {
                     }
                 }
                 if (impactListener != null) {
-                    impactListener.onStoneImpact(echoX, echoY, 15f, echoColor, enemyHit);
+                    impactListener.onStoneImpact(echoX, echoY, 11f, echoColor, enemyHit);
                 }
 
                 // 2. MUUDA KOHE KORJATAVAKS ESEMEKS
@@ -226,3 +227,4 @@ public class StoneManager {
         return false;
     }
 }
+

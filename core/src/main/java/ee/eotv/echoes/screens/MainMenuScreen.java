@@ -6,7 +6,9 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
@@ -14,7 +16,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
+import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
 import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.managers.SoundManager; // UUS IMPORT
@@ -33,10 +35,10 @@ public class MainMenuScreen implements Screen {
 
     public MainMenuScreen(Main game, SoundManager sharedSoundManager) {
         this.game = game;
-        stage = new Stage(new ScreenViewport());
+        stage = new Stage(new FitViewport(1280, 720));
         Gdx.input.setInputProcessor(stage);
 
-        // Initsialiseerime helid ja paneme muusika käima
+        // Initsialiseerime helid ja paneme muusika kÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¤ima
         soundManager = (sharedSoundManager != null) ? sharedSoundManager : new SoundManager();
         soundManager.playMenuMusic();
 
@@ -48,16 +50,16 @@ public class MainMenuScreen implements Screen {
         Table table = new Table();
         table.setFillParent(true);
 
-        Label.LabelStyle titleStyle = new Label.LabelStyle(skin.getFont("default"), Color.CYAN);
+        Label.LabelStyle titleStyle = new Label.LabelStyle(skin.getFont("title"), Color.CYAN);
         Label titleLabel = new Label("E C H O E S", titleStyle);
-        titleLabel.setFontScale(3.0f);
+        titleLabel.setFontScale(1f);
 
         TextButton newGameBtn = new TextButton("NEW GAME", skin);
         newGameBtn.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick(); // Mängi klikki
-                soundManager.stopMenuMusic(); // Peata muusika enne mängu minekut
+                soundManager.playClick(); // MÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¤ngi klikki
+                soundManager.stopMenuMusic(); // Peata muusika enne mÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¤ngu minekut
                 game.setScreen(new GameScreen(game, false));
             }
         });
@@ -88,7 +90,7 @@ public class MainMenuScreen implements Screen {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 soundManager.playClick();
-                // Siin võiks panna väikse viivituse (Timer), et heli jõuaks kõlada, aga see on keerulisem
+                // Siin vÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµiks panna vÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¤ikse viivituse (Timer), et heli jÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµuaks kÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµlada, aga see on keerulisem
                 Gdx.app.exit();
             }
         });
@@ -119,7 +121,9 @@ public class MainMenuScreen implements Screen {
         pixmap.setColor(1, 1, 1, 1);
         pixmap.fill();
         skin.add("white", new Texture(pixmap));
-        skin.add("default", new BitmapFont());
+        pixmap.dispose();
+        skin.add("default", createUiFont(20));
+        skin.add("title", createUiFont(72));
         TextButton.TextButtonStyle style = new TextButton.TextButtonStyle();
         style.up = skin.newDrawable("white", 0.2f, 0.2f, 0.2f, 1f);
         style.down = skin.newDrawable("white", 0.4f, 0.4f, 0.4f, 1f);
@@ -127,6 +131,39 @@ public class MainMenuScreen implements Screen {
         style.font = skin.getFont("default");
         skin.add("default", style);
         return skin;
+    }
+
+    private BitmapFont createUiFont(int size) {
+        int oversample = 2;
+        int rasterSize = size * oversample;
+
+        String[] assetCandidates = { "fonts/Inter-Regular.ttf", "fonts/Roboto-Regular.ttf", "fonts/NotoSans-Regular.ttf" };
+        for (String path : assetCandidates) {
+            if (Gdx.files.internal(path).exists()) return generateFont(Gdx.files.internal(path), rasterSize, size);
+        }
+        if (Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf").exists()) {
+            return generateFont(Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf"), rasterSize, size);
+        }
+        BitmapFont fallback = new BitmapFont();
+        fallback.getRegion().getTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
+        fallback.setUseIntegerPositions(false);
+        return fallback;
+    }
+
+    private BitmapFont generateFont(com.badlogic.gdx.files.FileHandle file, int rasterSize, int visualSize) {
+        FreeTypeFontGenerator gen = new FreeTypeFontGenerator(file);
+        FreeTypeFontGenerator.FreeTypeFontParameter p = new FreeTypeFontGenerator.FreeTypeFontParameter();
+        p.size = rasterSize;
+        p.hinting = FreeTypeFontGenerator.Hinting.AutoMedium;
+        p.minFilter = TextureFilter.Linear;
+        p.magFilter = TextureFilter.Linear;
+        p.genMipMaps = false;
+        p.characters = FreeTypeFontGenerator.DEFAULT_CHARS;
+        BitmapFont font = gen.generateFont(p);
+        font.getData().setScale((float) visualSize / rasterSize);
+        font.setUseIntegerPositions(false);
+        gen.dispose();
+        return font;
     }
 
     @Override
@@ -147,6 +184,6 @@ public class MainMenuScreen implements Screen {
     public void dispose() {
         stage.dispose();
         skin.dispose();
-        soundManager.dispose(); // Ära unusta helisid vabastada!
+        soundManager.dispose(); // ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¾ra unusta helisid vabastada!
     }
 }
