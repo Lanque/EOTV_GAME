@@ -1,0 +1,102 @@
+package ee.eotv.echoes.managers;
+
+import com.badlogic.gdx.math.MathUtils;
+import ee.eotv.echoes.entities.Player;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
+
+public class SanitySystem {
+    private static final float SANITY_DARKNESS_DECAY = 6.0f;
+    private static final float SANITY_ISOLATION_DECAY = 4.0f;
+    private static final float SANITY_LIGHT_REGEN = 3.5f;
+    private static final float SANITY_SAFEZONE_REGEN = 10.0f;
+    private static final float SANITY_TEAM_REGEN = 2.6f;
+    private static final float SANITY_TEAM_LIGHT_BONUS_REGEN = 3.8f;
+
+    public static final class Context {
+        public boolean hasTeammate;
+        public boolean inDarkness;
+        public boolean nearTeammate;
+        public boolean teammateLightOn;
+        public boolean inSafeZone;
+    }
+
+    public static final class Outcome {
+        public float overlayAlpha;
+        public boolean playHallucinationStep;
+        public boolean triggerScream;
+        public float screamRadius;
+        public boolean triggerPhantomRush;
+    }
+
+    private static final class RuntimeState {
+        float hallucinationTimer = 0f;
+        float screamCooldown = 6f;
+        float phantomCooldown = 4.5f;
+    }
+
+    private final Map<Player, RuntimeState> states = new IdentityHashMap<>();
+
+    public Outcome update(Player player, float delta, Context context) {
+        RuntimeState rs = states.computeIfAbsent(player, p -> new RuntimeState());
+
+        float sanityDelta = 0f;
+        if (context.inSafeZone) {
+            sanityDelta += SANITY_SAFEZONE_REGEN;
+        } else if (context.hasTeammate && context.nearTeammate) {
+            // Near teammate: sanity should not decay, only recover.
+            sanityDelta += SANITY_TEAM_REGEN;
+            if (context.teammateLightOn || (player.isLightOn && player.canUseFlashlight())) {
+                sanityDelta += SANITY_TEAM_LIGHT_BONUS_REGEN;
+            }
+        } else {
+            if (context.inDarkness) sanityDelta -= SANITY_DARKNESS_DECAY;
+            if (context.hasTeammate && !context.nearTeammate) sanityDelta -= SANITY_ISOLATION_DECAY;
+            if (player.isLightOn && player.canUseFlashlight()) sanityDelta += SANITY_LIGHT_REGEN;
+        }
+        player.setSanity(player.getSanity() + sanityDelta * delta);
+        return buildOutcome(player, rs, delta, true);
+    }
+
+    public Outcome updateEffectsOnly(Player player, float delta) {
+        RuntimeState rs = states.computeIfAbsent(player, p -> new RuntimeState());
+        return buildOutcome(player, rs, delta, false);
+    }
+
+    private Outcome buildOutcome(Player player, RuntimeState rs, float delta, boolean allowScream) {
+        Outcome out = new Outcome();
+
+        float sanity = player.getSanity();
+        out.overlayAlpha = Math.max(0f, (45f - sanity) / 45f) * 0.18f;
+
+        if (sanity <= 40f) {
+            rs.hallucinationTimer += delta;
+            float interval = sanity <= 20f ? 2.5f : 4.2f;
+            if (rs.hallucinationTimer >= interval) {
+                rs.hallucinationTimer = 0f;
+                out.playHallucinationStep = MathUtils.randomBoolean(sanity <= 20f ? 0.75f : 0.4f);
+            }
+        } else {
+            rs.hallucinationTimer = 0f;
+        }
+
+        rs.screamCooldown -= delta;
+        if (allowScream && sanity <= 15f && rs.screamCooldown <= 0f) {
+            out.triggerScream = true;
+            out.screamRadius = sanity <= 5f ? 30f : 24f;
+            rs.screamCooldown = sanity <= 5f ? 3.5f : 6.0f;
+        }
+
+        rs.phantomCooldown -= delta;
+        if (sanity <= 35f && rs.phantomCooldown <= 0f) {
+            float chance = sanity <= 15f ? 0.8f : 0.45f;
+            if (MathUtils.randomBoolean(chance)) {
+                out.triggerPhantomRush = true;
+            }
+            rs.phantomCooldown = sanity <= 15f ? 3.4f : 5.2f;
+        }
+
+        return out;
+    }
+}
