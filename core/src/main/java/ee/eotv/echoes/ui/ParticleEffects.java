@@ -82,9 +82,32 @@ public class ParticleEffects {
         }
     }
 
+    private static class HallucinationRunner {
+        float x;
+        float y;
+        float vx;
+        float vy;
+        float life;
+        float maxLife;
+        float size;
+        Color color;
+
+        HallucinationRunner(float x, float y, float vx, float vy, float life, float size, Color color) {
+            this.x = x;
+            this.y = y;
+            this.vx = vx;
+            this.vy = vy;
+            this.life = life;
+            this.maxLife = life;
+            this.size = size;
+            this.color = new Color(color);
+        }
+    }
+
     private final ArrayList<Particle> particles = new ArrayList<>();
     private final ArrayList<RingEffect> rings = new ArrayList<>();
     private final ArrayList<FlashEffect> flashes = new ArrayList<>();
+    private final ArrayList<HallucinationRunner> runners = new ArrayList<>();
     private float flashlightDustLocalAccumulator = 0f;
     private float flashlightDustRemoteAccumulator = 0f;
     private float footDustLocalAccumulator = 0f;
@@ -210,8 +233,39 @@ public class ParticleEffects {
         flashes.add(new FlashEffect(x + dirX * 0.25f, y + dirY * 0.25f, 0.12f, 0.08f, new Color(1f, 1f, 1f, 0.42f)));
     }
 
+    public void spawnSanityScream(float x, float y) {
+        for (int i = 0; i < 7; i++) {
+            rings.add(new RingEffect(
+                x + MathUtils.random(-0.08f, 0.08f),
+                y + MathUtils.random(-0.08f, 0.08f),
+                0.4f + i * 1.0f,
+                10.5f + MathUtils.random(-1.8f, 2.2f),
+                i * 0.05f,
+                0.68f,
+                new Color(0.95f, 0.2f, 0.2f, 0.45f)
+            ));
+        }
+        flashes.add(new FlashEffect(x, y, 1.8f, 0.28f, new Color(1f, 0.25f, 0.25f, 0.4f)));
+    }
+
+    public void spawnHallucinationRush(float fromX, float fromY, float targetX, float targetY) {
+        float dx = targetX - fromX;
+        float dy = targetY - fromY;
+        float len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len < 0.001f) return;
+        float speed = 8.5f;
+        runners.add(new HallucinationRunner(
+            fromX, fromY,
+            dx / len * speed,
+            dy / len * speed,
+            0.9f,
+            0.85f,
+            new Color(0.9f, 0.15f, 0.15f, 0.85f)
+        ));
+    }
+
     public void render(OrthographicCamera camera, ShapeRenderer shapeRenderer) {
-        if (particles.isEmpty() && rings.isEmpty() && flashes.isEmpty()) return;
+        if (particles.isEmpty() && rings.isEmpty() && flashes.isEmpty() && runners.isEmpty()) return;
 
         com.badlogic.gdx.Gdx.gl.glEnable(GL20.GL_BLEND);
         com.badlogic.gdx.Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -235,6 +289,17 @@ public class ParticleEffects {
             shapeRenderer.circle(flash.x, flash.y, size, 12);
         }
 
+        for (HallucinationRunner runner : runners) {
+            float t = runner.life / runner.maxLife;
+            float alpha = runner.color.a * t;
+            float body = runner.size * (0.85f + (1f - t) * 0.25f);
+            shapeRenderer.setColor(runner.color.r, runner.color.g, runner.color.b, alpha);
+            shapeRenderer.circle(runner.x, runner.y, body, 16);
+            shapeRenderer.setColor(1f, 0.35f, 0.35f, alpha * 0.65f);
+            shapeRenderer.circle(runner.x - 0.16f, runner.y - 0.22f, body * 0.35f, 10);
+            shapeRenderer.circle(runner.x + 0.16f, runner.y - 0.22f, body * 0.35f, 10);
+        }
+
         shapeRenderer.end();
 
         if (!rings.isEmpty()) {
@@ -244,7 +309,8 @@ public class ParticleEffects {
                 float t = ring.life / ring.maxLife;
                 float alpha = ring.color.a * t * t;
                 shapeRenderer.setColor(ring.color.r, ring.color.g, ring.color.b, alpha);
-                shapeRenderer.circle(ring.x, ring.y, ring.radius, 48);
+                float wobble = MathUtils.sin((ring.maxLife - ring.life) * 30f + ring.x * 2.3f + ring.y * 1.7f) * 0.22f;
+                shapeRenderer.circle(ring.x, ring.y, Math.max(0.05f, ring.radius + wobble), 48);
             }
             shapeRenderer.end();
         }
@@ -355,6 +421,31 @@ public class ParticleEffects {
             flash.life -= delta;
             if (flash.life <= 0f) {
                 flashIter.remove();
+            }
+        }
+
+        Iterator<HallucinationRunner> runnerIter = runners.iterator();
+        while (runnerIter.hasNext()) {
+            HallucinationRunner runner = runnerIter.next();
+            runner.life -= delta;
+            if (runner.life <= 0f) {
+                runnerIter.remove();
+                continue;
+            }
+            runner.x += runner.vx * delta;
+            runner.y += runner.vy * delta;
+            for (int i = 0; i < 2; i++) {
+                particles.add(new Particle(
+                    runner.x + MathUtils.random(-0.12f, 0.12f),
+                    runner.y + MathUtils.random(-0.1f, 0.1f),
+                    MathUtils.random(-0.45f, 0.45f),
+                    MathUtils.random(-0.2f, 0.5f),
+                    MathUtils.random(0.03f, 0.06f),
+                    MathUtils.random(0.12f, 0.2f),
+                    3.8f,
+                    2.0f,
+                    new Color(1f, 0.2f, 0.2f, 0.35f)
+                ));
             }
         }
     }

@@ -170,6 +170,18 @@ public class WorldRenderer {
         }
     }
 
+    public void spawnSanityScreamEffect(float x, float y) {
+        particleEffects.spawnSanityScream(x, y);
+        shakeTimeRemaining = 0.14f;
+        shakeIntensity = 0.12f;
+    }
+
+    public void spawnHallucinationRunner(float fromX, float fromY, float toX, float toY) {
+        particleEffects.spawnHallucinationRush(fromX, fromY, toX, toY);
+        shakeTimeRemaining = Math.max(shakeTimeRemaining, 0.06f);
+        shakeIntensity = Math.max(shakeIntensity, 0.05f);
+    }
+
     private void updateShake(float delta) {
         if (shakeTimeRemaining <= 0f) return;
         shakeTimeRemaining -= delta;

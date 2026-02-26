@@ -16,6 +16,7 @@ public class SaveManager {
         prefs.putFloat("posY", player.getPosition().y);
         prefs.putInteger("ammo", player.ammo);
         prefs.putBoolean("hasKeycard", player.hasKeycard);
+        prefs.putFloat("sanity", player.getSanity());
 
         // TÄHTIS: flush() kirjutab andmed päriselt faili!
         prefs.flush();
@@ -36,11 +37,13 @@ public class SaveManager {
         float y = prefs.getFloat("posY");
         int ammo = prefs.getInteger("ammo");
         boolean hasKeycard = prefs.getBoolean("hasKeycard");
+        float sanity = prefs.getFloat("sanity", player.maxSanity);
 
         // Rakendame andmed mängijale
         player.setPosition(x, y);
         player.ammo = ammo;
         player.hasKeycard = hasKeycard;
+        player.setSanity(sanity);
 
         System.out.println("MÄNG LAADITUD!");
     }

@@ -51,6 +51,8 @@ public class LevelManager {
     private ArrayList<Door> doors = new ArrayList<>();
     private ArrayList<Enemy> enemies = new ArrayList<>();
     private ArrayList<Generator> generators = new ArrayList<>();
+    private ArrayList<Rectangle> sanitySafeZones = new ArrayList<>();
+    private boolean hasExplicitSafeZones = false;
     private OrthogonalTiledMapRenderer mapRenderer;
 
     private ExitZone exitZone;
@@ -118,14 +120,18 @@ public class LevelManager {
             rayHandler = new RayHandler(world);
             RayHandler.useDiffuseLight(true);
             RayHandler.setGammaCorrection(true);
-            rayHandler.setAmbientLight(0.02f, 0.02f, 0.02f, 0.02f);
+            // Keep unlit areas fully black for consistent gameplay visibility across displays.
+            rayHandler.setAmbientLight(0f, 0f, 0f, 0f);
             rayHandler.setShadows(true);
 
             loadWalls();
             loadSpawns();
+            loadSanityZonesClient();
+            if (!hasExplicitSafeZones) addFallbackSafeZone();
         } else {
             // SERVER: parse TMX directly, no textures
             loadMapServer("assets/maps/level1.tmx");
+            if (!hasExplicitSafeZones) addFallbackSafeZone();
         }
     }
 
@@ -238,6 +244,11 @@ public class LevelManager {
                         createWall(wx, wy, ww, wh);
                         objCount++;
 
+                    } else if (groupName.equals("SanityZones")) {
+                        sanitySafeZones.add(new Rectangle(wx, wy, ww, wh));
+                        hasExplicitSafeZones = true;
+                        objCount++;
+
                     } else if (groupName.equals("Spawns")) {
                         if (name == null || name.isEmpty()) {
                             System.out.println("  [SKIP] id=" + obj.getAttribute("id")
@@ -256,7 +267,7 @@ public class LevelManager {
                     }
                 }
 
-                if (groupName.equals("Walls") || groupName.equals("Spawns")) {
+                if (groupName.equals("Walls") || groupName.equals("Spawns") || groupName.equals("SanityZones")) {
                     System.out.println("Processed " + objCount + " objects in group '" + groupName + "'");
                 }
             }
@@ -369,6 +380,14 @@ public class LevelManager {
                 System.out.println("Exit zone at: " + centerX + ", " + centerY);
                 break;
 
+            case "safezone":
+            case "safe_zone":
+            case "sanity_safe":
+                sanitySafeZones.add(new Rectangle(x, y, width, height));
+                hasExplicitSafeZones = true;
+                System.out.println("Sanity safe zone at: " + centerX + ", " + centerY);
+                break;
+
             default:
                 System.out.println("Unknown spawn type: '" + type + "' at " + centerX + ", " + centerY);
                 break;
@@ -389,6 +408,29 @@ public class LevelManager {
             wallCount++;
         }
         System.out.println("Loaded " + wallCount + " walls");
+    }
+
+    private void loadSanityZonesClient() {
+        if (map == null) return;
+        MapLayer layer = map.getLayers().get("SanityZones");
+        if (layer == null) return;
+        for (RectangleMapObject obj : layer.getObjects().getByType(RectangleMapObject.class)) {
+            Rectangle r = obj.getRectangle();
+            sanitySafeZones.add(new Rectangle(r.x / 32f, r.y / 32f, r.width / 32f, r.height / 32f));
+            hasExplicitSafeZones = true;
+        }
+    }
+
+    private void addFallbackSafeZone() {
+        float size = 5.0f;
+        sanitySafeZones.add(new Rectangle(playerSpawnX - size * 0.5f, playerSpawnY - size * 0.5f, size, size));
+    }
+
+    public boolean isInSafeZone(float x, float y) {
+        for (Rectangle r : sanitySafeZones) {
+            if (r.contains(x, y)) return true;
+        }
+        return false;
     }
 
     public void spawnItem(Item.Type type, float x, float y) {
@@ -550,5 +592,3 @@ public class LevelManager {
         exitUnlocked = unlocked;
     }
 }
-
-

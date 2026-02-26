@@ -8,7 +8,8 @@ public class NetMessages {
         COLLECT,
         DOOR,
         LIGHT_ON,
-        LIGHT_OFF
+        LIGHT_OFF,
+        SANITY_SCREAM
     }
 
     public enum Role {
@@ -95,6 +96,7 @@ public class NetMessages {
         public boolean running;
         public boolean moving;
         public float stamina;
+        public float sanity;
         public int ammo;
         public boolean hasKeycard;
         public float aimAngle;
