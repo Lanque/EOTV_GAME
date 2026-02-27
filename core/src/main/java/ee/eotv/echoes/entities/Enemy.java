@@ -35,6 +35,7 @@ public class Enemy {
     private float patrolWaitDuration = 1.1f;
     private float investigateDuration = 4.0f;
     private float chaseMemoryDuration = 1.8f;
+    private float forcedChaseTimer = 0f;
 
     // --- GRAAFIKA MUUTUJAD ---
     private Texture texture;
@@ -106,6 +107,11 @@ public class Enemy {
         investigateTarget.set(x, y);
         investigateTimer = investigateDuration;
         state = State.INVESTIGATE;
+    }
+
+    public void triggerAggro(float durationSeconds) {
+        forcedChaseTimer = Math.max(forcedChaseTimer, durationSeconds);
+        state = State.CHASE;
     }
 
     public void update(Player player, float delta) {
@@ -220,6 +226,15 @@ public class Enemy {
         Vector2 playerPos = player.getPosition();
         float distToPlayer = myPos.dst(playerPos);
 
+        if (forcedChaseTimer > 0f) {
+            forcedChaseTimer -= delta;
+            state = State.CHASE;
+            lastSeenPos.set(playerPos);
+            chaseMemoryTimer = Math.max(chaseMemoryDuration, forcedChaseTimer);
+            targetPos.set(playerPos);
+            return;
+        }
+
         boolean playerEmittingLight = player.isLightOn || (player.isRunning && player.isMoving);
         boolean canSeePlayer = playerEmittingLight && distToPlayer <= viewRange && hasLineOfSight(playerPos);
 
@@ -324,5 +339,4 @@ public class Enemy {
     }
 
 }
-
 

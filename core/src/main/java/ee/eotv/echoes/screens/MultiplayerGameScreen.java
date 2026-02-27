@@ -12,6 +12,7 @@ import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
@@ -30,6 +31,7 @@ import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.managers.KeybindManager;
+import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
@@ -93,6 +95,8 @@ public class MultiplayerGameScreen implements Screen {
     private long currentStateTimeMs;
     private boolean pendingLocalToggle = false;
     private float lastLocalAimAngle = 0f;
+    private final SanitySystem sanitySystem = new SanitySystem();
+    private final Hud.SanityHint sanityHint = new Hud.SanityHint();
     private final Map<Integer, Item> networkItemsById = new HashMap<>();
     public MultiplayerGameScreen(Main game, NetworkClient client, NetMessages.StartGame startGame) {
         this.game = game;
@@ -162,7 +166,7 @@ public class MultiplayerGameScreen implements Screen {
         worldRenderer.render(camera, localPlayer, remotePlayer, trajectoryManager, showTrajectory);
 
         // --- 3. UI JA MENÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œD ---
-        hud.render(localPlayer, camera);
+        hud.render(localPlayer, camera, sanityHint);
         renderRevivePrompt();
         renderGeneratorPrompt();
 
@@ -197,6 +201,7 @@ public class MultiplayerGameScreen implements Screen {
         handleEchoEvents();
         handleStoneFlightEvents();
         handleSoundEvents();
+        updateSanityEffects(delta);
         updateReviveDisplayTimer(delta, KeybindManager.isPressed(KeybindManager.Action.INTERACT));
     }
 
@@ -356,7 +361,7 @@ public class MultiplayerGameScreen implements Screen {
 
         if (errorSq < 0.04f) {
             localPlayer.syncNetworkStateNonPos(current.lightOn, current.running, current.moving, current.stamina,
-                current.ammo, current.hasKeycard, current.aimAngle, roleValue, current.downed);
+                current.sanity, current.ammo, current.hasKeycard, current.aimAngle, roleValue, current.downed);
             return;
         }
 
@@ -366,7 +371,7 @@ public class MultiplayerGameScreen implements Screen {
         float vx = lerp(localPlayer.getVelocity().x, current.vx, blend);
         float vy = lerp(localPlayer.getVelocity().y, current.vy, blend);
         localPlayer.setNetworkState(x, y, vx, vy, current.lightOn, current.running, current.moving,
-            current.stamina, current.ammo, current.hasKeycard, current.aimAngle, roleValue, current.downed);
+            current.stamina, current.sanity, current.ammo, current.hasKeycard, current.aimAngle, roleValue, current.downed);
     }
 
     private void applyPlayerState(Player target, NetMessages.PlayerState current, NetMessages.PlayerState previous, float alpha) {
@@ -383,7 +388,7 @@ public class MultiplayerGameScreen implements Screen {
         }
         Player.Role roleValue = current.role == null ? null : Player.fromNetRole(current.role);
         target.setNetworkState(x, y, vx, vy, current.lightOn, current.running, current.moving,
-            current.stamina, current.ammo, current.hasKeycard, current.aimAngle, roleValue, current.downed);
+            current.stamina, current.sanity, current.ammo, current.hasKeycard, current.aimAngle, roleValue, current.downed);
     }
 
     private void applyInterpolatedEnemies(float alpha) {
@@ -482,6 +487,9 @@ public class MultiplayerGameScreen implements Screen {
             if (event.type == NetMessages.SoundType.HIT) {
                 boolean localImpact = localPlayer != null && localPlayer.getPosition().dst(event.x, event.y) <= 9f;
                 worldRenderer.spawnStoneImpactParticles(event.x, event.y, isEnemyImpact(event.x, event.y), localImpact);
+            }
+            if (event.type == NetMessages.SoundType.SANITY_SCREAM) {
+                worldRenderer.spawnSanityScreamEffect(event.x, event.y);
             }
             playSoundWithDistance(event.type, event.x, event.y);
         }
@@ -861,6 +869,9 @@ public class MultiplayerGameScreen implements Screen {
             case LIGHT_OFF:
                 soundManager.playLightOff(volume * 0.7f);
                 break;
+            case SANITY_SCREAM:
+                soundManager.playHit(volume * 0.45f);
+                break;
         }
     }
 
@@ -879,10 +890,48 @@ public class MultiplayerGameScreen implements Screen {
                 return 18f;
             case HIT:
                 return 20f;
+            case SANITY_SCREAM:
+                return 22f;
             default:
                 return 10f;
         }
     }
+
+    private void updateSanityEffects(float delta) {
+        if (localPlayer == null) return;
+        SanitySystem.Outcome outcome = sanitySystem.updateEffectsOnly(localPlayer, delta);
+        boolean nearTeammate = remotePlayer == null || localPlayer.getPosition().dst(remotePlayer.getPosition()) <= 8f;
+        boolean teammateLightOn = nearTeammate && remotePlayer != null && remotePlayer.isLightOn;
+        boolean teamLightBonus = nearTeammate && (localPlayer.isLightOn || teammateLightOn);
+        sanityHint.inDarkness = !(localPlayer.isLightOn || teammateLightOn);
+        sanityHint.alone = !nearTeammate;
+        sanityHint.teamRegen = nearTeammate;
+        sanityHint.teamLightBonus = teamLightBonus;
+        sanityHint.safeZone = levelManager.isInSafeZone(localPlayer.getPosition().x, localPlayer.getPosition().y);
+        if (outcome.playHallucinationStep) {
+            int pick = MathUtils.random(0, 2);
+            if (pick == 0) soundManager.playStep(0.18f);
+            else if (pick == 1) soundManager.playDoor(0.15f);
+            else soundManager.playLightOff(0.2f);
+            if (MathUtils.randomBoolean(0.25f)) {
+                float fx = localPlayer.getPosition().x + MathUtils.random(-5f, 5f);
+                float fy = localPlayer.getPosition().y + MathUtils.random(-5f, 5f);
+                worldRenderer.spawnStoneImpactParticles(fx, fy, false, false);
+            }
+        }
+        if (outcome.triggerPhantomRush) {
+            spawnSanityPhantomRush(localPlayer.getPosition().x, localPlayer.getPosition().y);
+        }
+    }
+
+    private void spawnSanityPhantomRush(float targetX, float targetY) {
+        float angle = MathUtils.random(0f, MathUtils.PI2);
+        float dist = MathUtils.random(6f, 10f);
+        float fromX = targetX + MathUtils.cos(angle) * dist;
+        float fromY = targetY + MathUtils.sin(angle) * dist;
+        worldRenderer.spawnHallucinationRunner(fromX, fromY, targetX, targetY);
+    }
+
 
     @Override
     public void resize(int width, int height) {

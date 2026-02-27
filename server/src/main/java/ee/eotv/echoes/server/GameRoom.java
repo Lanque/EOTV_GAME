@@ -7,6 +7,7 @@ import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
 
@@ -27,6 +28,7 @@ public class GameRoom {
     private static final float REVIVE_RANGE = 1.8f;
     private static final float GENERATOR_REPAIR_TIME = 10f;
     private static final float GENERATOR_REPAIR_RANGE = 1.2f;
+    private static final float TEAM_SANITY_RANGE = 8f;
     private static final long ITEM_SNAPSHOT_INTERVAL_TICKS = 120L;
 
     // FIX: Small offset so the two players don't spawn on top of each other
@@ -50,6 +52,7 @@ public class GameRoom {
     private final Map<Integer, NetMessages.InputState> latestInputs = new ConcurrentHashMap<>();
     private final Map<Integer, Boolean> pendingToggleLight = new ConcurrentHashMap<>();
     private final Queue<NetMessages.ThrowStone> throwQueue = new ConcurrentLinkedQueue<>();
+    private final SanitySystem sanitySystem = new SanitySystem();
     private final Map<Item, Integer> itemIds = new IdentityHashMap<>();
     private final Map<Integer, TrackedItem> trackedItems = new HashMap<>();
     private final Queue<NetMessages.ItemDelta> pendingItemDeltas = new ConcurrentLinkedQueue<>();
@@ -62,6 +65,10 @@ public class GameRoom {
 
     private float reviveTimerHost = 0f;
     private float reviveTimerGuest = 0f;
+    private float sanityTelemetryTimer = 0f;
+    private float sanityAccum = 0f;
+    private int sanitySamples = 0;
+    private int screamEvents = 0;
 
     public GameRoom(int id, Connection host, Player.Role role) {
         this.id = id;
@@ -286,16 +293,17 @@ public class GameRoom {
 
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) continue;
-            Player closest = getClosestPlayer(enemy);
-            if (closest != null) {
-                enemy.update(closest, delta);
-            }
+            Player target = getBestTargetForEnemy(enemy);
+            if (target != null) enemy.update(target, delta);
+            else enemy.forceReturnToPatrol();
         }
 
         handleDownedState(delta, hostInput, guestInput);
+        updateSanity(delta);
         updateGenerators(delta, hostTarget, guestTarget);
         updateItemsAndDoors();
         updateVictoryAndGameOver();
+        sampleSanityTelemetry(delta);
 
         sendWorldState();
     }
@@ -324,6 +332,7 @@ public class GameRoom {
 
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
+        updateSoloSanity(delta, guestPlayerEntity);
         updateGenerators(delta, null, guestTarget);
 
         Iterator<Item> itemIter = levelManager.getItems().iterator();
@@ -350,6 +359,7 @@ public class GameRoom {
 
         gameOver = guestPlayerEntity.isDowned();
         victory = false;
+        sampleSanityTelemetry(delta);
         if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null
             && levelManager.getExitZone().getBounds().contains(guestPlayerEntity.getPosition())) {
             victory = true;
@@ -540,6 +550,79 @@ public class GameRoom {
         }
     }
 
+    private void updateSanity(float delta) {
+        boolean hasGuest = guestPlayerEntity != null;
+        boolean teamLightOn = hasGuest && (hostPlayerEntity.isLightOn || guestPlayerEntity.isLightOn);
+        if (hostPlayerEntity != null) {
+            boolean nearTeammate = !hasGuest || hostPlayerEntity.getPosition().dst(guestPlayerEntity.getPosition()) <= TEAM_SANITY_RANGE;
+            SanitySystem.Context context = new SanitySystem.Context();
+            context.hasTeammate = hasGuest;
+            context.inDarkness = !hostPlayerEntity.isLightOn;
+            context.nearTeammate = nearTeammate;
+            context.teammateLightOn = teamLightOn;
+            context.inSafeZone = levelManager.isInSafeZone(hostPlayerEntity.getPosition().x, hostPlayerEntity.getPosition().y);
+            SanitySystem.Outcome out = sanitySystem.update(hostPlayerEntity, delta, context);
+            if (out.triggerScream) triggerSanityScream(hostPlayerEntity, out.screamRadius);
+        }
+        if (hasGuest) {
+            boolean nearTeammate = hostPlayerEntity != null && guestPlayerEntity.getPosition().dst(hostPlayerEntity.getPosition()) <= TEAM_SANITY_RANGE;
+            SanitySystem.Context context = new SanitySystem.Context();
+            context.hasTeammate = true;
+            context.inDarkness = !guestPlayerEntity.isLightOn;
+            context.nearTeammate = nearTeammate;
+            context.teammateLightOn = teamLightOn;
+            context.inSafeZone = levelManager.isInSafeZone(guestPlayerEntity.getPosition().x, guestPlayerEntity.getPosition().y);
+            SanitySystem.Outcome out = sanitySystem.update(guestPlayerEntity, delta, context);
+            if (out.triggerScream) triggerSanityScream(guestPlayerEntity, out.screamRadius);
+        }
+    }
+
+    private void updateSoloSanity(float delta, Player soloPlayer) {
+        if (soloPlayer == null) return;
+        SanitySystem.Context context = new SanitySystem.Context();
+        context.hasTeammate = false;
+        context.inDarkness = !soloPlayer.isLightOn;
+        context.nearTeammate = true;
+        context.teammateLightOn = false;
+        context.inSafeZone = levelManager.isInSafeZone(soloPlayer.getPosition().x, soloPlayer.getPosition().y);
+        SanitySystem.Outcome out = sanitySystem.update(soloPlayer, delta, context);
+        if (out.triggerScream) triggerSanityScream(soloPlayer, out.screamRadius);
+    }
+
+    private void triggerSanityScream(Player source, float radius) {
+        screamEvents++;
+        float x = source.getPosition().x;
+        float y = source.getPosition().y;
+        sendSoundEvent(NetMessages.SoundType.SANITY_SCREAM, x, y);
+        sendEchoEvent(x, y, radius, new Color(1f, 0.2f, 0.2f, 0.95f));
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (enemy.isActive() && enemy.getPosition().dst(x, y) <= radius * 1.1f) {
+                enemy.investigate(x, y);
+                enemy.triggerAggro(4.5f);
+            }
+        }
+    }
+
+    private void sampleSanityTelemetry(float delta) {
+        sanityTelemetryTimer += delta;
+        if (hostPlayerEntity != null) {
+            sanityAccum += hostPlayerEntity.getSanity();
+            sanitySamples++;
+        }
+        if (guestPlayerEntity != null) {
+            sanityAccum += guestPlayerEntity.getSanity();
+            sanitySamples++;
+        }
+        if (sanityTelemetryTimer < 10f) return;
+        float avgSanity = sanitySamples > 0 ? (sanityAccum / sanitySamples) : 0f;
+        System.out.println("Room " + id + " sanity telemetry: avg=" + String.format("%.1f", avgSanity)
+            + " screams=" + screamEvents + " players=" + (guestPlayerEntity != null ? 2 : 1));
+        sanityTelemetryTimer = 0f;
+        sanityAccum = 0f;
+        sanitySamples = 0;
+        screamEvents = 0;
+    }
+
     private void sendWorldState() {
         NetMessages.WorldState state = new NetMessages.WorldState();
         long currentTick = tick++;
@@ -627,6 +710,7 @@ public class GameRoom {
         ps.running = player.isRunning;
         ps.moving = player.isMoving;
         ps.stamina = player.stamina;
+        ps.sanity = player.getSanity();
         ps.ammo = player.ammo;
         ps.hasKeycard = player.hasKeycard;
         ps.aimAngle = player.getAimAngle();
@@ -635,11 +719,23 @@ public class GameRoom {
         return ps;
     }
 
-    private Player getClosestPlayer(Enemy enemy) {
-        if (guestPlayerEntity == null) return hostPlayerEntity;
-        float distHost = enemy.getPosition().dst(hostPlayerEntity.getPosition());
-        float distGuest = enemy.getPosition().dst(guestPlayerEntity.getPosition());
-        return distHost <= distGuest ? hostPlayerEntity : guestPlayerEntity;
+    private Player getBestTargetForEnemy(Enemy enemy) {
+        if (enemy == null || hostPlayerEntity == null) return null;
+
+        boolean hasGuest = guestPlayerEntity != null;
+        boolean hostAvailable = !hostPlayerEntity.isDowned();
+        boolean guestAvailable = hasGuest && !guestPlayerEntity.isDowned();
+
+        if (hostAvailable && guestAvailable) {
+            float distHost2 = enemy.getPosition().dst2(hostPlayerEntity.getPosition());
+            float distGuest2 = enemy.getPosition().dst2(guestPlayerEntity.getPosition());
+            return distHost2 <= distGuest2 ? hostPlayerEntity : guestPlayerEntity;
+        }
+        if (hostAvailable) return hostPlayerEntity;
+        if (guestAvailable) return guestPlayerEntity;
+
+        // Nobody can currently be chased (both downed / solo downed).
+        return null;
     }
 
     private NetMessages.InputState copyInput(NetMessages.InputState input, int playerId) {

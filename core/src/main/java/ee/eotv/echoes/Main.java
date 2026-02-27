@@ -3,7 +3,8 @@ package ee.eotv.echoes;
 import com.badlogic.gdx.Game;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import ee.eotv.echoes.entities.Enemy;
-import ee.eotv.echoes.screens.MainMenuScreen; // UUS IMPORT
+import ee.eotv.echoes.managers.DisplayModeManager;
+import ee.eotv.echoes.screens.MainMenuScreen;
 
 public class Main extends Game {
     public SpriteBatch batch;
@@ -12,8 +13,7 @@ public class Main extends Game {
     @Override
     public void create() {
         batch = new SpriteBatch();
-        // Enne oli: this.setScreen(new GameScreen(this));
-        // NÜÜD:
+        DisplayModeManager.applySavedMode();
         this.setScreen(new MainMenuScreen(this));
     }
 

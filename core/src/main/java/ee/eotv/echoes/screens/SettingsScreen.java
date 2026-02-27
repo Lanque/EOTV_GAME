@@ -19,6 +19,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
+import ee.eotv.echoes.managers.DisplayModeManager;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.managers.SettingsManager;
 import ee.eotv.echoes.managers.SoundManager;
@@ -213,12 +214,7 @@ public class SettingsScreen implements Screen {
                 fullscreen = !fullscreen;
                 SettingsManager.setFullscreen(fullscreen);
                 fullscreenValueLabel.setText(fullscreen ? "ON" : "OFF");
-
-                if (fullscreen) {
-                    Gdx.graphics.setFullscreenMode(Gdx.graphics.getDisplayMode());
-                } else {
-                    Gdx.graphics.setWindowedMode(1280, 720);
-                }
+                DisplayModeManager.applyFullscreen(fullscreen);
             }
         });
 

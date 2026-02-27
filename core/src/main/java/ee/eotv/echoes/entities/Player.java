@@ -59,6 +59,8 @@ public class Player {
     public float maxStamina = 100f;
     public float stamina = 100f;
     private boolean isExhausted = false;
+    public float maxSanity = 100f;
+    private float sanity = 100f;
 
     // --- INVENTAR ---
     public int ammo = 3;
@@ -343,7 +345,7 @@ public class Player {
     }
 
     public void setNetworkState(float x, float y, float vx, float vy, boolean lightOn, boolean running,
-                                boolean moving, float staminaValue, int ammoValue, boolean hasKeycardValue,
+                                boolean moving, float staminaValue, float sanityValue, int ammoValue, boolean hasKeycardValue,
                                 float aimAngle, Role roleValue, boolean downed) {
         body.setTransform(x, y, body.getAngle());
         body.setLinearVelocity(vx, vy);
@@ -351,6 +353,7 @@ public class Player {
         isRunning = running;
         isMoving = moving;
         stamina = staminaValue;
+        sanity = sanityValue;
         ammo = ammoValue;
         hasKeycard = hasKeycardValue;
         currentAngle = aimAngle;
@@ -361,11 +364,12 @@ public class Player {
     }
 
     public void syncNetworkStateNonPos(boolean lightOn, boolean running, boolean moving, float staminaValue,
-                                       int ammoValue, boolean hasKeycardValue, float aimAngle, Role roleValue, boolean downed) {
+                                       float sanityValue, int ammoValue, boolean hasKeycardValue, float aimAngle, Role roleValue, boolean downed) {
         setLightOn(lightOn && canUseFlashlight(roleValue));
         isRunning = running;
         isMoving = moving;
         stamina = staminaValue;
+        sanity = sanityValue;
         ammo = ammoValue;
         hasKeycard = hasKeycardValue;
         currentAngle = aimAngle;
@@ -408,6 +412,24 @@ public class Player {
     public boolean canUseFlashlight() { return canUseFlashlight(role); }
 
     public boolean canThrowStones() { return !isDowned && (role == Role.ALL || role == Role.STONES); }
+
+    public float getSanity() {
+        return sanity;
+    }
+
+    public void setSanity(float value) {
+        sanity = Math.max(0f, Math.min(maxSanity, value));
+    }
+
+    public boolean isSanityLow() {
+        return sanity <= 40f;
+    }
+
+    public boolean isSanityCritical() {
+        return sanity <= 20f;
+    }
+
+    
 
     private boolean canUseFlashlight(Role roleValue) {
         return roleValue == Role.ALL || roleValue == Role.FLASHLIGHT;

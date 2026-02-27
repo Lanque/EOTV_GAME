@@ -12,6 +12,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
@@ -35,6 +36,7 @@ import ee.eotv.echoes.ui.WorldRenderer;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.managers.KeybindManager;
+import ee.eotv.echoes.managers.SanitySystem;
 
 import java.util.Iterator;
 
@@ -66,6 +68,8 @@ public class GameScreen implements Screen {
     private Table victoryTable;
     private Table gameOverTable;
     private Skin skin;
+    private final SanitySystem sanitySystem = new SanitySystem();
+    private final Hud.SanityHint sanityHint = new Hud.SanityHint();
 
     public GameScreen(Main game, boolean loadFromSave) {
         this.game = game;
@@ -139,6 +143,7 @@ public class GameScreen implements Screen {
                 player.setFrozen(repairTarget != null);
 
                 player.update(delta, levelManager, camera, soundManager);
+                updateSanityEffects(delta);
                 if (repairTarget == null) {
                     stoneManager.handleInput(player, camera);
                 }
@@ -200,7 +205,7 @@ public class GameScreen implements Screen {
         worldRenderer.render(camera, player, null, stoneManager, true);
 
         // --- 3. UI JA Overlay ---
-        hud.render(player, camera);
+        hud.render(player, camera, sanityHint);
         renderGeneratorPrompt();
 
         if (isPaused || isVictory || isGameOverState) {
@@ -440,6 +445,56 @@ public class GameScreen implements Screen {
         overlayRenderer.rect(barX, barY, barWidth * progress, barHeight);
         overlayRenderer.end();
     }
+
+    private void updateSanityEffects(float delta) {
+        SanitySystem.Context context = new SanitySystem.Context();
+        context.hasTeammate = false;
+        context.inDarkness = !player.isLightOn;
+        context.nearTeammate = false;
+        context.teammateLightOn = false;
+        context.inSafeZone = levelManager.isInSafeZone(player.getPosition().x, player.getPosition().y);
+        SanitySystem.Outcome outcome = sanitySystem.update(player, delta, context);
+        sanityHint.inDarkness = context.inDarkness;
+        sanityHint.alone = false;
+        sanityHint.teamRegen = false;
+        sanityHint.teamLightBonus = false;
+        sanityHint.safeZone = context.inSafeZone;
+        if (outcome.playHallucinationStep) {
+            int pick = MathUtils.random(0, 2);
+            if (pick == 0) soundManager.playStep(0.18f);
+            else if (pick == 1) soundManager.playDoor(0.15f);
+            else soundManager.playLightOff(0.2f);
+            if (MathUtils.randomBoolean(0.25f)) {
+                float fx = player.getPosition().x + MathUtils.random(-5f, 5f);
+                float fy = player.getPosition().y + MathUtils.random(-5f, 5f);
+                worldRenderer.spawnStoneImpactParticles(fx, fy, false, false);
+            }
+        }
+        if (outcome.triggerPhantomRush) {
+            spawnSanityPhantomRush(player.getPosition().x, player.getPosition().y);
+        }
+        if (outcome.triggerScream) {
+            // Placeholder scream audio until dedicated asset is available.
+            soundManager.playHit(0.35f);
+            worldRenderer.spawnSanityScreamEffect(player.getPosition().x, player.getPosition().y);
+            levelManager.addEcho(player.getPosition().x, player.getPosition().y, outcome.screamRadius, new Color(1f, 0.2f, 0.2f, 0.95f));
+            for (Enemy enemy : levelManager.getEnemies()) {
+                if (enemy.isActive()) {
+                    enemy.investigate(player.getPosition().x, player.getPosition().y);
+                    enemy.triggerAggro(4.0f);
+                }
+            }
+        }
+    }
+
+    private void spawnSanityPhantomRush(float targetX, float targetY) {
+        float angle = MathUtils.random(0f, MathUtils.PI2);
+        float dist = MathUtils.random(6f, 10f);
+        float fromX = targetX + MathUtils.cos(angle) * dist;
+        float fromY = targetY + MathUtils.sin(angle) * dist;
+        worldRenderer.spawnHallucinationRunner(fromX, fromY, targetX, targetY);
+    }
+
 
     private BitmapFont createUiFont(int size) {
         int oversample = 2;
