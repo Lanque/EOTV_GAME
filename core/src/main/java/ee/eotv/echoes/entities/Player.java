@@ -23,6 +23,7 @@ public class Player {
     public interface ActionListener {
         void onStep(Player player);
         void onLightToggle(Player player, boolean lightOn);
+        void onFlashlightCrank(Player player);
     }
 
     public enum Role {
@@ -67,6 +68,15 @@ public class Player {
     public boolean hasKeycard = false;
 
     private float stepTimer = 0;
+    private float maxFlashlightCharge = 100f;
+    private float flashlightCharge = 100f;
+    private float flashlightDrainPerSecond = 8f;
+    private float flashlightChargePerSecond = 28f;
+    private float crankPulseTimer = 0f;
+    private float crankPulseInterval = 0.45f;
+    private boolean lowBatteryFlickerOn = false;
+    private float lowBatteryFlickerTimer = 0f;
+    private float lowBatteryFlickerDuration = 0f;
 
     // --- ANIMATSIOONI MUUTUJAD ---
     private Texture texture;
@@ -151,6 +161,7 @@ public class Player {
         if (flashlight != null) {
             flashlight.setPosition(body.getPosition().x, body.getPosition().y);
             flashlight.setDirection(currentAngle);
+            flashlight.setActive(!lowBatteryFlickerOn);
         }
 
         // 2. Valime õige kaadri (animatsioon või seismine)
@@ -191,19 +202,19 @@ public class Player {
     }
 
     public void update(float delta, LevelManager lm, Camera camera, SoundManager sm) {
-        handleInput(camera, delta, sm);
+        handleInput(camera, delta, sm, lm);
 
         isMoving = body.getLinearVelocity().len() > 0.1f;
         updateMovementEffects(delta, lm, sm);
     }
 
-    private void handleInput(Camera camera, float delta, SoundManager sm) {
+    private void handleInput(Camera camera, float delta, SoundManager sm, LevelManager lm) {
         boolean toggleLight = KeybindManager.isJustPressed(KeybindManager.Action.TOGGLE_FLASHLIGHT);
-        applyInput(buildInputFromDevice(camera, toggleLight), delta, sm);
+        applyInput(buildInputFromDevice(camera, toggleLight), delta, sm, lm);
     }
 
     public void updateFromInput(float delta, PlayerInput input, SoundManager sm, LevelManager lm) {
-        applyInput(input, delta, sm);
+        applyInput(input, delta, sm, lm);
         isMoving = body.getLinearVelocity().len() > 0.1f;
         updateMovementEffects(delta, lm, sm);
     }
@@ -216,6 +227,7 @@ public class Player {
         input.down = KeybindManager.isPressed(KeybindManager.Action.MOVE_DOWN);
         input.left = KeybindManager.isPressed(KeybindManager.Action.MOVE_LEFT);
         input.right = KeybindManager.isPressed(KeybindManager.Action.MOVE_RIGHT);
+        input.crankFlashlight = KeybindManager.isPressed(KeybindManager.Action.CRANK_FLASHLIGHT);
 
         Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
         camera.unproject(mouse);
@@ -224,7 +236,7 @@ public class Player {
         return input;
     }
 
-    private void applyInput(PlayerInput input, float delta, SoundManager sm) {
+    private void applyInput(PlayerInput input, float delta, SoundManager sm, LevelManager lm) {
         if (input == null) return;
 
         if (isFrozen) {
@@ -235,13 +247,24 @@ public class Player {
             input.wantsToRun = false;
         }
 
-        if (input.toggleLight && canUseFlashlight() && !isDowned) {
+        if (input.toggleLight && canUseFlashlight() && !isDowned && flashlightCharge > 0f) {
             setLightOn(!isLightOn);
             if (actionListener != null) {
                 actionListener.onLightToggle(this, isLightOn);
             } else if (sm != null) {
                 if (isLightOn) sm.playLightOn(); else sm.playLightOff();
             }
+        }
+
+        updateFlashlightEnergy(input.crankFlashlight && !isDowned && canUseFlashlight(), delta);
+        if (input.crankFlashlight && !isDowned && canUseFlashlight()) {
+            crankPulseTimer += delta;
+            if (crankPulseTimer >= crankPulseInterval) {
+                crankPulseTimer = 0f;
+                emitDynamoPulse(sm, lm);
+            }
+        } else {
+            crankPulseTimer = 0f;
         }
 
         boolean wantsToRun = input.wantsToRun && !isDowned;
@@ -308,6 +331,14 @@ public class Player {
                 } else if (sm != null) {
                     sm.playStep();
                 }
+                if (isRunning && lm != null && actionListener == null) {
+                    for (Enemy enemy : lm.getEnemies()) {
+                        if (enemy.isActive()) {
+                            enemy.investigate(body.getPosition().x, body.getPosition().y);
+                            enemy.triggerAggro(0.6f);
+                        }
+                    }
+                }
                 stepTimer = 0;
             }
         }
@@ -324,7 +355,7 @@ public class Player {
     }
 
     public void setLightOn(boolean lightOn) {
-        isLightOn = lightOn && canUseFlashlight();
+        isLightOn = lightOn && canUseFlashlight() && flashlightCharge > 0f;
         if (!isLightOn) {
             if (flashlight != null) {
                 flashlight.remove();
@@ -346,9 +377,10 @@ public class Player {
 
     public void setNetworkState(float x, float y, float vx, float vy, boolean lightOn, boolean running,
                                 boolean moving, float staminaValue, float sanityValue, int ammoValue, boolean hasKeycardValue,
-                                float aimAngle, Role roleValue, boolean downed) {
+                                float aimAngle, Role roleValue, boolean downed, float flashlightChargeValue) {
         body.setTransform(x, y, body.getAngle());
         body.setLinearVelocity(vx, vy);
+        flashlightCharge = Math.max(0f, Math.min(maxFlashlightCharge, flashlightChargeValue));
         setLightOn(lightOn && canUseFlashlight(roleValue));
         isRunning = running;
         isMoving = moving;
@@ -364,7 +396,9 @@ public class Player {
     }
 
     public void syncNetworkStateNonPos(boolean lightOn, boolean running, boolean moving, float staminaValue,
-                                       float sanityValue, int ammoValue, boolean hasKeycardValue, float aimAngle, Role roleValue, boolean downed) {
+                                       float sanityValue, int ammoValue, boolean hasKeycardValue, float aimAngle, Role roleValue, boolean downed,
+                                       float flashlightChargeValue) {
+        flashlightCharge = Math.max(0f, Math.min(maxFlashlightCharge, flashlightChargeValue));
         setLightOn(lightOn && canUseFlashlight(roleValue));
         isRunning = running;
         isMoving = moving;
@@ -429,7 +463,19 @@ public class Player {
         return sanity <= 20f;
     }
 
-    
+    public float getFlashlightCharge() {
+        return flashlightCharge;
+    }
+
+    public float getFlashlightChargeRatio() {
+        if (maxFlashlightCharge <= 0f) return 0f;
+        return Math.max(0f, Math.min(1f, flashlightCharge / maxFlashlightCharge));
+    }
+
+    public float getFlashlightSecondsLeft() {
+        if (flashlightDrainPerSecond <= 0f) return 0f;
+        return flashlightCharge / flashlightDrainPerSecond;
+    }
 
     private boolean canUseFlashlight(Role roleValue) {
         return roleValue == Role.ALL || roleValue == Role.FLASHLIGHT;
@@ -442,6 +488,7 @@ public class Player {
         public boolean right;
         public boolean wantsToRun;
         public boolean toggleLight;
+        public boolean crankFlashlight;
         public float aimAngle;
     }
 
@@ -458,5 +505,71 @@ public class Player {
         flashlight.setContactFilter((short) 0x0001, (short) 0, (short) ~CATEGORY_PLAYER);
         flashlight.setSoft(true);
         flashlight.setXray(false);
+    }
+
+    private void updateFlashlightEnergy(boolean cranking, float delta) {
+        if (isLightOn) {
+            flashlightCharge = Math.max(0f, flashlightCharge - flashlightDrainPerSecond * delta);
+            if (flashlightCharge <= 0f) {
+                setLightOn(false);
+            }
+        }
+        if (cranking) {
+            flashlightCharge = Math.min(maxFlashlightCharge, flashlightCharge + flashlightChargePerSecond * delta);
+        }
+        updateLowBatteryFlicker(delta);
+    }
+
+    private void emitDynamoPulse(SoundManager sm, LevelManager lm) {
+        if (actionListener != null) {
+            actionListener.onFlashlightCrank(this);
+            return;
+        }
+        if (sm != null) {
+            sm.playDynamo();
+        }
+        if (lm != null) {
+            lm.addEcho(body.getPosition().x, body.getPosition().y, 15f, new Color(0.95f, 0.9f, 0.35f, 0.9f));
+            for (Enemy enemy : lm.getEnemies()) {
+                if (enemy.isActive()) {
+                    enemy.investigate(body.getPosition().x, body.getPosition().y);
+                    enemy.triggerAggro(1.6f);
+                }
+            }
+        }
+    }
+
+    private void updateLowBatteryFlicker(float delta) {
+        if (!isLightOn) {
+            lowBatteryFlickerOn = false;
+            lowBatteryFlickerTimer = 0f;
+            lowBatteryFlickerDuration = 0f;
+            return;
+        }
+
+        float ratio = getFlashlightChargeRatio();
+        if (ratio > 0.22f) {
+            lowBatteryFlickerOn = false;
+            lowBatteryFlickerDuration = 0f;
+            return;
+        }
+
+        if (lowBatteryFlickerDuration > 0f) {
+            lowBatteryFlickerDuration -= delta;
+            lowBatteryFlickerOn = lowBatteryFlickerDuration > 0f;
+            return;
+        }
+
+        lowBatteryFlickerOn = false;
+        lowBatteryFlickerTimer -= delta;
+        if (lowBatteryFlickerTimer > 0f) return;
+
+        float intensity = (0.22f - ratio) / 0.22f;
+        float chance = 0.14f + 0.28f * intensity;
+        if (MathUtils.random() < chance) {
+            lowBatteryFlickerDuration = MathUtils.random(0.03f, 0.08f);
+            lowBatteryFlickerOn = true;
+        }
+        lowBatteryFlickerTimer = MathUtils.random(0.35f, 0.9f);
     }
 }

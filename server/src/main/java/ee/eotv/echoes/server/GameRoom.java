@@ -378,6 +378,7 @@ public class GameRoom {
             converted.left = input.left;
             converted.right = input.right;
             converted.wantsToRun = input.run;
+            converted.crankFlashlight = input.crank;
             converted.aimAngle = input.aimAngle;
         }
         converted.toggleLight = togglePending;
@@ -716,6 +717,7 @@ public class GameRoom {
         ps.aimAngle = player.getAimAngle();
         ps.role = Player.toNetRole(player.getRole());
         ps.downed = player.isDowned();
+        ps.flashlightCharge = player.getFlashlightCharge();
         return ps;
     }
 
@@ -750,6 +752,7 @@ public class GameRoom {
         copy.right = input.right;
         copy.run = input.run;
         copy.toggleLight = input.toggleLight;
+        copy.crank = input.crank;
         copy.revive = input.revive;
         copy.aimAngle = input.aimAngle;
         return copy;
@@ -761,12 +764,34 @@ public class GameRoom {
             public void onStep(Player player) {
                 sendSoundEvent(NetMessages.SoundType.STEP, player.getPosition().x, player.getPosition().y);
                 sendEchoForStep(player);
+                if (player.isRunning) {
+                    for (Enemy enemy : levelManager.getEnemies()) {
+                        if (enemy.isActive()) {
+                            enemy.investigate(player.getPosition().x, player.getPosition().y);
+                            enemy.triggerAggro(0.6f);
+                        }
+                    }
+                }
             }
 
             @Override
             public void onLightToggle(Player player, boolean lightOn) {
                 NetMessages.SoundType type = lightOn ? NetMessages.SoundType.LIGHT_ON : NetMessages.SoundType.LIGHT_OFF;
                 sendSoundEvent(type, player.getPosition().x, player.getPosition().y);
+            }
+
+            @Override
+            public void onFlashlightCrank(Player player) {
+                float x = player.getPosition().x;
+                float y = player.getPosition().y;
+                sendSoundEvent(NetMessages.SoundType.DYNAMO, x, y);
+                sendEchoEvent(x, y, 15f, new Color(0.95f, 0.9f, 0.35f, 0.9f));
+                for (Enemy enemy : levelManager.getEnemies()) {
+                    if (enemy.isActive()) {
+                        enemy.investigate(x, y);
+                        enemy.triggerAggro(1.6f);
+                    }
+                }
             }
         };
     }

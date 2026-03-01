@@ -17,6 +17,7 @@ public final class KeybindManager {
         MOVE_RIGHT("Move Right", Input.Keys.D),
         RUN("Run", Input.Keys.SHIFT_LEFT),
         TOGGLE_FLASHLIGHT("Toggle Flashlight", Input.Keys.F),
+        CRANK_FLASHLIGHT("Crank Flashlight", Input.Keys.R),
         INTERACT("Interact", Input.Keys.E),
         PAUSE("Pause", Input.Keys.ESCAPE);
 

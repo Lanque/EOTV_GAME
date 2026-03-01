@@ -9,6 +9,7 @@ public class NetMessages {
         DOOR,
         LIGHT_ON,
         LIGHT_OFF,
+        DYNAMO,
         SANITY_SCREAM
     }
 
@@ -62,6 +63,7 @@ public class NetMessages {
         public boolean right;
         public boolean run;
         public boolean toggleLight;
+        public boolean crank;
         public boolean revive;
         public float aimAngle;
     }
@@ -102,6 +104,7 @@ public class NetMessages {
         public float aimAngle;
         public Role role;
         public boolean downed;
+        public float flashlightCharge;
     }
 
     public static class EnemyState {

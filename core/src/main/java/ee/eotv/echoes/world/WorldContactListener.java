@@ -15,7 +15,7 @@ public class WorldContactListener implements ContactListener {
 
         // Kontrollime: Kas kokku said "PLAYER" ja "ENEMY"?
         if (isCollision(fixA, fixB, "PLAYER", "ENEMY")) {
-            System.out.println("HAMMUSTUS! Zombi sai su kätte. Mäng läbi.");
+            System.out.println("BITE! The enemy caught you. Game over.");
             isGameOver = true;
         }
     }
@@ -30,3 +30,4 @@ public class WorldContactListener implements ContactListener {
     @Override public void preSolve(Contact contact, Manifold oldManifold) { }
     @Override public void postSolve(Contact contact, ContactImpulse impulse) { }
 }
+

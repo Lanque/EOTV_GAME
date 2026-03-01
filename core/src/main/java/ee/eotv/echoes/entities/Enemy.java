@@ -27,15 +27,18 @@ public class Enemy {
     private Vector2 lastSeenPos = new Vector2();
     private float chaseMemoryTimer = 0f;
 
-    private float patrolSpeed = 2.0f;
-    private float investigateSpeed = 2.6f;
-    private float chaseSpeed = 3.6f;
+    private float patrolSpeed = 2.2f;
+    private float investigateSpeed = 3.1f;
+    private float chaseSpeed = 4.2f;
     private float viewRange = 12f;
+    private float alertViewRange = 14f;
     private float arriveDistance = 0.45f;
     private float patrolWaitDuration = 1.1f;
-    private float investigateDuration = 4.0f;
-    private float chaseMemoryDuration = 1.8f;
+    private float investigateDuration = 6.0f;
+    private float chaseMemoryDuration = 2.6f;
     private float forcedChaseTimer = 0f;
+    private float alertTimer = 0f;
+    private float alertDuration = 5.0f;
 
     // --- GRAAFIKA MUUTUJAD ---
     private Texture texture;
@@ -105,7 +108,8 @@ public class Enemy {
 
     public void investigate(float x, float y) {
         investigateTarget.set(x, y);
-        investigateTimer = investigateDuration;
+        investigateTimer = Math.max(investigateTimer, investigateDuration);
+        alertTimer = Math.max(alertTimer, alertDuration);
         state = State.INVESTIGATE;
     }
 
@@ -225,6 +229,9 @@ public class Enemy {
         Vector2 myPos = body.getPosition();
         Vector2 playerPos = player.getPosition();
         float distToPlayer = myPos.dst(playerPos);
+        if (alertTimer > 0f) {
+            alertTimer -= delta;
+        }
 
         if (forcedChaseTimer > 0f) {
             forcedChaseTimer -= delta;
@@ -235,13 +242,15 @@ public class Enemy {
             return;
         }
 
-        boolean playerEmittingLight = player.isLightOn || (player.isRunning && player.isMoving);
-        boolean canSeePlayer = playerEmittingLight && distToPlayer <= viewRange && hasLineOfSight(playerPos);
+        boolean playerMakingLoudNoise = player.isRunning && player.isMoving;
+        boolean canSeePlayerNormally = playerMakingLoudNoise && distToPlayer <= viewRange && hasLineOfSight(playerPos);
+        boolean canSeePlayerWhileAlert = playerMakingLoudNoise && alertTimer > 0f && distToPlayer <= alertViewRange && hasLineOfSight(playerPos);
+        boolean canSeePlayer = canSeePlayerNormally || canSeePlayerWhileAlert;
 
         if (canSeePlayer) {
             state = State.CHASE;
             lastSeenPos.set(playerPos);
-            chaseMemoryTimer = chaseMemoryDuration;
+            chaseMemoryTimer = chaseMemoryDuration + (alertTimer > 0f ? 1.2f : 0f);
             targetPos.set(playerPos);
             return;
         }
@@ -339,4 +348,3 @@ public class Enemy {
     }
 
 }
-
