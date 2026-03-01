@@ -14,6 +14,7 @@ public class SoundManager implements Disposable {
     private Sound doorSound;
     private Sound lightOnSound;
     private Sound lightOffSound;
+    private Sound dynamoSound;
     private Sound clickSound; // UUS: Click heli
 
     private Music menuMusic;  // UUS: Menüü muusika (Music tüüpi)
@@ -40,14 +41,17 @@ public class SoundManager implements Disposable {
             if (Gdx.files.internal("sounds/light_on.wav").exists()) {
                 lightOnSound = Gdx.audio.newSound(Gdx.files.internal("sounds/light_on.wav"));
             } else {
-                System.out.println("VIGA: light_on.wav faili ei leitud!");
+                System.out.println("ERROR: light_on.wav not found!");
             }
 
             if (Gdx.files.internal("sounds/light_off.wav").exists()) {
                 lightOffSound = Gdx.audio.newSound(Gdx.files.internal("sounds/light_off.wav"));
-                System.out.println("OK: light_off.wav laeti edukalt.");
+                System.out.println("OK: light_off.wav loaded successfully.");
             } else {
-                System.out.println("VIGA: light_off.wav faili ei leitud assets/sounds kaustast!");
+                System.out.println("ERROR: light_off.wav not found in assets/sounds!");
+            }
+            if (Gdx.files.internal("sounds/dynamo.wav").exists()) {
+                dynamoSound = Gdx.audio.newSound(Gdx.files.internal("sounds/dynamo.wav"));
             }
 
             // --- UUS: Click heli ---
@@ -62,7 +66,7 @@ public class SoundManager implements Disposable {
             }
 
         } catch (Exception e) {
-            System.out.println("HOIATUS: Helifailide laadimine ebaõnnestus (failid puudu?). " + e.getMessage());
+            System.out.println("WARNING: Failed to load sound files (missing files?). " + e.getMessage());
         }
     }
 
@@ -125,6 +129,14 @@ public class SoundManager implements Disposable {
         if (lightOffSound != null) lightOffSound.play(scaleSfx(volume));
     }
 
+    public void playDynamo() {
+        playDynamo(0.7f);
+    }
+
+    public void playDynamo(float volume) {
+        if (dynamoSound != null) dynamoSound.play(scaleSfx(volume));
+    }
+
     // --- UUS: Click meetod ---
     public void playClick() {
         if (clickSound != null) clickSound.play(scaleSfx(1.0f));
@@ -175,9 +187,11 @@ public class SoundManager implements Disposable {
         if (doorSound != null) doorSound.dispose();
         if (lightOnSound != null) lightOnSound.dispose();
         if (lightOffSound != null) lightOffSound.dispose();
+        if (dynamoSound != null) dynamoSound.dispose();
 
         // UUS: Vabastame uued ressursid
         if (clickSound != null) clickSound.dispose();
         if (menuMusic != null) menuMusic.dispose();
     }
 }
+

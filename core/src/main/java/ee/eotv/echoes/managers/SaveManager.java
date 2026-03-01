@@ -21,7 +21,7 @@ public class SaveManager {
         // TÄHTIS: flush() kirjutab andmed päriselt faili!
         prefs.flush();
 
-        System.out.println("MÄNG SALVESTATUD: X=" + player.getPosition().x + ", Y=" + player.getPosition().y);
+        System.out.println("GAME SAVED: X=" + player.getPosition().x + ", Y=" + player.getPosition().y);
     }
 
     public static void loadGame(Player player) {
@@ -29,7 +29,7 @@ public class SaveManager {
 
         // Kontrollime, kas salvestus on olemas (kas X koordinaat on salvestatud)
         if (!prefs.contains("posX")) {
-            System.out.println("Salvestust ei leitud!");
+            System.out.println("No save found!");
             return;
         }
 
@@ -45,7 +45,7 @@ public class SaveManager {
         player.hasKeycard = hasKeycard;
         player.setSanity(sanity);
 
-        System.out.println("MÄNG LAADITUD!");
+        System.out.println("GAME LOADED!");
     }
 
     // Kas meil on üldse salvestatud mängu?
@@ -53,3 +53,4 @@ public class SaveManager {
         return Gdx.app.getPreferences(PREFS_NAME).contains("posX");
     }
 }
+
