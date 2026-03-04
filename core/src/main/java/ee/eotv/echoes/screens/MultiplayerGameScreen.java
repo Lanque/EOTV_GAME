@@ -866,38 +866,38 @@ public class MultiplayerGameScreen implements Screen {
     }
 
     private void playSoundWithDistance(NetMessages.SoundType type, float x, float y) {
-        float dist = localPlayer.getPosition().dst(x, y);
+        if (localPlayer == null) return;
+        float listenerX = localPlayer.getPosition().x;
+        float listenerY = localPlayer.getPosition().y;
         float maxDist = getMaxDistance(type);
-        if (dist > maxDist) return;
-        float volume = Math.max(0.05f, 1f - (dist / maxDist));
 
         switch (type) {
             case STEP:
-                soundManager.playStep(volume * 0.4f);
+                soundManager.playStepAt(x, y, listenerX, listenerY, 0.4f, maxDist);
                 break;
             case THROW:
-                soundManager.playThrow(volume * 0.9f);
+                soundManager.playThrowAt(x, y, listenerX, listenerY, 0.9f, maxDist);
                 break;
             case HIT:
-                soundManager.playHit(volume * 0.8f);
+                soundManager.playHitAt(x, y, listenerX, listenerY, 0.8f, maxDist);
                 break;
             case COLLECT:
-                soundManager.playCollect(volume * 0.7f);
+                soundManager.playCollectAt(x, y, listenerX, listenerY, 0.7f, maxDist);
                 break;
             case DOOR:
-                soundManager.playDoor(volume);
+                soundManager.playDoorAt(x, y, listenerX, listenerY, 1.0f, maxDist);
                 break;
             case LIGHT_ON:
-                soundManager.playLightOn(volume * 0.7f);
+                soundManager.playLightOnAt(x, y, listenerX, listenerY, 0.7f, maxDist);
                 break;
             case LIGHT_OFF:
-                soundManager.playLightOff(volume * 0.7f);
+                soundManager.playLightOffAt(x, y, listenerX, listenerY, 0.7f, maxDist);
                 break;
             case DYNAMO:
-                soundManager.playDynamo(volume * 0.85f);
+                soundManager.playDynamoAt(x, y, listenerX, listenerY, 0.85f, maxDist);
                 break;
             case SANITY_SCREAM:
-                soundManager.playHit(volume * 0.45f);
+                soundManager.playHitAt(x, y, listenerX, listenerY, 0.45f, maxDist);
                 break;
         }
     }
