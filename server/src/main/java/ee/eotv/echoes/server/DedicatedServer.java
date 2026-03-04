@@ -16,15 +16,17 @@ import java.net.BindException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-// See klass jooksutab serverit
+/**
+ * Headless dedicated game server entry point.
+ */
 public class DedicatedServer extends ApplicationAdapter {
     private Server server;
-    private Map<Integer, GameRoom> rooms = new ConcurrentHashMap<>();
-    private Map<Integer, Integer> playerToRoomMap = new ConcurrentHashMap<>();
+    private final Map<Integer, GameRoom> rooms = new ConcurrentHashMap<>();
+    private final Map<Integer, Integer> playerToRoomMap = new ConcurrentHashMap<>();
     private int nextRoomId = 1;
 
     public static void main(String[] args) {
-        // LibGDX Headless on vajalik Box2D füüsika jaoks serveris
+        // LibGDX headless runtime is required for Box2D simulation on server.
         HeadlessApplicationConfiguration config = new HeadlessApplicationConfiguration();
         new HeadlessApplication(new DedicatedServer(), config);
     }
@@ -40,12 +42,16 @@ public class DedicatedServer extends ApplicationAdapter {
         } catch (BindException e) {
             System.err.println("Server start failed: port " + Network.TCP_PORT + " is already in use. Another server instance is likely running.");
             e.printStackTrace();
-            if (server != null) server.stop();
+            if (server != null) {
+                server.stop();
+            }
             Gdx.app.exit();
             return;
         } catch (IOException e) {
             e.printStackTrace();
-            if (server != null) server.stop();
+            if (server != null) {
+                server.stop();
+            }
             Gdx.app.exit();
             return;
         }
@@ -67,13 +73,14 @@ public class DedicatedServer extends ApplicationAdapter {
             @Override
             public void disconnected(Connection connection) {
                 Integer roomId = playerToRoomMap.remove(connection.getID());
-                if (roomId != null) {
-                    GameRoom room = rooms.get(roomId);
-                    if (room != null) {
-                        room.handleDisconnect(connection.getID());
-                        if (room.isEmpty()) {
-                            rooms.remove(roomId);
-                        }
+                if (roomId == null) {
+                    return;
+                }
+                GameRoom room = rooms.get(roomId);
+                if (room != null) {
+                    room.handleDisconnect(connection.getID());
+                    if (room.isEmpty()) {
+                        rooms.remove(roomId);
                     }
                 }
             }
@@ -90,7 +97,8 @@ public class DedicatedServer extends ApplicationAdapter {
         response.success = true;
         response.lobbyId = room.id;
         response.isHost = true;
-        connection.sendTCP(response); // ILMA SELLETTA JÄÄB KLIENT OOTAMA JA KATKESTAB ÜHENDUSE
+        // Send immediate success response so client does not timeout while waiting.
+        connection.sendTCP(response);
     }
 
     private void handleJoinLobby(Connection connection, NetMessages.JoinLobbyRequest req) {
@@ -113,34 +121,33 @@ public class DedicatedServer extends ApplicationAdapter {
     }
 
     private void handleInput(Connection connection, NetMessages.InputState input) {
-        if (playerToRoomMap.containsKey(connection.getID())) {
-            int roomId = playerToRoomMap.get(connection.getID());
-            GameRoom room = rooms.get(roomId);
-            if (room != null) {
-                room.handleInput(connection.getID(), input);
-            }
+        Integer roomId = playerToRoomMap.get(connection.getID());
+        if (roomId == null) {
+            return;
+        }
+        GameRoom room = rooms.get(roomId);
+        if (room != null) {
+            room.handleInput(connection.getID(), input);
         }
     }
 
     private void handleThrow(Connection connection, NetMessages.ThrowStone throwStone) {
-        if (playerToRoomMap.containsKey(connection.getID())) {
-            int roomId = playerToRoomMap.get(connection.getID());
-            GameRoom room = rooms.get(roomId);
-            if (room != null) {
-                room.handleThrow(connection.getID(), throwStone);
-            }
+        Integer roomId = playerToRoomMap.get(connection.getID());
+        if (roomId == null) {
+            return;
+        }
+        GameRoom room = rooms.get(roomId);
+        if (room != null) {
+            room.handleThrow(connection.getID(), throwStone);
         }
     }
 
     @Override
     public void render() {
-        // See meetod jookseb 60 korda sekundis (või vastavalt configile)
-        float delta = 1/60f;
+        // Fixed simulation step.
+        float delta = 1f / 60f;
         for (GameRoom room : rooms.values()) {
             room.update(delta);
         }
     }
 }
-
-
-

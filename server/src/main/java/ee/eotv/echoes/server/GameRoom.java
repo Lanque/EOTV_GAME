@@ -11,9 +11,6 @@ import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Queue;
@@ -21,6 +18,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import ee.eotv.echoes.world.LevelManager;
 
+/**
+ * Authoritative server-side game simulation for one multiplayer room.
+ */
 public class GameRoom {
     private static final int HOST_ID = 1;
     private static final int GUEST_ID = 2;
@@ -29,9 +29,7 @@ public class GameRoom {
     private static final float GENERATOR_REPAIR_TIME = 10f;
     private static final float GENERATOR_REPAIR_RANGE = 1.2f;
     private static final float TEAM_SANITY_RANGE = 8f;
-    private static final long ITEM_SNAPSHOT_INTERVAL_TICKS = 120L;
-
-    // FIX: Small offset so the two players don't spawn on top of each other
+    // Small offset so the two players do not spawn on top of each other.
     private static final float SPAWN_OFFSET_X = 1.5f;
 
     public final int id;
@@ -53,10 +51,8 @@ public class GameRoom {
     private final Map<Integer, Boolean> pendingToggleLight = new ConcurrentHashMap<>();
     private final Queue<NetMessages.ThrowStone> throwQueue = new ConcurrentLinkedQueue<>();
     private final SanitySystem sanitySystem = new SanitySystem();
-    private final Map<Item, Integer> itemIds = new IdentityHashMap<>();
-    private final Map<Integer, TrackedItem> trackedItems = new HashMap<>();
-    private final Queue<NetMessages.ItemDelta> pendingItemDeltas = new ConcurrentLinkedQueue<>();
-    private int nextItemId = 1;
+    private final RoomItemTracker itemTracker;
+    private final RoomStateAssembler stateAssembler = new RoomStateAssembler();
 
     private boolean gameStarted = false;
     private boolean gameOver = false;
@@ -70,6 +66,9 @@ public class GameRoom {
     private int sanitySamples = 0;
     private int screamEvents = 0;
 
+    /**
+     * Creates a room with a host player.
+     */
     public GameRoom(int id, Connection host, Player.Role role) {
         this.id = id;
         this.hostConnection = host;
@@ -83,7 +82,7 @@ public class GameRoom {
         this.stoneManager.setThrowListener((x, y, dirX, dirY, power) -> sendSoundEvent(NetMessages.SoundType.THROW, x, y));
         this.stoneManager.setFlightListener(this::sendStoneFlight);
 
-        // FIX: Use the spawn position read from the map instead of hardcoded (2, 25)
+        // Use map spawn position instead of hardcoded coordinates.
         float spawnX = levelManager.getPlayerSpawnX();
         float spawnY = levelManager.getPlayerSpawnY();
         System.out.println("Host player spawning at map spawn: " + spawnX + ", " + spawnY);
@@ -91,68 +90,58 @@ public class GameRoom {
         this.hostPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, spawnX, spawnY);
         this.hostPlayerEntity.setActionListener(createActionListener());
         this.players.put(HOST_ID, hostPlayerEntity);
-        initItemTracking();
+        this.itemTracker = new RoomItemTracker(levelManager.getItems());
     }
 
+    /**
+     * Adds a second player to the room if possible.
+     * Returns {@code true} when the player was accepted.
+     */
     public boolean join(Connection guest, Player.Role role) {
-        // Host left, guest still playing: allow newcomer to take host slot.
-        if (hostConnection == null && guestConnection != null && hostPlayerEntity == null && guestPlayerEntity != null) {
-            hostConnection = guest;
-            connectionToPlayerId.put(guest.getID(), HOST_ID);
-            hostRole = role == null ? Player.Role.ALL : role;
-
-            float spawnX = levelManager.getPlayerSpawnX();
-            float spawnY = levelManager.getPlayerSpawnY();
-            hostPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, spawnX, spawnY);
-            hostPlayerEntity.setActionListener(createActionListener());
-            hostPlayerEntity.setRole(hostRole);
-            players.put(HOST_ID, hostPlayerEntity);
-
-            NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
-            response.success = true;
-            response.lobbyId = id;
-            response.isHost = true;
-            guest.sendTCP(response);
-
-            NetMessages.StartGame start = new NetMessages.StartGame();
-            start.playerId = HOST_ID;
-            start.role = Player.toNetRole(hostRole);
-            guest.sendTCP(start);
-
-            gameStarted = true;
+        if (canPromoteJoinerToHost()) {
+            promoteJoinerToHost(guest, role);
             return true;
         }
-
         if (guestConnection != null) {
-            NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
-            response.success = false;
-            response.lobbyId = id;
-            response.isHost = false;
-            response.message = "Lobby full.";
-            guest.sendTCP(response);
+            sendJoinFailure(guest, "Lobby full.");
             return false;
         }
-
         if (role != null && role == hostRole) {
-            NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
-            response.success = false;
-            response.lobbyId = id;
-            response.isHost = false;
-            response.message = "Role already taken.";
-            guest.sendTCP(response);
+            sendJoinFailure(guest, "Role already taken.");
             return false;
         }
+        attachGuest(guest, role);
+        sendLobbyJoined(guest, false);
+        startGame();
+        return true;
+    }
 
+    private boolean canPromoteJoinerToHost() {
+        return hostConnection == null && guestConnection != null && hostPlayerEntity == null && guestPlayerEntity != null;
+    }
+
+    private void promoteJoinerToHost(Connection guest, Player.Role role) {
+        hostConnection = guest;
+        connectionToPlayerId.put(guest.getID(), HOST_ID);
+        hostRole = role == null ? Player.Role.ALL : role;
+
+        float spawnX = levelManager.getPlayerSpawnX();
+        float spawnY = levelManager.getPlayerSpawnY();
+        hostPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, spawnX, spawnY);
+        hostPlayerEntity.setActionListener(createActionListener());
+        hostPlayerEntity.setRole(hostRole);
+        players.put(HOST_ID, hostPlayerEntity);
+
+        sendLobbyJoined(guest, true);
+        sendStartGame(guest, HOST_ID, hostRole);
+        gameStarted = true;
+    }
+
+    private void attachGuest(Connection guest, Player.Role role) {
         guestConnection = guest;
         connectionToPlayerId.put(guest.getID(), GUEST_ID);
+        guestRole = resolveGuestRole(role);
 
-        if (role == null || role == hostRole) {
-            guestRole = (hostRole == Player.Role.FLASHLIGHT) ? Player.Role.STONES : Player.Role.FLASHLIGHT;
-        } else {
-            guestRole = role;
-        }
-
-        // FIX: Use the spawn position read from the map, offset slightly so players don't overlap
         float spawnX = levelManager.getPlayerSpawnX();
         float spawnY = levelManager.getPlayerSpawnY();
         System.out.println("Guest player spawning at map spawn (+ offset): " + (spawnX + SPAWN_OFFSET_X) + ", " + spawnY);
@@ -160,17 +149,35 @@ public class GameRoom {
         guestPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, spawnX + SPAWN_OFFSET_X, spawnY);
         guestPlayerEntity.setActionListener(createActionListener());
         players.put(GUEST_ID, guestPlayerEntity);
+    }
 
+    private Player.Role resolveGuestRole(Player.Role role) {
+        if (role != null && role != hostRole) {
+            return role;
+        }
+        return hostRole == Player.Role.FLASHLIGHT ? Player.Role.STONES : Player.Role.FLASHLIGHT;
+    }
+
+    private void sendJoinFailure(Connection guest, String message) {
+        NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
+        response.success = false;
+        response.lobbyId = id;
+        response.isHost = false;
+        response.message = message;
+        guest.sendTCP(response);
+    }
+
+    private void sendLobbyJoined(Connection target, boolean isHost) {
         NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
         response.success = true;
         response.lobbyId = id;
-        response.isHost = false;
-        guest.sendTCP(response);
-
-        startGame();
-        return true;
+        response.isHost = isHost;
+        target.sendTCP(response);
     }
 
+    /**
+     * Handles a player disconnect and updates room occupancy state.
+     */
     public void handleDisconnect(int connectionId) {
         Integer playerId = connectionToPlayerId.remove(connectionId);
         if (playerId == null) {
@@ -207,6 +214,9 @@ public class GameRoom {
         }
     }
 
+    /**
+     * Returns {@code true} if the room has no connected players.
+     */
     public boolean isEmpty() {
         return connectionToPlayerId.isEmpty();
     }
@@ -219,19 +229,22 @@ public class GameRoom {
         guestPlayerEntity.setRole(guestRole);
         gameStarted = true;
 
-        NetMessages.StartGame msg1 = new NetMessages.StartGame();
-        msg1.playerId = HOST_ID;
-        msg1.role = Player.toNetRole(hostRole);
-        hostConnection.sendTCP(msg1);
-
-        NetMessages.StartGame msg2 = new NetMessages.StartGame();
-        msg2.playerId = GUEST_ID;
-        msg2.role = Player.toNetRole(guestRole);
-        guestConnection.sendTCP(msg2);
+        sendStartGame(hostConnection, HOST_ID, hostRole);
+        sendStartGame(guestConnection, GUEST_ID, guestRole);
 
         System.out.println("Room " + id + ": Game started.");
     }
 
+    private void sendStartGame(Connection target, int playerId, Player.Role role) {
+        NetMessages.StartGame start = new NetMessages.StartGame();
+        start.playerId = playerId;
+        start.role = Player.toNetRole(role);
+        target.sendTCP(start);
+    }
+
+    /**
+     * Stores latest input for a connected player.
+     */
     public void handleInput(int connectionId, NetMessages.InputState input) {
         Integer playerId = connectionToPlayerId.get(connectionId);
         if (playerId == null) {
@@ -243,6 +256,9 @@ public class GameRoom {
         latestInputs.put(playerId, copyInput(input, playerId));
     }
 
+    /**
+     * Queues a throw request for processing on the simulation tick.
+     */
     public void handleThrow(int connectionId, NetMessages.ThrowStone throwStone) {
         Integer playerId = connectionToPlayerId.get(connectionId);
         if (playerId == null) {
@@ -252,6 +268,9 @@ public class GameRoom {
         throwQueue.add(throwStone);
     }
 
+    /**
+     * Advances simulation by one server tick.
+     */
     public void update(float delta) {
         if (!gameStarted) {
             return;
@@ -299,9 +318,9 @@ public class GameRoom {
         }
 
         handleDownedState(delta, hostInput, guestInput);
-        updateSanity(delta);
+        updateSanityForPlayers(delta, hostPlayerEntity, guestPlayerEntity);
         updateGenerators(delta, hostTarget, guestTarget);
-        updateItemsAndDoors();
+        updateCollectiblesAndDoors(hostPlayerEntity, guestPlayerEntity);
         updateVictoryAndGameOver();
         sampleSanityTelemetry(delta);
 
@@ -332,30 +351,9 @@ public class GameRoom {
 
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
-        updateSoloSanity(delta, guestPlayerEntity);
+        updateSanityForPlayers(delta, guestPlayerEntity, null);
         updateGenerators(delta, null, guestTarget);
-
-        Iterator<Item> itemIter = levelManager.getItems().iterator();
-        while (itemIter.hasNext()) {
-            Item item = itemIter.next();
-            if (!item.isActive()) continue;
-                if (guestPlayerEntity.getPosition().dst(item.getPosition()) < 0.8f) {
-                    if (item.getType() != Item.Type.STONE || guestPlayerEntity.canThrowStones()) {
-                        guestPlayerEntity.collectItem(item);
-                        sendSoundEvent(NetMessages.SoundType.COLLECT, guestPlayerEntity.getPosition().x, guestPlayerEntity.getPosition().y);
-                        queueItemRemoval(item);
-                        item.collect();
-                        itemIter.remove();
-                    }
-                }
-            }
-
-        for (Door door : levelManager.getDoors()) {
-            if (!door.isOpen() && guestPlayerEntity.getPosition().dst(door.getCenter()) < 1.5f && guestPlayerEntity.hasKeycard) {
-                door.open();
-                sendSoundEvent(NetMessages.SoundType.DOOR, guestPlayerEntity.getPosition().x, guestPlayerEntity.getPosition().y);
-            }
-        }
+        updateCollectiblesAndDoors(guestPlayerEntity, null);
 
         gameOver = guestPlayerEntity.isDowned();
         victory = false;
@@ -492,44 +490,63 @@ public class GameRoom {
         }
     }
 
-    private void updateItemsAndDoors() {
-        boolean hasGuest = guestPlayerEntity != null;
+    private void updateCollectiblesAndDoors(Player primaryPlayer, Player secondaryPlayer) {
+        collectNearbyItems(primaryPlayer, secondaryPlayer);
+        openNearbyDoors(primaryPlayer, secondaryPlayer);
+    }
+
+    private void collectNearbyItems(Player primaryPlayer, Player secondaryPlayer) {
         Iterator<Item> itemIter = levelManager.getItems().iterator();
         while (itemIter.hasNext()) {
             Item item = itemIter.next();
-            if (item.isActive()) {
-                if (hostPlayerEntity.getPosition().dst(item.getPosition()) < 0.8f) {
-                    if (item.getType() != Item.Type.STONE || hostPlayerEntity.canThrowStones()) {
-                        hostPlayerEntity.collectItem(item);
-                        sendSoundEvent(NetMessages.SoundType.COLLECT, hostPlayerEntity.getPosition().x, hostPlayerEntity.getPosition().y);
-                        queueItemRemoval(item);
-                        item.collect();
-                        itemIter.remove();
-                    }
-                } else if (hasGuest && guestPlayerEntity.getPosition().dst(item.getPosition()) < 0.8f) {
-                    if (item.getType() != Item.Type.STONE || guestPlayerEntity.canThrowStones()) {
-                        guestPlayerEntity.collectItem(item);
-                        sendSoundEvent(NetMessages.SoundType.COLLECT, guestPlayerEntity.getPosition().x, guestPlayerEntity.getPosition().y);
-                        queueItemRemoval(item);
-                        item.collect();
-                        itemIter.remove();
-                    }
-                }
+            if (!item.isActive()) {
+                continue;
             }
+            if (tryCollectItem(primaryPlayer, item, itemIter)) {
+                continue;
+            }
+            tryCollectItem(secondaryPlayer, item, itemIter);
+        }
+    }
+
+    private boolean tryCollectItem(Player collector, Item item, Iterator<Item> itemIter) {
+        if (collector == null) {
+            return false;
+        }
+        if (collector.getPosition().dst(item.getPosition()) >= 0.8f) {
+            return false;
+        }
+        if (item.getType() == Item.Type.STONE && !collector.canThrowStones()) {
+            return false;
         }
 
+        collector.collectItem(item);
+        sendSoundEvent(NetMessages.SoundType.COLLECT, collector.getPosition().x, collector.getPosition().y);
+        itemTracker.queueRemoval(item);
+        item.collect();
+        itemIter.remove();
+        return true;
+    }
+
+    private void openNearbyDoors(Player primaryPlayer, Player secondaryPlayer) {
         for (Door door : levelManager.getDoors()) {
-            if (!door.isOpen()) {
-                boolean hostNear = hostPlayerEntity.getPosition().dst(door.getCenter()) < 1.5f;
-                boolean guestNear = hasGuest && guestPlayerEntity.getPosition().dst(door.getCenter()) < 1.5f;
-                if ((hostNear && hostPlayerEntity.hasKeycard) || (guestNear && guestPlayerEntity.hasKeycard)) {
-                    door.open();
-                    float soundX = hostNear ? hostPlayerEntity.getPosition().x : guestPlayerEntity.getPosition().x;
-                    float soundY = hostNear ? hostPlayerEntity.getPosition().y : guestPlayerEntity.getPosition().y;
-                    sendSoundEvent(NetMessages.SoundType.DOOR, soundX, soundY);
-                }
+            if (door.isOpen()) {
+                continue;
             }
+            if (tryOpenDoor(door, primaryPlayer)) {
+                continue;
+            }
+            tryOpenDoor(door, secondaryPlayer);
         }
+    }
+
+    private boolean tryOpenDoor(Door door, Player player) {
+        if (player == null || !player.hasKeycard || player.getPosition().dst(door.getCenter()) >= 1.5f) {
+            return false;
+        }
+        door.open();
+        sendSoundEvent(NetMessages.SoundType.DOOR, player.getPosition().x, player.getPosition().y);
+        return true;
     }
 
     private void updateVictoryAndGameOver() {
@@ -551,43 +568,30 @@ public class GameRoom {
         }
     }
 
-    private void updateSanity(float delta) {
-        boolean hasGuest = guestPlayerEntity != null;
-        boolean teamLightOn = hasGuest && (hostPlayerEntity.isLightOn || guestPlayerEntity.isLightOn);
-        if (hostPlayerEntity != null) {
-            boolean nearTeammate = !hasGuest || hostPlayerEntity.getPosition().dst(guestPlayerEntity.getPosition()) <= TEAM_SANITY_RANGE;
-            SanitySystem.Context context = new SanitySystem.Context();
-            context.hasTeammate = hasGuest;
-            context.inDarkness = !hostPlayerEntity.isLightOn;
-            context.nearTeammate = nearTeammate;
-            context.teammateLightOn = teamLightOn;
-            context.inSafeZone = levelManager.isInSafeZone(hostPlayerEntity.getPosition().x, hostPlayerEntity.getPosition().y);
-            SanitySystem.Outcome out = sanitySystem.update(hostPlayerEntity, delta, context);
-            if (out.triggerScream) triggerSanityScream(hostPlayerEntity, out.screamRadius);
+    private void updateSanityForPlayers(float delta, Player primaryPlayer, Player secondaryPlayer) {
+        if (primaryPlayer == null) {
+            return;
         }
-        if (hasGuest) {
-            boolean nearTeammate = hostPlayerEntity != null && guestPlayerEntity.getPosition().dst(hostPlayerEntity.getPosition()) <= TEAM_SANITY_RANGE;
-            SanitySystem.Context context = new SanitySystem.Context();
-            context.hasTeammate = true;
-            context.inDarkness = !guestPlayerEntity.isLightOn;
-            context.nearTeammate = nearTeammate;
-            context.teammateLightOn = teamLightOn;
-            context.inSafeZone = levelManager.isInSafeZone(guestPlayerEntity.getPosition().x, guestPlayerEntity.getPosition().y);
-            SanitySystem.Outcome out = sanitySystem.update(guestPlayerEntity, delta, context);
-            if (out.triggerScream) triggerSanityScream(guestPlayerEntity, out.screamRadius);
+        boolean hasTeammate = secondaryPlayer != null;
+        boolean teamLightOn = hasTeammate && (primaryPlayer.isLightOn || secondaryPlayer.isLightOn);
+        updatePlayerSanity(delta, primaryPlayer, secondaryPlayer, hasTeammate, teamLightOn);
+        if (hasTeammate) {
+            updatePlayerSanity(delta, secondaryPlayer, primaryPlayer, true, teamLightOn);
         }
     }
 
-    private void updateSoloSanity(float delta, Player soloPlayer) {
-        if (soloPlayer == null) return;
+    private void updatePlayerSanity(float delta, Player player, Player teammate, boolean hasTeammate, boolean teamLightOn) {
+        boolean nearTeammate = teammate == null || player.getPosition().dst(teammate.getPosition()) <= TEAM_SANITY_RANGE;
         SanitySystem.Context context = new SanitySystem.Context();
-        context.hasTeammate = false;
-        context.inDarkness = !soloPlayer.isLightOn;
-        context.nearTeammate = true;
-        context.teammateLightOn = false;
-        context.inSafeZone = levelManager.isInSafeZone(soloPlayer.getPosition().x, soloPlayer.getPosition().y);
-        SanitySystem.Outcome out = sanitySystem.update(soloPlayer, delta, context);
-        if (out.triggerScream) triggerSanityScream(soloPlayer, out.screamRadius);
+        context.hasTeammate = hasTeammate;
+        context.inDarkness = !player.isLightOn;
+        context.nearTeammate = nearTeammate;
+        context.teammateLightOn = teamLightOn;
+        context.inSafeZone = levelManager.isInSafeZone(player.getPosition().x, player.getPosition().y);
+        SanitySystem.Outcome out = sanitySystem.update(player, delta, context);
+        if (out.triggerScream) {
+            triggerSanityScream(player, out.screamRadius);
+        }
     }
 
     private void triggerSanityScream(Player source, float radius) {
@@ -625,100 +629,17 @@ public class GameRoom {
     }
 
     private void sendWorldState() {
-        NetMessages.WorldState state = new NetMessages.WorldState();
         long currentTick = tick++;
-        state.tick = currentTick;
-
-        state.players = new NetMessages.PlayerState[2];
-        state.players[0] = hostPlayerEntity == null ? null : buildPlayerState(HOST_ID, hostPlayerEntity);
-        state.players[1] = guestPlayerEntity == null ? null : buildPlayerState(GUEST_ID, guestPlayerEntity);
-
-        ArrayList<Enemy> enemies = levelManager.getEnemies();
-        state.enemies = new NetMessages.EnemyState[enemies.size()];
-        for (int i = 0; i < enemies.size(); i++) {
-            Enemy e = enemies.get(i);
-            NetMessages.EnemyState es = new NetMessages.EnemyState();
-            es.index = i;
-            es.x = e.getPosition().x;
-            es.y = e.getPosition().y;
-            es.vx = e.body.getLinearVelocity().x;
-            es.vy = e.body.getLinearVelocity().y;
-            es.facingRight = e.body.getLinearVelocity().x >= 0;
-            es.active = e.isActive();
-            state.enemies[i] = es;
-        }
-
-        boolean sendItemSnapshot = (currentTick % ITEM_SNAPSHOT_INTERVAL_TICKS) == 0;
-        if (sendItemSnapshot) {
-            ArrayList<NetMessages.ItemState> snapshot = new ArrayList<>();
-            for (TrackedItem tracked : trackedItems.values()) {
-                if (!tracked.active) continue;
-                NetMessages.ItemState is = new NetMessages.ItemState();
-                is.id = tracked.id;
-                is.x = tracked.x;
-                is.y = tracked.y;
-                is.type = Item.toNetType(tracked.type);
-                snapshot.add(is);
-            }
-            state.items = snapshot.toArray(new NetMessages.ItemState[0]);
-        } else {
-            state.items = null;
-        }
-        ArrayList<NetMessages.ItemDelta> deltas = new ArrayList<>();
-        NetMessages.ItemDelta d;
-        while ((d = pendingItemDeltas.poll()) != null) {
-            deltas.add(d);
-        }
-        state.itemDeltas = deltas.isEmpty() ? null : deltas.toArray(new NetMessages.ItemDelta[0]);
-
-        state.doors = new NetMessages.DoorState[levelManager.getDoors().size()];
-        for (int i = 0; i < levelManager.getDoors().size(); i++) {
-            Door door = levelManager.getDoors().get(i);
-            NetMessages.DoorState ds = new NetMessages.DoorState();
-            ds.x = door.getPosition().x;
-            ds.y = door.getPosition().y;
-            ds.open = door.isOpen();
-            state.doors[i] = ds;
-        }
-
-        state.generators = new NetMessages.GeneratorState[levelManager.getGenerators().size()];
-        for (int i = 0; i < levelManager.getGenerators().size(); i++) {
-            Generator generator = levelManager.getGenerators().get(i);
-            NetMessages.GeneratorState gs = new NetMessages.GeneratorState();
-            gs.index = i;
-            gs.x = generator.getPosition().x;
-            gs.y = generator.getPosition().y;
-            gs.repaired = generator.isRepaired();
-            gs.progress = generator.getRepairProgress();
-            state.generators[i] = gs;
-        }
-
-        state.exitUnlocked = levelManager.isExitUnlocked();
-        state.gameOver = gameOver;
-        state.victory = victory;
-
+        NetMessages.WorldState state = stateAssembler.assemble(
+            currentTick,
+            hostPlayerEntity,
+            guestPlayerEntity,
+            levelManager,
+            itemTracker,
+            gameOver,
+            victory
+        );
         broadcastUDP(state);
-    }
-
-    private NetMessages.PlayerState buildPlayerState(int id, Player player) {
-        NetMessages.PlayerState ps = new NetMessages.PlayerState();
-        ps.id = id;
-        ps.x = player.getPosition().x;
-        ps.y = player.getPosition().y;
-        ps.vx = player.getVelocity().x;
-        ps.vy = player.getVelocity().y;
-        ps.lightOn = player.isLightOn;
-        ps.running = player.isRunning;
-        ps.moving = player.isMoving;
-        ps.stamina = player.stamina;
-        ps.sanity = player.getSanity();
-        ps.ammo = player.ammo;
-        ps.hasKeycard = player.hasKeycard;
-        ps.aimAngle = player.getAimAngle();
-        ps.role = Player.toNetRole(player.getRole());
-        ps.downed = player.isDowned();
-        ps.flashlightCharge = player.getFlashlightCharge();
-        return ps;
     }
 
     private Player getBestTargetForEnemy(Enemy enemy) {
@@ -817,7 +738,8 @@ public class GameRoom {
         event.g = color.g;
         event.b = color.b;
         event.a = color.a;
-        event.isStoneImpact = true;  // ← ADD THIS LINE
+        // Mark event so clients can render stone-impact visuals.
+        event.isStoneImpact = true;
         broadcastTCP(event);
         sendSoundEvent(NetMessages.SoundType.HIT, x, y);
     }
@@ -861,59 +783,4 @@ public class GameRoom {
         if (guestConnection != null) guestConnection.sendUDP(obj);
     }
 
-    private void initItemTracking() {
-        for (Item item : levelManager.getItems()) {
-            registerTrackedItem(item);
-        }
-    }
-
-    private void registerTrackedItem(Item item) {
-        if (item == null || itemIds.containsKey(item)) return;
-        int id = nextItemId++;
-        itemIds.put(item, id);
-        TrackedItem tracked = new TrackedItem();
-        tracked.id = id;
-        tracked.type = item.getType();
-        tracked.x = item.getPosition().x;
-        tracked.y = item.getPosition().y;
-        tracked.active = true;
-        trackedItems.put(id, tracked);
-    }
-
-    private void queueItemRemoval(Item item) {
-        if (item == null) return;
-        Integer id = itemIds.get(item);
-        if (id == null) {
-            // Defensive fallback if item instance mapping is missing.
-            for (TrackedItem tracked : trackedItems.values()) {
-                if (tracked.active
-                    && tracked.type == item.getType()
-                    && Math.abs(tracked.x - item.getPosition().x) < 0.01f
-                    && Math.abs(tracked.y - item.getPosition().y) < 0.01f) {
-                    id = tracked.id;
-                    break;
-                }
-            }
-        }
-        if (id == null) return;
-        TrackedItem tracked = trackedItems.get(id);
-        if (tracked == null || !tracked.active) return;
-        tracked.active = false;
-
-        NetMessages.ItemDelta delta = new NetMessages.ItemDelta();
-        delta.id = tracked.id;
-        delta.removed = true;
-        delta.x = tracked.x;
-        delta.y = tracked.y;
-        delta.type = Item.toNetType(tracked.type);
-        pendingItemDeltas.add(delta);
-    }
-
-    private static class TrackedItem {
-        int id;
-        Item.Type type;
-        float x;
-        float y;
-        boolean active;
-    }
 }
