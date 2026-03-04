@@ -7,6 +7,7 @@ import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.gameplay.GameplayRules;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
@@ -437,24 +438,11 @@ public class GameRoom {
     }
 
     private boolean isAttemptingRevive(Player helper, Player target, boolean isHolding) {
-        return isHolding
-            && !helper.isDowned()
-            && target.isDowned()
-            && helper.getPosition().dst(target.getPosition()) <= REVIVE_RANGE;
+        return GameplayRules.isAttemptingRevive(helper, target, isHolding, REVIVE_RANGE);
     }
 
     private Generator findRepairTarget(Player player) {
-        Generator closest = null;
-        float bestDist = GENERATOR_REPAIR_RANGE;
-        for (Generator generator : levelManager.getGenerators()) {
-            if (generator.isRepaired()) continue;
-            float dist = player.getPosition().dst(generator.getPosition());
-            if (dist <= bestDist) {
-                bestDist = dist;
-                closest = generator;
-            }
-        }
-        return closest;
+        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), GENERATOR_REPAIR_RANGE);
     }
 
     private void updateGenerators(float delta, Generator hostTarget, Generator guestTarget) {

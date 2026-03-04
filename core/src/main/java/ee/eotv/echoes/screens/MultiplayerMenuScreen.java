@@ -4,11 +4,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.Texture.TextureFilter;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
@@ -22,6 +17,7 @@ import ee.eotv.echoes.Main;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetworkClient;
 import ee.eotv.echoes.net.NetMessages;
+import ee.eotv.echoes.ui.UiSkinFactory;
 
 import java.io.IOException;
 
@@ -152,7 +148,7 @@ public class MultiplayerMenuScreen implements Screen {
             client.connect(ipField.getText());
             client.createLobby(selectedRole);
         } catch (IOException e) {
-        statusLabel.setText("Failed to create lobby: " + e.getMessage());
+            statusLabel.setText("Failed to create lobby: " + e.getMessage());
             isWaiting = false;
         }
     }
@@ -184,64 +180,9 @@ public class MultiplayerMenuScreen implements Screen {
     }
 
     private Skin createBasicSkin() {
-        Skin skin = new Skin();
-        Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
-        pixmap.setColor(1, 1, 1, 1);
-        pixmap.fill();
-        skin.add("white", new Texture(pixmap));
-        pixmap.dispose();
-        skin.add("default", createUiFont(18));
-
-        TextButton.TextButtonStyle style = new TextButton.TextButtonStyle();
-        style.up = skin.newDrawable("white", 0.2f, 0.2f, 0.2f, 1f);
-        style.down = skin.newDrawable("white", 0.4f, 0.4f, 0.4f, 1f);
-        style.over = skin.newDrawable("white", 0.3f, 0.3f, 0.3f, 1f);
-        style.font = skin.getFont("default");
-        skin.add("default", style);
-
-        TextField.TextFieldStyle fieldStyle = new TextField.TextFieldStyle();
-        fieldStyle.font = skin.getFont("default");
-        fieldStyle.fontColor = Color.WHITE;
-        fieldStyle.background = skin.newDrawable("white", 0.1f, 0.1f, 0.1f, 1f);
-        fieldStyle.cursor = skin.newDrawable("white", 1f, 1f, 1f, 1f);
-        skin.add("default", fieldStyle);
-
-        Label.LabelStyle labelStyle = new Label.LabelStyle(skin.getFont("default"), Color.WHITE);
-        skin.add("default", labelStyle);
+        Skin skin = UiSkinFactory.createBasicSkin(18, 0.2f, 0.4f, 0.3f, 1f, true);
+        UiSkinFactory.addDefaultTextFieldStyle(skin, 0.1f, 1f, 10f, 8f);
         return skin;
-    }
-
-    private BitmapFont createUiFont(int size) {
-        int oversample = 2;
-        int rasterSize = size * oversample;
-
-        String[] assetCandidates = { "fonts/Inter-Regular.ttf", "fonts/Roboto-Regular.ttf", "fonts/NotoSans-Regular.ttf" };
-        for (String path : assetCandidates) {
-            if (Gdx.files.internal(path).exists()) return generateFont(Gdx.files.internal(path), rasterSize, size);
-        }
-        if (Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf").exists()) {
-            return generateFont(Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf"), rasterSize, size);
-        }
-        BitmapFont fallback = new BitmapFont();
-        fallback.getRegion().getTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
-        fallback.setUseIntegerPositions(false);
-        return fallback;
-    }
-
-    private BitmapFont generateFont(com.badlogic.gdx.files.FileHandle file, int rasterSize, int visualSize) {
-        FreeTypeFontGenerator gen = new FreeTypeFontGenerator(file);
-        FreeTypeFontGenerator.FreeTypeFontParameter p = new FreeTypeFontGenerator.FreeTypeFontParameter();
-        p.size = rasterSize;
-        p.hinting = FreeTypeFontGenerator.Hinting.AutoMedium;
-        p.minFilter = TextureFilter.Linear;
-        p.magFilter = TextureFilter.Linear;
-        p.genMipMaps = false;
-        p.characters = FreeTypeFontGenerator.DEFAULT_CHARS;
-        BitmapFont font = gen.generateFont(p);
-        font.getData().setScale((float) visualSize / rasterSize);
-        font.setUseIntegerPositions(false);
-        gen.dispose();
-        return font;
     }
 
     @Override

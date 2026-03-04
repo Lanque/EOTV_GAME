@@ -6,14 +6,9 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
@@ -30,9 +25,14 @@ import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.gameplay.GameplayRules;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.world.LevelManager;
 import ee.eotv.echoes.ui.Hud;
+import ee.eotv.echoes.ui.MissionBriefOverlay;
+import ee.eotv.echoes.ui.MissionBriefPages;
+import ee.eotv.echoes.ui.UiFontFactory;
+import ee.eotv.echoes.ui.UiSkinFactory;
 import ee.eotv.echoes.ui.WorldRenderer;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.SaveManager;
@@ -54,14 +54,11 @@ public class GameScreen implements Screen {
     private Hud hud;
     private SoundManager soundManager;
     private BitmapFont overlayFont;
-    private BitmapFont introTitleFont;
-    private BitmapFont introBodyFont;
     private ShapeRenderer overlayRenderer;
-    private final Matrix4 introProjection = new Matrix4();
+    private MissionBriefOverlay missionBrief;
     private float generatorRepairTime = 10f;
     private float generatorRepairRange = 1.2f;
 
-    // --- MENÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œD ---
     private boolean isPaused = false;
     private boolean debugDisableLighting = false;
     private boolean isVictory = false;
@@ -74,14 +71,7 @@ public class GameScreen implements Screen {
     private Skin skin;
     private final SanitySystem sanitySystem = new SanitySystem();
     private final Hud.SanityHint sanityHint = new Hud.SanityHint();
-    private boolean showIntroOverlay = true;
-    private float introOverlayTimer = 0f;
-    private final float introAutoHideSeconds = 45f;
-    private int introPage = 0;
     private static final int INTRO_PAGE_COUNT = 3;
-    private float introInputBlockTimer = 0f;
-    private int introTitlePx = -1;
-    private int introBodyPx = -1;
 
     public GameScreen(Main game, boolean loadFromSave) {
         this.game = game;
@@ -91,15 +81,11 @@ public class GameScreen implements Screen {
 
         levelManager = new LevelManager();
 
-        // --- UUS: Loome renderdaja ---
         worldRenderer = new WorldRenderer(game.batch, levelManager);
 
-        // MÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¾NGIJA START - Use spawn position from Tiled
         Vector2 spawnPos = levelManager.getPlayerSpawnPosition();
         player = new Player(levelManager.world, levelManager.rayHandler, spawnPos.x, spawnPos.y);
-        player.setRole(Player.Role.ALL); // ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œksikmÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¤ngus on tal kÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµik asjad
 
-        // ZOMBID (Debug info Main klassile, nagu sul oli)
         if (!levelManager.getEnemies().isEmpty()) {
             Main.zombiInstance = levelManager.getEnemies().get(0);
         }
@@ -117,10 +103,9 @@ public class GameScreen implements Screen {
         stoneManager.setFlightListener((x, y, vx, vy) -> worldRenderer.spawnStoneFlightTrail(x, y, vx, vy));
 
         hud = new Hud();
-        overlayFont = createUiFont(22);
-        introTitleFont = createUiFont(34);
-        introBodyFont = createUiFont(22);
+        overlayFont = UiFontFactory.createUiFont(22);
         overlayRenderer = new ShapeRenderer();
+        missionBrief = new MissionBriefOverlay(INTRO_PAGE_COUNT, 45f);
 
         stage = new Stage(new FitViewport(1280, 720));
         skin = createBasicSkin();
@@ -131,18 +116,15 @@ public class GameScreen implements Screen {
 
         if (loadFromSave && SaveManager.hasSave()) {
             SaveManager.loadGame(player);
-            showIntroOverlay = false;
+            missionBrief.hideNow();
         }
     }
 
     @Override
     public void render(float delta) {
-        updateIntroOverlay(delta);
-        if (introInputBlockTimer > 0f) {
-            introInputBlockTimer = Math.max(0f, introInputBlockTimer - delta);
-        }
+        missionBrief.update(delta, KeybindManager.isJustPressed(KeybindManager.Action.INTERACT));
 
-        if (!showIntroOverlay && introInputBlockTimer <= 0f
+        if (!missionBrief.isVisible() && !missionBrief.isInputBlocked()
             && !isVictory && !isGameOverState
             && KeybindManager.isJustPressed(KeybindManager.Action.PAUSE)) {
             togglePause();
@@ -152,8 +134,7 @@ public class GameScreen implements Screen {
             levelManager.setLightingEnabled(!debugDisableLighting);
         }
 
-        // --- 1. GAME LOOP (LOOGIKA) ---
-        if (!isPaused && !isVictory && !isGameOverState && !showIntroOverlay && introInputBlockTimer <= 0f) {
+        if (!isPaused && !isVictory && !isGameOverState && !missionBrief.isVisible() && !missionBrief.isInputBlocked()) {
 
             if (levelManager.contactListener.isGameOver) {
                 isGameOverState = true;
@@ -171,18 +152,15 @@ public class GameScreen implements Screen {
                 }
                 levelManager.update(delta);
 
-                // CHECK IF GENERATORS ARE DONE AND AUTO-OPEN EXIT DOOR
                 levelManager.checkGeneratorCompletion();
 
                 stoneManager.update(delta);
 
-                // Vaenlaste AI
                 for (Enemy enemy : levelManager.getEnemies()) {
                     if (!enemy.isActive()) continue;
                     enemy.update(player, delta);
                 }
 
-                // Esemed
                 Iterator<Item> itemIter = levelManager.getItems().iterator();
                 while (itemIter.hasNext()) {
                     Item item = itemIter.next();
@@ -197,7 +175,6 @@ public class GameScreen implements Screen {
                     }
                 }
 
-                // Uksed
                 for (ee.eotv.echoes.entities.Door door : levelManager.getDoors()) {
                     if (!door.isOpen()) {
                         if (player.getPosition().dst(door.getCenter()) < 1.5f) {
@@ -210,7 +187,6 @@ public class GameScreen implements Screen {
                     }
                 }
 
-                // VÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Âµit
                 updateGenerators(delta, repairTarget);
                 if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null) {
                     Rectangle playerRect = new Rectangle(player.getPosition().x - 0.2f, player.getPosition().y - 0.2f, 0.4f, 0.4f);
@@ -223,17 +199,13 @@ public class GameScreen implements Screen {
             }
         }
 
-        // --- 2. RENDERDAMINE (KÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢IK UUS!) ---
-        // Vana kood (levelManager.drawWorld jne) on kustutatud.
-        // Kasutame WorldRendererit. Teise mÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¤ngija asemel on 'null', sest see on ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¼ksikmÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¤ng.
         worldRenderer.render(camera, player, null, stoneManager, true);
 
-        // --- 3. UI JA Overlay ---
         hud.render(player, camera, sanityHint);
-        if (!showIntroOverlay) {
+        if (!missionBrief.isVisible()) {
             renderGeneratorPrompt();
         }
-        renderIntroOverlay();
+        missionBrief.render(game.batch, MissionBriefPages.forSingleplayer(missionBrief.getPage()));
 
         if (isPaused || isVictory || isGameOverState) {
             Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -243,7 +215,6 @@ public class GameScreen implements Screen {
         }
     }
 
-    // --- MENÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œDE LOOGIKA (See on sama, mis sul enne oli) ---
 
     private void createPauseMenu() {
         menuTable = new Table();
@@ -376,34 +347,11 @@ public class GameScreen implements Screen {
     }
 
     private Skin createBasicSkin() {
-        Skin skin = new Skin();
-        Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
-        pixmap.setColor(1, 1, 1, 1);
-        pixmap.fill();
-        skin.add("white", new Texture(pixmap));
-        pixmap.dispose();
-        skin.add("default", createUiFont(18));
-        TextButton.TextButtonStyle s = new TextButton.TextButtonStyle();
-        s.up = skin.newDrawable("white", 0.3f, 0.3f, 0.3f, 0.9f);
-        s.down = skin.newDrawable("white", 0.5f, 0.5f, 0.5f, 0.9f);
-        s.over = skin.newDrawable("white", 0.4f, 0.4f, 0.4f, 0.9f);
-        s.font = skin.getFont("default");
-        skin.add("default", s);
-        return skin;
+        return UiSkinFactory.createBasicSkin(18, 0.3f, 0.5f, 0.4f, 0.9f, false);
     }
 
     private Generator findRepairTarget(Player player) {
-        Generator closest = null;
-        float bestDist = generatorRepairRange;
-        for (Generator generator : levelManager.getGenerators()) {
-            if (generator.isRepaired()) continue;
-            float dist = player.getPosition().dst(generator.getPosition());
-            if (dist <= bestDist) {
-                bestDist = dist;
-                closest = generator;
-            }
-        }
-        return closest;
+        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), generatorRepairRange);
     }
 
     private void updateGenerators(float delta, Generator repairTarget) {
@@ -501,7 +449,6 @@ public class GameScreen implements Screen {
             spawnSanityPhantomRush(player.getPosition().x, player.getPosition().y);
         }
         if (outcome.triggerScream) {
-            // Placeholder scream audio until dedicated asset is available.
             soundManager.playHitAt(player.getPosition().x, player.getPosition().y,
                 player.getPosition().x, player.getPosition().y, 0.35f, 22f);
             worldRenderer.spawnSanityScreamEffect(player.getPosition().x, player.getPosition().y);
@@ -523,161 +470,6 @@ public class GameScreen implements Screen {
         worldRenderer.spawnHallucinationRunner(fromX, fromY, targetX, targetY);
     }
 
-    private void updateIntroOverlay(float delta) {
-        if (!showIntroOverlay) return;
-        introOverlayTimer += delta;
-        if (introOverlayTimer >= introAutoHideSeconds) {
-            showIntroOverlay = false;
-            introInputBlockTimer = 0.25f;
-            return;
-        }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-            showIntroOverlay = false;
-            introInputBlockTimer = 0.25f;
-            return;
-        }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.SPACE)
-            || Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
-            || KeybindManager.isJustPressed(KeybindManager.Action.INTERACT)
-            || Gdx.input.justTouched()) {
-            introPage++;
-            if (introPage >= INTRO_PAGE_COUNT) {
-                showIntroOverlay = false;
-                introInputBlockTimer = 0.25f;
-            }
-        }
-    }
-
-    private void renderIntroOverlay() {
-        if (!showIntroOverlay) return;
-        ensureIntroFonts();
-
-        float viewportWidth = Gdx.graphics.getWidth();
-        float viewportHeight = Gdx.graphics.getHeight();
-        introProjection.setToOrtho2D(0f, 0f, viewportWidth, viewportHeight);
-
-        float panelW = Math.max(760f, Math.min(viewportWidth * 0.72f, 1160f));
-        float panelH = Math.max(280f, Math.min(viewportHeight * 0.38f, 400f));
-        panelW = Math.min(panelW, viewportWidth - 80f);
-        panelH = Math.min(panelH, viewportHeight - 120f);
-        float panelX = (viewportWidth - panelW) * 0.5f;
-        float panelY = (viewportHeight - panelH) * 0.50f;
-
-        overlayRenderer.setProjectionMatrix(introProjection);
-        overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        overlayRenderer.setColor(0f, 0f, 0f, 0.62f);
-        overlayRenderer.rect(0f, 0f, viewportWidth, viewportHeight);
-        overlayRenderer.setColor(0.14f, 0.10f, 0.08f, 0.92f);
-        overlayRenderer.rect(panelX, panelY, panelW, panelH);
-        overlayRenderer.setColor(0.48f, 0.35f, 0.22f, 0.95f);
-        overlayRenderer.rect(panelX, panelY + panelH - 4f, panelW, 4f);
-        overlayRenderer.end();
-
-        String[] lines = getIntroLinesForPage(introPage);
-
-        game.batch.setProjectionMatrix(introProjection);
-        game.batch.begin();
-
-        introTitleFont.setColor(0.96f, 0.86f, 0.62f, 1f);
-        introTitleFont.draw(game.batch, lines[0], panelX + 16f, panelY + panelH - 26f, panelW - 32f, Align.center, true);
-
-        float lineStep = Math.max(30f, introBodyFont.getCapHeight() + 12f);
-        float textY = panelY + panelH - 92f;
-        for (int i = 1; i < lines.length; i++) {
-            String line = lines[i] == null ? "" : lines[i];
-            String lower = line.toLowerCase();
-            if (lower.startsWith("continue:") || lower.startsWith("close brief:")) {
-                continue;
-            }
-            introBodyFont.setColor(0.94f, 0.92f, 0.88f, 1f);
-            introBodyFont.draw(game.batch, line, panelX + 24f, textY, panelW - 48f, Align.center, true);
-            textY -= lineStep;
-        }
-
-        introBodyFont.setColor(0.86f, 0.92f, 1f, 1f);
-        introBodyFont.draw(game.batch, "Continue: SPACE / ENTER / E    Skip: ESC", panelX + 16f, panelY + 72f, panelW - 32f, Align.center, true);
-        introBodyFont.setColor(0.82f, 0.76f, 0.66f, 1f);
-        introBodyFont.draw(game.batch, (introPage + 1) + "/" + INTRO_PAGE_COUNT, panelX + 16f, panelY + 30f, panelW - 32f, Align.center, true);
-        game.batch.end();
-    }
-
-    private void ensureIntroFonts() {
-        int targetTitle = Math.max(30, Math.min(52, Math.round(Gdx.graphics.getHeight() / 25f)));
-        int targetBody = Math.max(20, Math.min(34, Math.round(Gdx.graphics.getHeight() / 43f)));
-        if (targetTitle == introTitlePx && targetBody == introBodyPx && introTitleFont != null && introBodyFont != null) {
-            return;
-        }
-        if (introTitleFont != null) introTitleFont.dispose();
-        if (introBodyFont != null) introBodyFont.dispose();
-        introTitleFont = createUiFont(targetTitle);
-        introBodyFont = createUiFont(targetBody);
-        introTitlePx = targetTitle;
-        introBodyPx = targetBody;
-    }
-
-    private String[] getIntroLinesForPage(int page) {
-        switch (page) {
-            case 0:
-                return new String[] {
-                    "MISSION BRIEF I",
-                    "Something ruptured in the lower levels of the Aeterna facility.",
-                    "The generators failed, plunging the entire sector into absolute darkness.",
-                    "You are trapped.",
-                    "Continue: SPACE / ENTER / E"
-                };
-            case 1:
-                return new String[] {
-                    "MISSION BRIEF II",
-                    "Something moves in the dark. It cannot see, but it hears every step.",
-                    "Your objective: restore power, find the exit, and stay alive.",
-                    "Silence is your only weapon. Light is a risk.",
-                    "Continue: SPACE / ENTER / E"
-                };
-            case 2:
-            default:
-                return new String[] {
-                    "CONTROLS",
-                    "Move: WASD  |  Sprint: SHIFT  |  Interact: E",
-                    "Flashlight: F  |  Charge Dynamo: Hold R",
-                    "Throw Rock: Hold Left Mouse Button, release to throw",
-                    "Close Brief: SPACE / ENTER / E  |  Menu / Skip: ESC"
-                };
-        }
-    }
-
-
-    private BitmapFont createUiFont(int size) {
-        int oversample = 2;
-        int rasterSize = size * oversample;
-
-        String[] assetCandidates = { "fonts/Inter-Regular.ttf", "fonts/Roboto-Regular.ttf", "fonts/NotoSans-Regular.ttf" };
-        for (String path : assetCandidates) {
-            if (Gdx.files.internal(path).exists()) return generateFont(Gdx.files.internal(path), rasterSize, size);
-        }
-        if (Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf").exists()) {
-            return generateFont(Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf"), rasterSize, size);
-        }
-        BitmapFont fallback = new BitmapFont();
-        fallback.getRegion().getTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
-        fallback.setUseIntegerPositions(false);
-        return fallback;
-    }
-
-    private BitmapFont generateFont(com.badlogic.gdx.files.FileHandle file, int rasterSize, int visualSize) {
-        FreeTypeFontGenerator gen = new FreeTypeFontGenerator(file);
-        FreeTypeFontGenerator.FreeTypeFontParameter p = new FreeTypeFontGenerator.FreeTypeFontParameter();
-        p.size = rasterSize;
-        p.hinting = FreeTypeFontGenerator.Hinting.AutoMedium;
-        p.minFilter = TextureFilter.Linear;
-        p.magFilter = TextureFilter.Linear;
-        p.genMipMaps = false;
-        p.characters = FreeTypeFontGenerator.DEFAULT_CHARS;
-        BitmapFont font = gen.generateFont(p);
-        font.getData().setScale((float) visualSize / rasterSize);
-        font.setUseIntegerPositions(false);
-        gen.dispose();
-        return font;
-    }
 
     @Override public void resize(int width, int height) { stage.getViewport().update(width, height, true); }
     @Override
@@ -701,16 +493,15 @@ public class GameScreen implements Screen {
         skin.dispose();
         player.dispose();
         overlayFont.dispose();
-        introTitleFont.dispose();
-        introBodyFont.dispose();
+        missionBrief.dispose();
         overlayRenderer.dispose();
 
-        // Renderdaja sulgemine on oluline!
         if (worldRenderer != null) worldRenderer.dispose();
 
-        // Vaenlaste tekstuurid
         for (ee.eotv.echoes.entities.Enemy enemy : levelManager.getEnemies()) {
             enemy.dispose();
         }
     }
 }
+
+

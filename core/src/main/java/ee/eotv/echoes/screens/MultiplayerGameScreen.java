@@ -6,14 +6,9 @@ import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
@@ -31,6 +26,7 @@ import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.gameplay.GameplayRules;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.SoundManager;
@@ -38,6 +34,10 @@ import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.NetworkClient;
 import ee.eotv.echoes.ui.Hud;
+import ee.eotv.echoes.ui.MissionBriefOverlay;
+import ee.eotv.echoes.ui.MissionBriefPages;
+import ee.eotv.echoes.ui.UiFontFactory;
+import ee.eotv.echoes.ui.UiSkinFactory;
 import ee.eotv.echoes.ui.WorldRenderer;
 import ee.eotv.echoes.world.LevelManager;
 
@@ -72,9 +72,7 @@ public class MultiplayerGameScreen implements Screen {
     private Table victoryTable;
     private boolean isPaused = false;
     private BitmapFont overlayFont;
-    private BitmapFont introTitleFont;
-    private BitmapFont introBodyFont;
-    private final Matrix4 introProjection = new Matrix4();
+    private MissionBriefOverlay missionBrief;
 
     private static final float REVIVE_TIME_REQUIRED = 2.5f;
     private static final float GENERATOR_REPAIR_TIME = 10f;
@@ -102,14 +100,8 @@ public class MultiplayerGameScreen implements Screen {
     private final SanitySystem sanitySystem = new SanitySystem();
     private final Hud.SanityHint sanityHint = new Hud.SanityHint();
     private final Map<Integer, Item> networkItemsById = new HashMap<>();
-    private boolean showIntroOverlay = true;
-    private float introOverlayTimer = 0f;
     private final float introAutoHideSeconds = 45f;
-    private int introPage = 0;
     private static final int INTRO_PAGE_COUNT = 3;
-    private float introInputBlockTimer = 0f;
-    private int introTitlePx = -1;
-    private int introBodyPx = -1;
     public MultiplayerGameScreen(Main game, NetworkClient client, NetMessages.StartGame startGame) {
         this.game = game;
         this.client = client;
@@ -124,7 +116,6 @@ public class MultiplayerGameScreen implements Screen {
         camera.setToOrtho(false, 40, 30);
 
         levelManager = new LevelManager();
-        // Loome uue Renderdaja
         worldRenderer = new WorldRenderer(game.batch, levelManager);
 
         soundManager = new SoundManager();
@@ -136,9 +127,8 @@ public class MultiplayerGameScreen implements Screen {
         skin = createBasicSkin();
         createPauseMenu();
         createVictoryMenu();
-        overlayFont = createUiFont(22);
-        introTitleFont = createUiFont(34);
-        introBodyFont = createUiFont(22);
+        overlayFont = UiFontFactory.createUiFont(22);
+        missionBrief = new MissionBriefOverlay(INTRO_PAGE_COUNT, introAutoHideSeconds);
 
         Vector2 hostStart = new Vector2(2, 25);
         Vector2 clientStart = new Vector2(4, 25);
@@ -162,18 +152,14 @@ public class MultiplayerGameScreen implements Screen {
 
     @Override
     public void render(float delta) {
-        updateIntroOverlay(delta);
-        if (introInputBlockTimer > 0f) {
-            introInputBlockTimer = Math.max(0f, introInputBlockTimer - delta);
-        }
+        missionBrief.update(delta, KeybindManager.isJustPressed(KeybindManager.Action.INTERACT));
 
-        // --- 1. GAME LOOP LOOGIKA ---
-        if (!isGameOver && !isVictory && !isPaused && !showIntroOverlay && introInputBlockTimer <= 0f) {
+        boolean allowInput = !missionBrief.isVisible() && !missionBrief.isInputBlocked();
+        if (!isGameOver && !isVictory && !isPaused) {
             Gdx.input.setInputProcessor(null);
-            updateClient(delta);
+            updateClient(delta, allowInput);
         }
 
-        // --- 2. JÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¾RGMINE RIDA ON NÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œD KOGU JOONISTAMINE ---
         boolean showTrajectory = localPlayer != null && localPlayer.canThrowStones();
         if (showTrajectory) {
             trajectoryManager.currentPower = currentPower;
@@ -184,15 +170,14 @@ public class MultiplayerGameScreen implements Screen {
         }
         worldRenderer.render(camera, localPlayer, remotePlayer, trajectoryManager, showTrajectory);
 
-        // --- 3. UI JA MENÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œD ---
         hud.render(localPlayer, camera, sanityHint);
-        if (!showIntroOverlay) {
+        if (!missionBrief.isVisible()) {
             renderRevivePrompt();
             renderGeneratorPrompt();
         }
-        renderIntroOverlay();
+        missionBrief.render(game.batch, MissionBriefPages.forMultiplayer(missionBrief.getPage(), localPlayer != null && localPlayer.canUseFlashlight()));
 
-        if (!showIntroOverlay && introInputBlockTimer <= 0f && KeybindManager.isJustPressed(KeybindManager.Action.PAUSE)) {
+        if (!missionBrief.isVisible() && !missionBrief.isInputBlocked() && KeybindManager.isJustPressed(KeybindManager.Action.PAUSE)) {
             togglePause();
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.L)) {
@@ -209,14 +194,18 @@ public class MultiplayerGameScreen implements Screen {
         }
     }
 
-    // --- LOGIC METHODS ---
 
-    private void updateClient(float delta) {
+    private void updateClient(float delta, boolean allowInput) {
         if (client != null && client.isDisconnected()) {
             game.setScreen(new MainMenuScreen(game));
             return;
         }
-        handleClientInput();
+        if (allowInput) {
+            handleClientInput();
+        } else {
+            isCharging = false;
+            currentPower = 0f;
+        }
         applyWorldState();
         applyLocalVisuals();
         levelManager.updateClient(delta);
@@ -224,7 +213,11 @@ public class MultiplayerGameScreen implements Screen {
         handleStoneFlightEvents();
         handleSoundEvents();
         updateSanityEffects(delta);
-        updateReviveDisplayTimer(delta, KeybindManager.isPressed(KeybindManager.Action.INTERACT));
+        if (allowInput) {
+            updateReviveDisplayTimer(delta, KeybindManager.isPressed(KeybindManager.Action.INTERACT));
+        } else {
+            reviveDisplayTimer = 0f;
+        }
     }
 
     private void handleClientInput() {
@@ -352,7 +345,6 @@ public class MultiplayerGameScreen implements Screen {
         NetMessages.PlayerState previousLocal = previousState == null ? null : findPlayerState(previousState, localPlayerId);
         NetMessages.PlayerState previousRemote = previousState == null ? null : findPlayerState(previousState, remotePlayerId);
 
-        // Local player uses server correction blended into client-side prediction.
         applyLocalPlayerState(currentLocal);
         if (currentRemote == null && remotePlayer != null) {
             remotePlayer.setLightOn(false);
@@ -621,38 +613,6 @@ public class MultiplayerGameScreen implements Screen {
         overlayRenderer.end();
     }
 
-    private BitmapFont createUiFont(int size) {
-        int oversample = 2;
-        int rasterSize = size * oversample;
-
-        String[] assetCandidates = { "fonts/Inter-Regular.ttf", "fonts/Roboto-Regular.ttf", "fonts/NotoSans-Regular.ttf" };
-        for (String path : assetCandidates) {
-            if (Gdx.files.internal(path).exists()) return generateFont(Gdx.files.internal(path), rasterSize, size);
-        }
-        if (Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf").exists()) {
-            return generateFont(Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf"), rasterSize, size);
-        }
-        BitmapFont fallback = new BitmapFont();
-        fallback.getRegion().getTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
-        fallback.setUseIntegerPositions(false);
-        return fallback;
-    }
-
-    private BitmapFont generateFont(com.badlogic.gdx.files.FileHandle file, int rasterSize, int visualSize) {
-        FreeTypeFontGenerator gen = new FreeTypeFontGenerator(file);
-        FreeTypeFontGenerator.FreeTypeFontParameter p = new FreeTypeFontGenerator.FreeTypeFontParameter();
-        p.size = rasterSize;
-        p.hinting = FreeTypeFontGenerator.Hinting.AutoMedium;
-        p.minFilter = TextureFilter.Linear;
-        p.magFilter = TextureFilter.Linear;
-        p.genMipMaps = false;
-        p.characters = FreeTypeFontGenerator.DEFAULT_CHARS;
-        BitmapFont font = gen.generateFont(p);
-        font.getData().setScale((float) visualSize / rasterSize);
-        font.setUseIntegerPositions(false);
-        gen.dispose();
-        return font;
-    }
 
     private void togglePause() {
         isPaused = !isPaused;
@@ -814,23 +774,7 @@ public class MultiplayerGameScreen implements Screen {
     }
 
     private Skin createBasicSkin() {
-        Skin skin = new Skin();
-        Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
-        pixmap.setColor(1, 1, 1, 1);
-        pixmap.fill();
-        skin.add("white", new Texture(pixmap));
-        pixmap.dispose();
-        skin.add("default", createUiFont(18));
-
-        skin.add("default", new com.badlogic.gdx.scenes.scene2d.ui.Label.LabelStyle(skin.getFont("default"), Color.WHITE));
-
-        TextButton.TextButtonStyle style = new TextButton.TextButtonStyle();
-        style.up = skin.newDrawable("white", 0.2f, 0.2f, 0.2f, 0.9f);
-        style.down = skin.newDrawable("white", 0.4f, 0.4f, 0.4f, 0.9f);
-        style.over = skin.newDrawable("white", 0.3f, 0.3f, 0.3f, 0.9f);
-        style.font = skin.getFont("default");
-        skin.add("default", style);
-        return skin;
+        return UiSkinFactory.createBasicSkin(18, 0.2f, 0.4f, 0.3f, 0.9f, true);
     }
 
     private void updateReviveDisplayTimer(float delta, boolean isHoldingRevive) {
@@ -845,24 +789,11 @@ public class MultiplayerGameScreen implements Screen {
     }
 
     private boolean isAttemptingRevive(Player helper, Player target, boolean isHolding) {
-        return isHolding
-            && !helper.isDowned()
-            && target.isDowned()
-            && helper.getPosition().dst(target.getPosition()) <= reviveRange;
+        return GameplayRules.isAttemptingRevive(helper, target, isHolding, reviveRange);
     }
 
     private Generator findRepairTarget(Player player) {
-        Generator closest = null;
-        float bestDist = generatorRepairRange;
-        for (Generator generator : levelManager.getGenerators()) {
-            if (generator.isRepaired()) continue;
-            float dist = player.getPosition().dst(generator.getPosition());
-            if (dist <= bestDist) {
-                bestDist = dist;
-                closest = generator;
-            }
-        }
-        return closest;
+        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), generatorRepairRange);
     }
 
     private void playSoundWithDistance(NetMessages.SoundType type, float x, float y) {
@@ -961,129 +892,6 @@ public class MultiplayerGameScreen implements Screen {
         worldRenderer.spawnHallucinationRunner(fromX, fromY, targetX, targetY);
     }
 
-    private void updateIntroOverlay(float delta) {
-        if (!showIntroOverlay) return;
-        introOverlayTimer += delta;
-        if (introOverlayTimer >= introAutoHideSeconds) {
-            showIntroOverlay = false;
-            introInputBlockTimer = 0.25f;
-            return;
-        }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-            showIntroOverlay = false;
-            introInputBlockTimer = 0.25f;
-            return;
-        }
-        if (Gdx.input.isKeyJustPressed(Input.Keys.SPACE)
-            || Gdx.input.isKeyJustPressed(Input.Keys.ENTER)
-            || KeybindManager.isJustPressed(KeybindManager.Action.INTERACT)
-            || Gdx.input.justTouched()) {
-            introPage++;
-            if (introPage >= INTRO_PAGE_COUNT) {
-                showIntroOverlay = false;
-                introInputBlockTimer = 0.25f;
-            }
-        }
-    }
-
-    private void renderIntroOverlay() {
-        if (!showIntroOverlay || localPlayer == null) return;
-        ensureIntroFonts();
-
-        float viewportWidth = Gdx.graphics.getWidth();
-        float viewportHeight = Gdx.graphics.getHeight();
-        introProjection.setToOrtho2D(0f, 0f, viewportWidth, viewportHeight);
-        float panelW = Math.max(760f, Math.min(viewportWidth * 0.72f, 1160f));
-        float panelH = Math.max(280f, Math.min(viewportHeight * 0.38f, 400f));
-        panelW = Math.min(panelW, viewportWidth - 80f);
-        panelH = Math.min(panelH, viewportHeight - 120f);
-        float panelX = (viewportWidth - panelW) * 0.5f;
-        float panelY = (viewportHeight - panelH) * 0.50f;
-
-        overlayRenderer.setProjectionMatrix(introProjection);
-        overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        overlayRenderer.setColor(0f, 0f, 0f, 0.62f);
-        overlayRenderer.rect(0f, 0f, viewportWidth, viewportHeight);
-        overlayRenderer.setColor(0.14f, 0.10f, 0.08f, 0.92f);
-        overlayRenderer.rect(panelX, panelY, panelW, panelH);
-        overlayRenderer.setColor(0.48f, 0.35f, 0.22f, 0.95f);
-        overlayRenderer.rect(panelX, panelY + panelH - 4f, panelW, 4f);
-        overlayRenderer.end();
-
-        String[] lines = getIntroLinesForPage(introPage);
-
-        game.batch.setProjectionMatrix(introProjection);
-        game.batch.begin();
-        introTitleFont.setColor(0.96f, 0.86f, 0.62f, 1f);
-        introTitleFont.draw(game.batch, lines[0], panelX + 16f, panelY + panelH - 26f, panelW - 32f, Align.center, true);
-
-        float lineStep = Math.max(30f, introBodyFont.getCapHeight() + 12f);
-        float textY = panelY + panelH - 92f;
-        for (int i = 1; i < lines.length; i++) {
-            String line = lines[i] == null ? "" : lines[i];
-            String lower = line.toLowerCase();
-            if (lower.startsWith("continue:") || lower.startsWith("close brief:")) {
-                continue;
-            }
-            introBodyFont.setColor(0.94f, 0.92f, 0.88f, 1f);
-            introBodyFont.draw(game.batch, line, panelX + 24f, textY, panelW - 48f, Align.center, true);
-            textY -= lineStep;
-        }
-        introBodyFont.setColor(0.86f, 0.92f, 1f, 1f);
-        introBodyFont.draw(game.batch, "Continue: SPACE / ENTER / E    Skip: ESC", panelX + 16f, panelY + 72f, panelW - 32f, Align.center, true);
-        introBodyFont.setColor(0.82f, 0.76f, 0.66f, 1f);
-        introBodyFont.draw(game.batch, (introPage + 1) + "/" + INTRO_PAGE_COUNT, panelX + 16f, panelY + 30f, panelW - 32f, Align.center, true);
-        game.batch.end();
-    }
-
-    private void ensureIntroFonts() {
-        int targetTitle = Math.max(30, Math.min(52, Math.round(Gdx.graphics.getHeight() / 25f)));
-        int targetBody = Math.max(20, Math.min(34, Math.round(Gdx.graphics.getHeight() / 43f)));
-        if (targetTitle == introTitlePx && targetBody == introBodyPx && introTitleFont != null && introBodyFont != null) {
-            return;
-        }
-        if (introTitleFont != null) introTitleFont.dispose();
-        if (introBodyFont != null) introBodyFont.dispose();
-        introTitleFont = createUiFont(targetTitle);
-        introBodyFont = createUiFont(targetBody);
-        introTitlePx = targetTitle;
-        introBodyPx = targetBody;
-    }
-
-    private String[] getIntroLinesForPage(int page) {
-        switch (page) {
-            case 0:
-                return new String[] {
-                    "MISSION BRIEF I",
-                    "Something ruptured in the lower levels of the Aeterna facility.",
-                    "The generators failed, plunging the entire sector into absolute darkness.",
-                    "You are trapped.",
-                    "Continue: SPACE / ENTER / E"
-                };
-            case 1:
-                return new String[] {
-                    "MISSION BRIEF II",
-                    "Something moves in the dark. It cannot see, but it hears every step.",
-                    "Your objective: restore power, find the exit, and stay alive.",
-                    "Silence is your only weapon. Light is a risk.",
-                    "Continue: SPACE / ENTER / E"
-                };
-            case 2:
-            default:
-                String roleLine = localPlayer.canUseFlashlight()
-                    ? "Role: FLASHLIGHT  |  Flashlight: F  |  Charge Dynamo: Hold R"
-                    : "Role: STONES  |  Throw Rock: Hold Left Mouse Button, release to throw";
-                return new String[] {
-                    "CONTROLS",
-                    "Move: WASD  |  Sprint: SHIFT",
-                    "Interact/Revive: E",
-                    roleLine,
-                    "Close Brief: SPACE / ENTER / E  |  Skip: ESC"
-                };
-        }
-    }
-
-
     @Override
     public void resize(int width, int height) {
         if (stage != null) {
@@ -1113,8 +921,7 @@ public class MultiplayerGameScreen implements Screen {
         if (stage != null) stage.dispose();
         if (skin != null) skin.dispose();
         if (overlayFont != null) overlayFont.dispose();
-        if (introTitleFont != null) introTitleFont.dispose();
-        if (introBodyFont != null) introBodyFont.dispose();
+        if (missionBrief != null) missionBrief.dispose();
         if (client != null) client.stop();
         if (worldRenderer != null) worldRenderer.dispose(); // UUS DISPOSE
     }
