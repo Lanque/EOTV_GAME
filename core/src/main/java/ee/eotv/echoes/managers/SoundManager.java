@@ -172,6 +172,61 @@ public class SoundManager implements Disposable {
         return Math.max(0f, Math.min(1f, value));
     }
 
+    private void playSpatial(Sound sound, float baseVolume, float srcX, float srcY, float listenerX, float listenerY,
+                             float maxDistance, boolean randomPitch) {
+        if (sound == null) return;
+        float dx = srcX - listenerX;
+        float dy = srcY - listenerY;
+        float dist = (float) Math.sqrt(dx * dx + dy * dy);
+        if (dist > maxDistance) return;
+
+        float distanceGain = Math.max(0.05f, 1f - (dist / Math.max(0.001f, maxDistance)));
+        float finalVolume = scaleSfx(baseVolume * distanceGain);
+        if (finalVolume <= 0f) return;
+
+        float panRange = Math.max(3f, maxDistance * 0.5f);
+        float pan = MathUtils.clamp(dx / panRange, -1f, 1f);
+
+        long id = sound.play(finalVolume);
+        if (id == -1L) return;
+        sound.setPan(id, pan, finalVolume);
+        if (randomPitch) {
+            sound.setPitch(id, MathUtils.random(0.9f, 1.1f));
+        }
+    }
+
+    public void playStepAt(float srcX, float srcY, float listenerX, float listenerY, float baseVolume, float maxDistance) {
+        playSpatial(stepSound, baseVolume, srcX, srcY, listenerX, listenerY, maxDistance, true);
+    }
+
+    public void playThrowAt(float srcX, float srcY, float listenerX, float listenerY, float baseVolume, float maxDistance) {
+        playSpatial(throwSound, baseVolume, srcX, srcY, listenerX, listenerY, maxDistance, false);
+    }
+
+    public void playHitAt(float srcX, float srcY, float listenerX, float listenerY, float baseVolume, float maxDistance) {
+        playSpatial(hitSound, baseVolume, srcX, srcY, listenerX, listenerY, maxDistance, false);
+    }
+
+    public void playCollectAt(float srcX, float srcY, float listenerX, float listenerY, float baseVolume, float maxDistance) {
+        playSpatial(collectSound, baseVolume, srcX, srcY, listenerX, listenerY, maxDistance, false);
+    }
+
+    public void playDoorAt(float srcX, float srcY, float listenerX, float listenerY, float baseVolume, float maxDistance) {
+        playSpatial(doorSound, baseVolume, srcX, srcY, listenerX, listenerY, maxDistance, false);
+    }
+
+    public void playLightOnAt(float srcX, float srcY, float listenerX, float listenerY, float baseVolume, float maxDistance) {
+        playSpatial(lightOnSound, baseVolume, srcX, srcY, listenerX, listenerY, maxDistance, false);
+    }
+
+    public void playLightOffAt(float srcX, float srcY, float listenerX, float listenerY, float baseVolume, float maxDistance) {
+        playSpatial(lightOffSound, baseVolume, srcX, srcY, listenerX, listenerY, maxDistance, false);
+    }
+
+    public void playDynamoAt(float srcX, float srcY, float listenerX, float listenerY, float baseVolume, float maxDistance) {
+        playSpatial(dynamoSound, baseVolume, srcX, srcY, listenerX, listenerY, maxDistance, false);
+    }
+
     public void stopMenuMusic() {
         if (menuMusic != null && menuMusic.isPlaying()) {
             menuMusic.stop();
@@ -194,4 +249,3 @@ public class SoundManager implements Disposable {
         if (menuMusic != null) menuMusic.dispose();
     }
 }
-

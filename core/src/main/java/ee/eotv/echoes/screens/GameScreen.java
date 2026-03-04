@@ -107,11 +107,11 @@ public class GameScreen implements Screen {
         soundManager = new SoundManager();
         stoneManager = new StoneManager(levelManager.world, levelManager, soundManager);
         stoneManager.setImpactListener((x, y, radius, color, enemyHit) -> {
-            soundManager.playHit();
+            soundManager.playHitAt(x, y, player.getPosition().x, player.getPosition().y, 0.8f, 20f);
             worldRenderer.spawnStoneImpactParticles(x, y, enemyHit);
         });
         stoneManager.setThrowListener((x, y, dirX, dirY, power) -> {
-            soundManager.playThrow();
+            soundManager.playThrowAt(x, y, player.getPosition().x, player.getPosition().y, 0.9f, 18f);
             worldRenderer.spawnStoneThrowParticles(x, y, dirX, dirY);
         });
         stoneManager.setFlightListener((x, y, vx, vy) -> worldRenderer.spawnStoneFlightTrail(x, y, vx, vy));
@@ -189,7 +189,8 @@ public class GameScreen implements Screen {
                     if (item.isActive()) {
                         if (player.getPosition().dst(item.getPosition()) < 0.8f) {
                             player.collectItem(item);
-                            soundManager.playCollect();
+                            soundManager.playCollectAt(item.getPosition().x, item.getPosition().y,
+                                player.getPosition().x, player.getPosition().y, 0.7f, 9f);
                             item.collect();
                             itemIter.remove();
                         }
@@ -202,7 +203,8 @@ public class GameScreen implements Screen {
                         if (player.getPosition().dst(door.getCenter()) < 1.5f) {
                             if (player.hasKeycard) {
                                 door.open();
-                                soundManager.playDoor();
+                                soundManager.playDoorAt(door.getCenter().x, door.getCenter().y,
+                                    player.getPosition().x, player.getPosition().y, 1.0f, 16f);
                             }
                         }
                     }
@@ -485,13 +487,13 @@ public class GameScreen implements Screen {
         sanityHint.teamLightBonus = false;
         sanityHint.safeZone = context.inSafeZone;
         if (outcome.playHallucinationStep) {
+            float fx = player.getPosition().x + MathUtils.random(-5f, 5f);
+            float fy = player.getPosition().y + MathUtils.random(-5f, 5f);
             int pick = MathUtils.random(0, 2);
-            if (pick == 0) soundManager.playStep(0.18f);
-            else if (pick == 1) soundManager.playDoor(0.15f);
-            else soundManager.playLightOff(0.2f);
+            if (pick == 0) soundManager.playStepAt(fx, fy, player.getPosition().x, player.getPosition().y, 0.18f, 10f);
+            else if (pick == 1) soundManager.playDoorAt(fx, fy, player.getPosition().x, player.getPosition().y, 0.15f, 16f);
+            else soundManager.playLightOffAt(fx, fy, player.getPosition().x, player.getPosition().y, 0.2f, 12f);
             if (MathUtils.randomBoolean(0.25f)) {
-                float fx = player.getPosition().x + MathUtils.random(-5f, 5f);
-                float fy = player.getPosition().y + MathUtils.random(-5f, 5f);
                 worldRenderer.spawnStoneImpactParticles(fx, fy, false, false);
             }
         }
@@ -500,7 +502,8 @@ public class GameScreen implements Screen {
         }
         if (outcome.triggerScream) {
             // Placeholder scream audio until dedicated asset is available.
-            soundManager.playHit(0.35f);
+            soundManager.playHitAt(player.getPosition().x, player.getPosition().y,
+                player.getPosition().x, player.getPosition().y, 0.35f, 22f);
             worldRenderer.spawnSanityScreamEffect(player.getPosition().x, player.getPosition().y);
             levelManager.addEcho(player.getPosition().x, player.getPosition().y, outcome.screamRadius, new Color(1f, 0.2f, 0.2f, 0.95f));
             for (Enemy enemy : levelManager.getEnemies()) {
