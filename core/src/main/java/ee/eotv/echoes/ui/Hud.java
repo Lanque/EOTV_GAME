@@ -1,15 +1,12 @@
 package ee.eotv.echoes.ui;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
@@ -161,45 +158,10 @@ public class Hud implements Disposable {
         }
         if (titleFont != null) titleFont.dispose();
         if (bodyFont != null) bodyFont.dispose();
-        titleFont = createUiFont(targetTitle);
-        bodyFont = createUiFont(targetBody);
+        titleFont = UiFontFactory.createUiFont(targetTitle);
+        bodyFont = UiFontFactory.createUiFont(targetBody);
         lastTitlePx = targetTitle;
         lastBodyPx = targetBody;
-    }
-
-    private BitmapFont createUiFont(int size) {
-        int oversample = 2;
-        int rasterSize = size * oversample;
-
-        String[] assetCandidates = { "fonts/Inter-Regular.ttf", "fonts/Roboto-Regular.ttf", "fonts/NotoSans-Regular.ttf" };
-        for (String path : assetCandidates) {
-            FileHandle file = Gdx.files.internal(path);
-            if (file.exists()) return generateFont(file, rasterSize, size);
-        }
-        FileHandle windowsSegoe = Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf");
-        if (windowsSegoe.exists()) {
-            return generateFont(windowsSegoe, rasterSize, size);
-        }
-        BitmapFont fallback = new BitmapFont();
-        fallback.getRegion().getTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
-        fallback.setUseIntegerPositions(false);
-        return fallback;
-    }
-
-    private BitmapFont generateFont(FileHandle file, int rasterSize, int visualSize) {
-        FreeTypeFontGenerator gen = new FreeTypeFontGenerator(file);
-        FreeTypeFontGenerator.FreeTypeFontParameter p = new FreeTypeFontGenerator.FreeTypeFontParameter();
-        p.size = rasterSize;
-        p.hinting = FreeTypeFontGenerator.Hinting.AutoMedium;
-        p.minFilter = TextureFilter.Linear;
-        p.magFilter = TextureFilter.Linear;
-        p.genMipMaps = false;
-        p.characters = FreeTypeFontGenerator.DEFAULT_CHARS;
-        BitmapFont font = gen.generateFont(p);
-        font.getData().setScale((float) visualSize / rasterSize);
-        font.setUseIntegerPositions(false);
-        gen.dispose();
-        return font;
     }
 
     @Override

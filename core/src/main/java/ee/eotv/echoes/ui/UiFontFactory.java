@@ -1,0 +1,57 @@
+package ee.eotv.echoes.ui;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.Texture.TextureFilter;
+import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
+
+/**
+ * Shared font factory for UI fonts.
+ */
+public final class UiFontFactory {
+    private UiFontFactory() {
+    }
+
+    /**
+     * Creates a UI font with oversampling and sane fallback behavior.
+     */
+    public static BitmapFont createUiFont(int size) {
+        int oversample = 2;
+        int rasterSize = size * oversample;
+
+        String[] assetCandidates = {"fonts/Inter-Regular.ttf", "fonts/Roboto-Regular.ttf", "fonts/NotoSans-Regular.ttf"};
+        for (String path : assetCandidates) {
+            FileHandle file = Gdx.files.internal(path);
+            if (file.exists()) {
+                return generateFont(file, rasterSize, size);
+            }
+        }
+        FileHandle windowsSegoe = Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf");
+        if (windowsSegoe.exists()) {
+            return generateFont(windowsSegoe, rasterSize, size);
+        }
+
+        BitmapFont fallback = new BitmapFont();
+        fallback.getRegion().getTexture().setFilter(TextureFilter.Linear, TextureFilter.Linear);
+        fallback.setUseIntegerPositions(false);
+        return fallback;
+    }
+
+    private static BitmapFont generateFont(FileHandle file, int rasterSize, int visualSize) {
+        FreeTypeFontGenerator generator = new FreeTypeFontGenerator(file);
+        FreeTypeFontGenerator.FreeTypeFontParameter parameter = new FreeTypeFontGenerator.FreeTypeFontParameter();
+        parameter.size = rasterSize;
+        parameter.hinting = FreeTypeFontGenerator.Hinting.AutoMedium;
+        parameter.minFilter = TextureFilter.Linear;
+        parameter.magFilter = TextureFilter.Linear;
+        parameter.genMipMaps = false;
+        parameter.characters = FreeTypeFontGenerator.DEFAULT_CHARS;
+
+        BitmapFont font = generator.generateFont(parameter);
+        font.getData().setScale((float) visualSize / rasterSize);
+        font.setUseIntegerPositions(false);
+        generator.dispose();
+        return font;
+    }
+}

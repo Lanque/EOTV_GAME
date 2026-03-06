@@ -4,12 +4,15 @@ import com.badlogic.gdx.backends.headless.HeadlessApplication;
 import com.badlogic.gdx.backends.headless.HeadlessApplicationConfiguration;
 
 public class ServerLauncher {
+    /**
+     * Starts the dedicated server with fixed update frequency.
+     */
     public static void main(String[] args) {
         HeadlessApplicationConfiguration config = new HeadlessApplicationConfiguration();
-        // Serveri "FPS" - kui tihti update() jookseb (60 korda sekundis on hea füüsika jaoks)
+        // Fixed server update rate.
         config.updatesPerSecond = 60;
 
-        // Käivitame DedicatedServeri
+        // Start dedicated server instance.
         new HeadlessApplication(new DedicatedServer(), config);
     }
 }
