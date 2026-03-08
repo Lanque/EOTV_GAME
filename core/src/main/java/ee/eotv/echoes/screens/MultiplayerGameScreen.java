@@ -52,8 +52,16 @@ public class MultiplayerGameScreen implements Screen {
     private final int localPlayerId;
     private final int remotePlayerId;
 
+    // -------------------------------------------------------------------------
+    // Level management
+    // -------------------------------------------------------------------------
+    private String currentLevelName = "level1";
+    private boolean levelTransitionPending = false;
+    private float levelTransitionTimer = 0f;
+    private static final float LEVEL_TRANSITION_DELAY = 2.0f; // seconds of fade before switching
+
     private LevelManager levelManager;
-    private WorldRenderer worldRenderer; // UUS RENDERDAJA
+    private WorldRenderer worldRenderer;
     private Player localPlayer;
     private Player remotePlayer;
     private Player hostPlayer;
@@ -102,20 +110,27 @@ public class MultiplayerGameScreen implements Screen {
     private final Map<Integer, Item> networkItemsById = new HashMap<>();
     private final float introAutoHideSeconds = 45f;
     private static final int INTRO_PAGE_COUNT = 3;
+
     public MultiplayerGameScreen(Main game, NetworkClient client, NetMessages.StartGame startGame) {
         this.game = game;
         this.client = client;
         this.localRole = Player.fromNetRole(startGame.role);
         this.localPlayerId = startGame.playerId;
         this.remotePlayerId = startGame.playerId == 1 ? 2 : 1;
-        init();
+        init("level1");
     }
 
-    private void init() {
+    // -------------------------------------------------------------------------
+    // Init — accepts level name so it can be reused for level transitions
+    // -------------------------------------------------------------------------
+
+    private void init(String levelName) {
+        currentLevelName = levelName;
+
         camera = new OrthographicCamera();
         camera.setToOrtho(false, 40, 30);
 
-        levelManager = new LevelManager();
+        levelManager = new LevelManager(levelName, true);
         worldRenderer = new WorldRenderer(game.batch, levelManager);
 
         soundManager = new SoundManager();
@@ -130,8 +145,11 @@ public class MultiplayerGameScreen implements Screen {
         overlayFont = UiFontFactory.createUiFont(22);
         missionBrief = new MissionBriefOverlay(INTRO_PAGE_COUNT, introAutoHideSeconds);
 
-        Vector2 hostStart = new Vector2(2, 25);
-        Vector2 clientStart = new Vector2(4, 25);
+        // Use level spawn positions instead of hardcoded values
+        float spawnX = levelManager.getPlayerSpawnX();
+        float spawnY = levelManager.getPlayerSpawnY();
+        Vector2 hostStart = new Vector2(spawnX, spawnY);
+        Vector2 clientStart = new Vector2(spawnX + 2f, spawnY);
 
         Player.Role hostRole = (localPlayerId == 1) ? localRole : oppositeRole(localRole);
         Player.Role clientRole = (localPlayerId == 2) ? localRole : oppositeRole(localRole);
@@ -148,10 +166,56 @@ public class MultiplayerGameScreen implements Screen {
             localPlayer = clientPlayer;
             remotePlayer = hostPlayer;
         }
+
+        // Reset state for new level
+        isGameOver = false;
+        isVictory = false;
+        isPaused = false;
+        levelTransitionPending = false;
+        levelTransitionTimer = 0f;
+        previousState = null;
+        currentState = null;
+        networkItemsById.clear();
+    }
+
+    // -------------------------------------------------------------------------
+    // Level transition
+    // -------------------------------------------------------------------------
+
+    private void transitionToLevel(String levelName) {
+        System.out.println("Transitioning to: " + levelName);
+
+        // Dispose old level resources
+        if (worldRenderer != null) worldRenderer.dispose();
+        if (levelManager != null) levelManager.dispose();
+        if (hud != null) hud.dispose();
+        if (soundManager != null) soundManager.dispose();
+        if (localPlayer != null) localPlayer.dispose();
+        if (remotePlayer != null) remotePlayer.dispose();
+        if (stage != null) stage.dispose();
+        if (skin != null) skin.dispose();
+        if (overlayFont != null) overlayFont.dispose();
+        if (missionBrief != null) missionBrief.dispose();
+        if (overlayRenderer != null) overlayRenderer.dispose();
+
+        // Init fresh with new level
+        init(levelName);
     }
 
     @Override
     public void render(float delta) {
+        // Handle pending level transition with a short fade delay
+        if (levelTransitionPending) {
+            levelTransitionTimer += delta;
+            // Render a black fade screen during transition
+            Gdx.gl.glClearColor(0, 0, 0, 1);
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+            if (levelTransitionTimer >= LEVEL_TRANSITION_DELAY) {
+                transitionToLevel("level2");
+            }
+            return;
+        }
+
         missionBrief.update(delta, KeybindManager.isJustPressed(KeybindManager.Action.INTERACT));
 
         boolean allowInput = !missionBrief.isVisible() && !missionBrief.isInputBlocked();
@@ -190,10 +254,15 @@ public class MultiplayerGameScreen implements Screen {
         } else if (isGameOver) {
             renderGameOverMenu(delta);
         } else if (isVictory) {
-            renderVictoryMenu(delta);
+            // Check if this is level 1 victory — transition to level 2
+            // If already on level 2 — show real victory screen
+            if (currentLevelName.equals("level1")) {
+                levelTransitionPending = true;
+            } else {
+                renderVictoryMenu(delta);
+            }
         }
     }
-
 
     private void updateClient(float delta, boolean allowInput) {
         if (client != null && client.isDisconnected()) {
@@ -587,7 +656,11 @@ public class MultiplayerGameScreen implements Screen {
 
         float viewportWidth = stage.getViewport().getWorldWidth();
         float viewportHeight = stage.getViewport().getWorldHeight();
-        String text = isHoldingRepair ? "Repairing generator..." : "Hold E to repair";
+
+        // Show different text on level 2
+        String promptText = currentLevelName.equals("level2") ? "Hold E to use computer" : "Hold E to repair";
+        String activeText = currentLevelName.equals("level2") ? "Running program..." : "Repairing generator...";
+        String text = isHoldingRepair ? activeText : promptText;
         float textY = viewportHeight * 0.085f;
 
         game.batch.setProjectionMatrix(stage.getCamera().combined);
@@ -608,11 +681,16 @@ public class MultiplayerGameScreen implements Screen {
         overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
         overlayRenderer.setColor(0.2f, 0.2f, 0.2f, 0.8f);
         overlayRenderer.rect(barX, barY, barWidth, barHeight);
-        overlayRenderer.setColor(0.2f, 0.8f, 0.3f, 0.9f);
+
+        // Different bar color for level 2 (blue = computer) vs level 1 (green = generator)
+        if (currentLevelName.equals("level2")) {
+            overlayRenderer.setColor(0.2f, 0.4f, 0.9f, 0.9f);
+        } else {
+            overlayRenderer.setColor(0.2f, 0.8f, 0.3f, 0.9f);
+        }
         overlayRenderer.rect(barX, barY, barWidth * progress, barHeight);
         overlayRenderer.end();
     }
-
 
     private void togglePause() {
         isPaused = !isPaused;
@@ -739,7 +817,7 @@ public class MultiplayerGameScreen implements Screen {
         });
 
         com.badlogic.gdx.scenes.scene2d.ui.Label victoryLabel =
-            new com.badlogic.gdx.scenes.scene2d.ui.Label("VICTORY", skin);
+            new com.badlogic.gdx.scenes.scene2d.ui.Label("VICTORY!", skin);
 
         victoryTable.add(victoryLabel).padBottom(30).row();
         victoryTable.add(restartBtn).width(200).height(50).pad(10).row();
@@ -835,25 +913,16 @@ public class MultiplayerGameScreen implements Screen {
 
     private float getMaxDistance(NetMessages.SoundType type) {
         switch (type) {
-            case STEP:
-                return 10f;
+            case STEP:       return 10f;
             case LIGHT_ON:
-            case LIGHT_OFF:
-                return 12f;
-            case DYNAMO:
-                return 18f;
-            case COLLECT:
-                return 9f;
-            case DOOR:
-                return 16f;
-            case THROW:
-                return 18f;
-            case HIT:
-                return 20f;
-            case SANITY_SCREAM:
-                return 22f;
-            default:
-                return 10f;
+            case LIGHT_OFF:  return 12f;
+            case DYNAMO:     return 18f;
+            case COLLECT:    return 9f;
+            case DOOR:       return 16f;
+            case THROW:      return 18f;
+            case HIT:        return 20f;
+            case SANITY_SCREAM: return 22f;
+            default:         return 10f;
         }
     }
 
@@ -898,6 +967,7 @@ public class MultiplayerGameScreen implements Screen {
             stage.getViewport().update(width, height, true);
         }
     }
+
     @Override
     public void show() {
         if (isPaused || isGameOver || isVictory) {
@@ -906,6 +976,7 @@ public class MultiplayerGameScreen implements Screen {
             Gdx.input.setInputProcessor(null);
         }
     }
+
     @Override public void pause() { }
     @Override public void resume() { }
     @Override public void hide() { }
@@ -913,16 +984,16 @@ public class MultiplayerGameScreen implements Screen {
     @Override
     public void dispose() {
         if (overlayRenderer != null) overlayRenderer.dispose();
-        levelManager.dispose();
-        hud.dispose();
-        soundManager.dispose();
-        localPlayer.dispose();
-        remotePlayer.dispose();
+        if (levelManager != null) levelManager.dispose();
+        if (hud != null) hud.dispose();
+        if (soundManager != null) soundManager.dispose();
+        if (localPlayer != null) localPlayer.dispose();
+        if (remotePlayer != null) remotePlayer.dispose();
         if (stage != null) stage.dispose();
         if (skin != null) skin.dispose();
         if (overlayFont != null) overlayFont.dispose();
         if (missionBrief != null) missionBrief.dispose();
         if (client != null) client.stop();
-        if (worldRenderer != null) worldRenderer.dispose(); // UUS DISPOSE
+        if (worldRenderer != null) worldRenderer.dispose();
     }
 }

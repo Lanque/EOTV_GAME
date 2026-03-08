@@ -34,5 +34,6 @@ public class Network {
         kryo.register(NetMessages.Role.class);
         kryo.register(NetMessages.ItemType.class);
         kryo.register(String.class);
+        kryo.register(NetMessages.LevelTransition.class);
     }
 }

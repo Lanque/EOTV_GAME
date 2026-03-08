@@ -169,4 +169,7 @@ public class NetMessages {
         public float x;
         public float y;
     }
+    public static class LevelTransition {
+        public String levelName;
+    }
 }

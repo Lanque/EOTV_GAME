@@ -30,8 +30,15 @@ public class GameRoom {
     private static final float GENERATOR_REPAIR_TIME = 10f;
     private static final float GENERATOR_REPAIR_RANGE = 1.2f;
     private static final float TEAM_SANITY_RANGE = 8f;
-    // Small offset so the two players do not spawn on top of each other.
     private static final float SPAWN_OFFSET_X = 1.5f;
+
+    // -------------------------------------------------------------------------
+    // Level transition
+    // -------------------------------------------------------------------------
+    private String currentLevel = "level1";
+    private boolean levelTransitionPending = false;
+    private float levelTransitionTimer = 0f;
+    private static final float LEVEL_TRANSITION_DELAY = 2.0f;
 
     public final int id;
     private Connection hostConnection;
@@ -41,8 +48,9 @@ public class GameRoom {
     private Player.Role hostRole;
     private Player.Role guestRole;
 
-    private final LevelManager levelManager;
-    private final StoneManager stoneManager;
+    // levelManager is no longer final so we can swap it on level transition
+    private LevelManager levelManager;
+    private StoneManager stoneManager;
 
     private final Map<Integer, Player> players = new ConcurrentHashMap<>();
     private Player hostPlayerEntity;
@@ -52,7 +60,7 @@ public class GameRoom {
     private final Map<Integer, Boolean> pendingToggleLight = new ConcurrentHashMap<>();
     private final Queue<NetMessages.ThrowStone> throwQueue = new ConcurrentLinkedQueue<>();
     private final SanitySystem sanitySystem = new SanitySystem();
-    private final RoomItemTracker itemTracker;
+    private RoomItemTracker itemTracker;
     private final RoomStateAssembler stateAssembler = new RoomStateAssembler();
 
     private boolean gameStarted = false;
@@ -76,14 +84,8 @@ public class GameRoom {
         this.hostRole = role;
         this.connectionToPlayerId.put(host.getID(), HOST_ID);
 
-        this.levelManager = new LevelManager(false);
-        this.stoneManager = new StoneManager(levelManager.world, levelManager, null);
-        this.stoneManager.maxPower = 2.0f;
-        this.stoneManager.setImpactListener(this::sendStoneImpact);
-        this.stoneManager.setThrowListener((x, y, dirX, dirY, power) -> sendSoundEvent(NetMessages.SoundType.THROW, x, y));
-        this.stoneManager.setFlightListener(this::sendStoneFlight);
+        initLevel("level1");
 
-        // Use map spawn position instead of hardcoded coordinates.
         float spawnX = levelManager.getPlayerSpawnX();
         float spawnY = levelManager.getPlayerSpawnY();
         System.out.println("Host player spawning at map spawn: " + spawnX + ", " + spawnY);
@@ -92,6 +94,72 @@ public class GameRoom {
         this.hostPlayerEntity.setActionListener(createActionListener());
         this.players.put(HOST_ID, hostPlayerEntity);
         this.itemTracker = new RoomItemTracker(levelManager.getItems());
+    }
+
+    // -------------------------------------------------------------------------
+    // Level initialisation — shared between constructor and level transitions
+    // -------------------------------------------------------------------------
+
+    private void initLevel(String levelName) {
+        currentLevel = levelName;
+        levelManager = new LevelManager(levelName, false);
+        stoneManager = new StoneManager(levelManager.world, levelManager, null);
+        stoneManager.maxPower = 2.0f;
+        stoneManager.setImpactListener(this::sendStoneImpact);
+        stoneManager.setThrowListener((x, y, dirX, dirY, power) -> sendSoundEvent(NetMessages.SoundType.THROW, x, y));
+        stoneManager.setFlightListener(this::sendStoneFlight);
+        itemTracker = new RoomItemTracker(levelManager.getItems());
+        System.out.println("Room " + id + ": Level '" + levelName + "' initialised.");
+    }
+
+    // -------------------------------------------------------------------------
+    // Level transition
+    // -------------------------------------------------------------------------
+
+    private void doTransitionToLevel(String levelName) {
+        System.out.println("Room " + id + ": Transitioning to " + levelName);
+
+        // Dispose old level
+        levelManager.dispose();
+
+        // Load new level
+        initLevel(levelName);
+
+        // Respawn players at new level's spawn point
+        float spawnX = levelManager.getPlayerSpawnX();
+        float spawnY = levelManager.getPlayerSpawnY();
+
+        if (hostPlayerEntity != null) {
+            hostPlayerEntity.dispose();
+            hostPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, spawnX, spawnY);
+            hostPlayerEntity.setRole(hostRole);
+            hostPlayerEntity.setActionListener(createActionListener());
+            players.put(HOST_ID, hostPlayerEntity);
+        }
+        if (guestPlayerEntity != null) {
+            guestPlayerEntity.dispose();
+            guestPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, spawnX + SPAWN_OFFSET_X, spawnY);
+            guestPlayerEntity.setRole(guestRole);
+            guestPlayerEntity.setActionListener(createActionListener());
+            players.put(GUEST_ID, guestPlayerEntity);
+        }
+
+        // Reset game state
+        gameOver = false;
+        victory = false;
+        levelTransitionPending = false;
+        levelTransitionTimer = 0f;
+        reviveTimerHost = 0f;
+        reviveTimerGuest = 0f;
+        throwQueue.clear();
+        latestInputs.clear();
+
+        // Tell both clients to load the new level
+        NetMessages.LevelTransition msg = new NetMessages.LevelTransition();
+        msg.levelName = levelName;
+        broadcastTCP(msg);
+
+        System.out.println("Room " + id + ": Transition to " + levelName + " complete.");
     }
 
     /**
@@ -276,6 +344,16 @@ public class GameRoom {
         if (!gameStarted) {
             return;
         }
+
+        // Handle level transition — count down then switch
+        if (levelTransitionPending) {
+            levelTransitionTimer += delta;
+            if (levelTransitionTimer >= LEVEL_TRANSITION_DELAY) {
+                doTransitionToLevel("level2");
+            }
+            return;
+        }
+
         if (hostPlayerEntity == null && guestPlayerEntity != null) {
             updateSoloGuest(delta, latestInputs.get(GUEST_ID));
             sendWorldState();
@@ -359,9 +437,14 @@ public class GameRoom {
         gameOver = guestPlayerEntity.isDowned();
         victory = false;
         sampleSanityTelemetry(delta);
+
         if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null
             && levelManager.getExitZone().getBounds().contains(guestPlayerEntity.getPosition())) {
-            victory = true;
+            if (currentLevel.equals("level1")) {
+                levelTransitionPending = true;
+            } else {
+                victory = true;
+            }
         }
     }
 
@@ -539,6 +622,8 @@ public class GameRoom {
 
     private void updateVictoryAndGameOver() {
         boolean hasGuest = guestPlayerEntity != null;
+
+        // Check game over
         if (hasGuest) {
             if (hostPlayerEntity.isDowned() && guestPlayerEntity.isDowned()) {
                 gameOver = true;
@@ -547,11 +632,22 @@ public class GameRoom {
             gameOver = true;
         }
 
+        // Check exit
         if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null) {
             boolean hostInExit = levelManager.getExitZone().getBounds().contains(hostPlayerEntity.getPosition());
             boolean guestInExit = hasGuest && levelManager.getExitZone().getBounds().contains(guestPlayerEntity.getPosition());
-            if ((hasGuest && hostInExit && guestInExit) || (!hasGuest && hostInExit)) {
-                victory = true;
+            boolean allInExit = (hasGuest && hostInExit && guestInExit) || (!hasGuest && hostInExit);
+
+            if (allInExit) {
+                if (currentLevel.equals("level1")) {
+                    // Start transition to level 2 instead of victory
+                    levelTransitionPending = true;
+                    System.out.println("Room " + id + ": Level 1 complete! Transitioning to level 2...");
+                } else {
+                    // Level 2 complete — real victory!
+                    victory = true;
+                    System.out.println("Room " + id + ": Level 2 complete! Victory!");
+                }
             }
         }
     }
@@ -644,8 +740,6 @@ public class GameRoom {
         }
         if (hostAvailable) return hostPlayerEntity;
         if (guestAvailable) return guestPlayerEntity;
-
-        // Nobody can currently be chased (both downed / solo downed).
         return null;
     }
 
@@ -726,7 +820,6 @@ public class GameRoom {
         event.g = color.g;
         event.b = color.b;
         event.a = color.a;
-        // Mark event so clients can render stone-impact visuals.
         event.isStoneImpact = true;
         broadcastTCP(event);
         sendSoundEvent(NetMessages.SoundType.HIT, x, y);
@@ -770,5 +863,4 @@ public class GameRoom {
         if (hostConnection != null) hostConnection.sendUDP(obj);
         if (guestConnection != null) guestConnection.sendUDP(obj);
     }
-
 }

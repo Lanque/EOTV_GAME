@@ -64,6 +64,14 @@ public class GameScreen implements Screen {
     private boolean isVictory = false;
     private boolean isGameOverState = false;
 
+    // -------------------------------------------------------------------------
+    // Level transition
+    // -------------------------------------------------------------------------
+    private String currentLevel = "level1";
+    private boolean levelTransitionPending = false;
+    private float levelTransitionTimer = 0f;
+    private static final float LEVEL_TRANSITION_DELAY = 2.0f;
+
     private Stage stage;
     private Table menuTable;
     private Table victoryTable;
@@ -122,6 +130,18 @@ public class GameScreen implements Screen {
 
     @Override
     public void render(float delta) {
+
+        // ── Level transition: black screen for 2 seconds then switch ──────────
+        if (levelTransitionPending) {
+            levelTransitionTimer += delta;
+            Gdx.gl.glClearColor(0, 0, 0, 1);
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+            if (levelTransitionTimer >= LEVEL_TRANSITION_DELAY) {
+                transitionToLevel("level2");
+            }
+            return;
+        }
+
         missionBrief.update(delta, KeybindManager.isJustPressed(KeybindManager.Action.INTERACT));
 
         if (!missionBrief.isVisible() && !missionBrief.isInputBlocked()
@@ -177,6 +197,8 @@ public class GameScreen implements Screen {
 
                 for (ee.eotv.echoes.entities.Door door : levelManager.getDoors()) {
                     if (!door.isOpen()) {
+                        // Skip computer doors — those are only opened by computers
+                        if (levelManager.getComputerDoors().contains(door)) continue;
                         if (player.getPosition().dst(door.getCenter()) < 1.5f) {
                             if (player.hasKeycard) {
                                 door.open();
@@ -188,12 +210,23 @@ public class GameScreen implements Screen {
                 }
 
                 updateGenerators(delta, repairTarget);
+
                 if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null) {
-                    Rectangle playerRect = new Rectangle(player.getPosition().x - 0.2f, player.getPosition().y - 0.2f, 0.4f, 0.4f);
+                    Rectangle playerRect = new Rectangle(
+                        player.getPosition().x - 0.2f,
+                        player.getPosition().y - 0.2f,
+                        0.4f, 0.4f
+                    );
                     if (playerRect.overlaps(levelManager.getExitZone().getBounds())) {
-                        isVictory = true;
-                        victoryTable.setVisible(true);
-                        Gdx.input.setInputProcessor(stage);
+                        if (currentLevel.equals("level1")) {
+                            // Transition to level 2 instead of victory
+                            levelTransitionPending = true;
+                        } else {
+                            // Level 2 complete — real victory!
+                            isVictory = true;
+                            victoryTable.setVisible(true);
+                            Gdx.input.setInputProcessor(stage);
+                        }
                     }
                 }
             }
@@ -215,6 +248,46 @@ public class GameScreen implements Screen {
         }
     }
 
+    // -------------------------------------------------------------------------
+    // Level transition
+    // -------------------------------------------------------------------------
+
+    private void transitionToLevel(String levelName) {
+        currentLevel = levelName;
+
+        // Dispose old level resources
+        levelManager.dispose();
+        if (worldRenderer != null) worldRenderer.dispose();
+
+        // Load new level
+        levelManager = new LevelManager(levelName, true);
+        worldRenderer = new WorldRenderer(game.batch, levelManager);
+
+        // Respawn player at new level's spawn point
+        float spawnX = levelManager.getPlayerSpawnX();
+        float spawnY = levelManager.getPlayerSpawnY();
+        player.dispose();
+        player = new Player(levelManager.world, levelManager.rayHandler, spawnX, spawnY);
+        player.setRole(Player.Role.ALL);
+
+        // Re-create stone manager with new world
+        stoneManager = new StoneManager(levelManager.world, levelManager, soundManager);
+        stoneManager.setImpactListener((x, y, radius, color, enemyHit) -> {
+            soundManager.playHitAt(x, y, player.getPosition().x, player.getPosition().y, 0.8f, 20f);
+            worldRenderer.spawnStoneImpactParticles(x, y, enemyHit);
+        });
+        stoneManager.setThrowListener((x, y, dirX, dirY, power) -> {
+            soundManager.playThrowAt(x, y, player.getPosition().x, player.getPosition().y, 0.9f, 18f);
+            worldRenderer.spawnStoneThrowParticles(x, y, dirX, dirY);
+        });
+        stoneManager.setFlightListener((x, y, vx, vy) -> worldRenderer.spawnStoneFlightTrail(x, y, vx, vy));
+
+        // Reset transition state
+        levelTransitionPending = false;
+        levelTransitionTimer = 0f;
+
+        System.out.println("GameScreen: Transitioned to " + levelName);
+    }
 
     private void createPauseMenu() {
         menuTable = new Table();
@@ -351,11 +424,18 @@ public class GameScreen implements Screen {
     }
 
     private Generator findRepairTarget(Player player) {
-        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), generatorRepairRange);
+        java.util.ArrayList<Generator> targets = currentLevel.equals("level2")
+            ? levelManager.getComputers()
+            : levelManager.getGenerators();
+        return GameplayRules.findRepairTarget(player, targets, generatorRepairRange);
     }
 
     private void updateGenerators(float delta, Generator repairTarget) {
-        for (Generator generator : levelManager.getGenerators()) {
+        java.util.ArrayList<Generator> targets = currentLevel.equals("level2")
+            ? levelManager.getComputers()
+            : levelManager.getGenerators();
+
+        for (Generator generator : targets) {
             if (generator.isRepaired()) continue;
             if (generator == repairTarget) {
                 float next = generator.getRepairProgress() + delta;
@@ -369,9 +449,8 @@ public class GameScreen implements Screen {
             }
         }
 
-        if (!levelManager.isExitUnlocked() && levelManager.areAllGeneratorsRepaired()) {
-            levelManager.setExitUnlocked(true);
-        }
+        levelManager.checkGeneratorCompletion();
+
         if (levelManager.isExitUnlocked()) {
             clearEnemiesInSafeZone();
         }
@@ -395,7 +474,12 @@ public class GameScreen implements Screen {
 
         float viewportWidth = stage.getViewport().getWorldWidth();
         float viewportHeight = stage.getViewport().getWorldHeight();
-        String text = isHoldingRepair ? "Repairing generator..." : "Hold E to repair";
+
+        // Show level-appropriate prompt text
+        String text = isHoldingRepair
+            ? (currentLevel.equals("level2") ? "Running program..." : "Repairing generator...")
+            : (currentLevel.equals("level2") ? "Hold E to use computer" : "Hold E to repair");
+
         float textY = viewportHeight * 0.085f;
 
         game.batch.setProjectionMatrix(stage.getCamera().combined);
@@ -416,7 +500,12 @@ public class GameScreen implements Screen {
         overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
         overlayRenderer.setColor(0.2f, 0.2f, 0.2f, 0.8f);
         overlayRenderer.rect(barX, barY, barWidth, barHeight);
-        overlayRenderer.setColor(0.2f, 0.8f, 0.3f, 0.9f);
+        // Blue bar on level 2, green on level 1
+        if (currentLevel.equals("level2")) {
+            overlayRenderer.setColor(0.2f, 0.5f, 1.0f, 0.9f);
+        } else {
+            overlayRenderer.setColor(0.2f, 0.8f, 0.3f, 0.9f);
+        }
         overlayRenderer.rect(barX, barY, barWidth * progress, barHeight);
         overlayRenderer.end();
     }
@@ -470,7 +559,6 @@ public class GameScreen implements Screen {
         worldRenderer.spawnHallucinationRunner(fromX, fromY, targetX, targetY);
     }
 
-
     @Override public void resize(int width, int height) { stage.getViewport().update(width, height, true); }
     @Override
     public void show() {
@@ -503,5 +591,3 @@ public class GameScreen implements Screen {
         }
     }
 }
-
-

@@ -31,27 +31,29 @@ public class LevelManager {
     public RayHandler rayHandler;
     public WorldContactListener contactListener;
 
-    // Footstep echoes — fade out quickly, no trail
+    private String currentLevel = "level1";
+
     private ArrayList<PointLight> activeEchoes = new ArrayList<>();
     private ArrayList<Float> activeEchoTimers = new ArrayList<>();
     private ArrayList<Float> activeEchoBaseAlphas = new ArrayList<>();
     private static final float FOOTSTEP_ECHO_HOLD_TIME = 0.10f;
     private static final float FOOTSTEP_ECHO_FADE_TIME = 0.55f;
 
-    // Stone impact echoes — stay bright for 1 second, then fade gradually
     private ArrayList<PointLight> stoneEchoes = new ArrayList<>();
     private ArrayList<Float>      stoneEchoTimers = new ArrayList<>();
     private ArrayList<Float>      stoneEchoBaseAlphas = new ArrayList<>();
-    private static final float    STONE_ECHO_HOLD_TIME = 0.80f;  // seconds at full brightness
-    private static final float    STONE_ECHO_FADE_TIME = 0.45f;  // seconds to fade out after hold
+    private static final float    STONE_ECHO_HOLD_TIME = 0.80f;
+    private static final float    STONE_ECHO_FADE_TIME = 0.45f;
 
     private boolean lightingEnabled = true;
 
-    private ArrayList<Item> items = new ArrayList<>();
-    private ArrayList<Door> doors = new ArrayList<>();
-    private ArrayList<Enemy> enemies = new ArrayList<>();
+    private ArrayList<Item>      items      = new ArrayList<>();
+    private ArrayList<Door>      doors      = new ArrayList<>();
+    private ArrayList<Enemy>     enemies    = new ArrayList<>();
     private ArrayList<Generator> generators = new ArrayList<>();
+    private ArrayList<Generator> computers  = new ArrayList<>(); // Level 2 — separate from generators
     private ArrayList<Rectangle> sanitySafeZones = new ArrayList<>();
+    private ArrayList<Door> computerDoors = new ArrayList<>();
     private boolean hasExplicitSafeZones = false;
     private OrthogonalTiledMapRenderer mapRenderer;
 
@@ -65,9 +67,64 @@ public class LevelManager {
     private TiledMap map;
     private float physicsAccumulator = 0f;
 
+    private static final String[] VALID_RENDER_LAYERS = {
+        // Level 1
+        "floor", "wall", "dungeon", "doors",
+        // Level 2
+        "haigla", "põrand", "seinad", "nurgad", "surnukehad"
+    };
+
+    // -------------------------------------------------------------------------
+    // Constructors
+    // -------------------------------------------------------------------------
+
     public LevelManager() {
-        this(true);
+        this("level1", true);
     }
+
+    public LevelManager(boolean enableLighting) {
+        this("level1", enableLighting);
+    }
+
+    public LevelManager(String levelName, boolean enableLighting) {
+        world = new World(new Vector2(0, 0), true);
+        contactListener = new WorldContactListener();
+        world.setContactListener(contactListener);
+
+        currentLevel = levelName;
+        lightingEnabled = enableLighting;
+
+        if (enableLighting) {
+            try {
+                map = new TmxMapLoader().load("maps/" + levelName + ".tmx");
+                System.out.println("Map loaded successfully: " + levelName);
+            } catch (Exception e) {
+                System.err.println("Failed to load map: " + e.getMessage());
+                e.printStackTrace();
+            }
+
+            mapRenderer = new OrthogonalTiledMapRenderer(map, 1 / 32f);
+            System.out.println("Map renderer created with unit scale: 1/32");
+
+            rayHandler = new RayHandler(world);
+            RayHandler.useDiffuseLight(true);
+            RayHandler.setGammaCorrection(true);
+            rayHandler.setAmbientLight(0.0f, 0.0f, 0.0f, 0.0f);
+            rayHandler.setShadows(true);
+
+            loadWalls();
+            loadSpawns();
+            loadSanityZonesClient();
+            if (!hasExplicitSafeZones) addFallbackSafeZone();
+        } else {
+            loadMapServer("assets/maps/" + levelName + ".tmx");
+            if (!hasExplicitSafeZones) addFallbackSafeZone();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Rendering
+    // -------------------------------------------------------------------------
 
     public void renderMap(OrthographicCamera camera) {
         if (mapRenderer == null || map == null) {
@@ -77,14 +134,16 @@ public class LevelManager {
 
         mapRenderer.setView(camera);
 
-        int[] layers = new int[4];
+        int[] layers = new int[map.getLayers().getCount()];
         int layerCount = 0;
 
         for (int i = 0; i < map.getLayers().getCount(); i++) {
             String name = map.getLayers().get(i).getName();
-            if (name.equals("floor") || name.equals("wall") ||
-                name.equals("dungeon") || name.equals("doors")) {
-                layers[layerCount++] = i;
+            for (String valid : VALID_RENDER_LAYERS) {
+                if (name.equals(valid)) {
+                    layers[layerCount++] = i;
+                    break;
+                }
             }
         }
 
@@ -97,54 +156,19 @@ public class LevelManager {
         }
     }
 
-    public LevelManager(boolean enableLighting) {
-        world = new World(new Vector2(0, 0), true);
-        contactListener = new WorldContactListener();
-        world.setContactListener(contactListener);
+    // -------------------------------------------------------------------------
+    // Server-side map loading
+    // -------------------------------------------------------------------------
 
-        lightingEnabled = enableLighting;
-
-        if (enableLighting) {
-            // CLIENT: load with full graphics via libGDX (handles Y-flip automatically)
-            try {
-                map = new TmxMapLoader().load("maps/level1.tmx");
-                System.out.println("Map loaded successfully!");
-            } catch (Exception e) {
-                System.err.println("Failed to load map: " + e.getMessage());
-                e.printStackTrace();
-            }
-
-            mapRenderer = new OrthogonalTiledMapRenderer(map, 1 / 32f);
-            System.out.println("Map renderer created with unit scale: 1/32");
-
-            rayHandler = new RayHandler(world);
-            RayHandler.useDiffuseLight(true);
-            RayHandler.setGammaCorrection(true);
-            // Keep unlit areas fully black for consistent gameplay visibility across displays.
-            rayHandler.setAmbientLight(0f, 0f, 0f, 0f);
-            rayHandler.setShadows(true);
-
-            loadWalls();
-            loadSpawns();
-            loadSanityZonesClient();
-            if (!hasExplicitSafeZones) addFallbackSafeZone();
-        } else {
-            // SERVER: parse TMX directly, no textures
-            loadMapServer("assets/maps/level1.tmx");
-            if (!hasExplicitSafeZones) addFallbackSafeZone();
-        }
-    }
-
-    // SERVER-SIDE: parse TMX with plain XML, no LibGDX graphics
     private void loadMapServer(String path) {
         try {
             File file = new File(path);
             Document doc = null;
             if (!file.exists()) {
                 String[] alternates = {
-                    "maps/level1.tmx",
-                    "../assets/maps/level1.tmx",
-                    "server/assets/maps/level1.tmx"
+                    "maps/" + currentLevel + ".tmx",
+                    "../assets/maps/" + currentLevel + ".tmx",
+                    "server/assets/maps/" + currentLevel + ".tmx"
                 };
                 for (String alt : alternates) {
                     File f = new File(alt);
@@ -157,14 +181,15 @@ public class LevelManager {
                 System.out.println("Loading server map from: " + file.getAbsolutePath());
                 doc = builder.parse(file);
             } else {
-                // Dedicated server tar/zip distribution does not necessarily include an external assets folder.
-                // Fall back to classpath resources bundled into server/core jars.
-                String[] classpathCandidates = { "maps/level1.tmx", "assets/maps/level1.tmx" };
+                String[] classpathCandidates = {
+                    "maps/" + currentLevel + ".tmx",
+                    "assets/maps/" + currentLevel + ".tmx"
+                };
                 for (String cp : classpathCandidates) {
                     InputStream in = LevelManager.class.getClassLoader().getResourceAsStream(cp);
                     if (in != null) {
                         try {
-                            System.out.println("Loading server map from classpath resource: " + cp);
+                            System.out.println("Loading server map from classpath: " + cp);
                             doc = builder.parse(in);
                             break;
                         } finally {
@@ -173,7 +198,7 @@ public class LevelManager {
                     }
                 }
                 if (doc == null) {
-                    System.err.println("Map file not found! Tried: " + path + ", alternates, and classpath resources.");
+                    System.err.println("Map file not found! Tried: " + path);
                     System.err.println("Working directory: " + new File(".").getAbsolutePath());
                     return;
                 }
@@ -187,8 +212,7 @@ public class LevelManager {
             float mapHeightPx  = mapHeightTiles * tileHeight;
 
             System.out.println("Map: " + mapElement.getAttribute("width") + "x" + mapHeightTiles
-                + " tiles, tilesize=" + mapElement.getAttribute("tilewidth") + "x" + tileHeight
-                + ", totalHeightPx=" + mapHeightPx);
+                + " tiles, tilesize=" + mapElement.getAttribute("tilewidth") + "x" + tileHeight);
 
             NodeList allGroups = doc.getElementsByTagName("objectgroup");
             System.out.println("Found " + allGroups.getLength() + " objectgroup(s):");
@@ -200,7 +224,6 @@ public class LevelManager {
             for (int g = 0; g < allGroups.getLength(); g++) {
                 Element group = (Element) allGroups.item(g);
                 String groupName = group.getAttribute("name");
-
                 NodeList childNodes = group.getChildNodes();
                 int objCount = 0;
 
@@ -220,9 +243,7 @@ public class LevelManager {
                     float h = obj.hasAttribute("height") ? Float.parseFloat(obj.getAttribute("height")) : 0f;
 
                     String name = obj.getAttribute("name");
-                    if (name == null || name.isEmpty()) {
-                        name = obj.getAttribute("class");
-                    }
+                    if (name == null || name.isEmpty()) name = obj.getAttribute("class");
                     if (name == null || name.isEmpty()) {
                         NodeList props = obj.getElementsByTagName("property");
                         for (int p = 0; p < props.getLength(); p++) {
@@ -240,41 +261,39 @@ public class LevelManager {
                     float wh = h / 32f;
                     float wy = (mapHeightPx - y - h) / 32f;
 
-                    if (groupName.equals("Walls")) {
+                    // FIX: case-insensitive wall layer name ("Walls" or "walls")
+                    if (groupName.equalsIgnoreCase("walls")) {
                         createWall(wx, wy, ww, wh);
                         objCount++;
-
                     } else if (groupName.equals("SanityZones")) {
                         sanitySafeZones.add(new Rectangle(wx, wy, ww, wh));
                         hasExplicitSafeZones = true;
                         objCount++;
-
                     } else if (groupName.equals("Spawns")) {
                         if (name == null || name.isEmpty()) {
                             System.out.println("  [SKIP] id=" + obj.getAttribute("id")
                                 + " at (" + x + "," + y + ") has no name");
                             continue;
                         }
-
                         float centerX = wx + ww / 2f;
                         float centerY = wy + wh / 2f;
                         System.out.println("  [SPAWN] '" + name + "' raw=("
                             + x + "," + y + ") size=" + w + "x" + h
                             + " -> world center=(" + centerX + "," + centerY + ")");
-
                         handleSpawn(name, wx, wy, ww, wh, null);
                         objCount++;
                     }
                 }
 
-                if (groupName.equals("Walls") || groupName.equals("Spawns") || groupName.equals("SanityZones")) {
+                if (groupName.equalsIgnoreCase("walls") || groupName.equals("Spawns") || groupName.equals("SanityZones")) {
                     System.out.println("Processed " + objCount + " objects in group '" + groupName + "'");
                 }
             }
 
-            System.out.println("=== Server map loaded ===");
+            System.out.println("=== Server map loaded: " + currentLevel + " ===");
             System.out.println("  Player spawn: (" + playerSpawnX + ", " + playerSpawnY + ")");
             System.out.println("  Generators:   " + generators.size());
+            System.out.println("  Computers:    " + computers.size());
             System.out.println("  Doors:        " + doors.size());
             System.out.println("  Enemies:      " + enemies.size());
             System.out.println("  Items:        " + items.size());
@@ -285,6 +304,10 @@ public class LevelManager {
             e.printStackTrace();
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Client-side spawn loading
+    // -------------------------------------------------------------------------
 
     private void loadSpawns() {
         MapLayer spawnLayer = map.getLayers().get("Spawns");
@@ -315,10 +338,15 @@ public class LevelManager {
         System.out.println("Loaded " + spawnCount + " spawn points");
         System.out.println("  Player spawn: (" + playerSpawnX + ", " + playerSpawnY + ")");
         System.out.println("  Generators: " + generators.size());
+        System.out.println("  Computers:  " + computers.size());
         System.out.println("  Doors: " + doors.size());
         System.out.println("  Enemies: " + enemies.size());
         System.out.println("  Items: " + items.size());
     }
+
+    // -------------------------------------------------------------------------
+    // Spawn handler
+    // -------------------------------------------------------------------------
 
     private void handleSpawn(String type, float x, float y, float width, float height, RectangleMapObject obj) {
         type = type.toLowerCase().trim();
@@ -327,6 +355,7 @@ public class LevelManager {
         float centerY = y + height / 2f;
 
         switch (type) {
+
             case "player":
             case "playerspawn":
             case "player_spawn":
@@ -342,22 +371,38 @@ public class LevelManager {
                 System.out.println("Spawned enemy at: " + centerX + ", " + centerY);
                 break;
 
+            // FIX: pass actual width/height so door colliders match map rectangles
             case "door":
-                Door keycardDoor = new Door(world, centerX, centerY);
-                doors.add(keycardDoor);
+                doors.add(new Door(world, x, y, width, height));
                 System.out.println("Spawned door at: " + centerX + ", " + centerY);
                 break;
 
             case "locked_door":
             case "exit_door":
-                exitDoor = new Door(world, centerX, centerY);
+                exitDoor = new Door(world, x, y, width, height);
                 doors.add(exitDoor);
                 System.out.println("Spawned EXIT door at: " + centerX + ", " + centerY);
                 break;
 
+            case "computer_door":
+                Door computerDoor = new Door(world, x, y, width, height);
+                doors.add(computerDoor);
+                computerDoors.add(computerDoor); // track separately
+                if (exitDoor == null) exitDoor = computerDoor;
+                break;
+
+            // Level 1 generators — repair all to unlock exit
             case "generator":
                 spawnGenerator(centerX, centerY);
                 System.out.println("Spawned generator at: " + centerX + ", " + centerY);
+                break;
+
+            // FIX: Level 2 computers — tracked in separate list, don't spawn generator visuals
+            case "computer":
+            case "terminal":
+                Generator comp = new Generator(centerX, centerY);
+                computers.add(comp);
+                System.out.println("Spawned computer at: " + centerX + ", " + centerY);
                 break;
 
             case "keycard":
@@ -376,6 +421,8 @@ public class LevelManager {
             case "exitzone":
             case "exit_zone":
             case "main_exit":
+            case "lift":
+            case "elevator":
                 exitZone = new ExitZone(x, y, width, height);
                 System.out.println("Exit zone at: " + centerX + ", " + centerY);
                 break;
@@ -394,10 +441,15 @@ public class LevelManager {
         }
     }
 
+    // -------------------------------------------------------------------------
+    // Wall loading — FIX: supports both "Walls" (level 1) and "walls" (level 2)
+    // -------------------------------------------------------------------------
+
     private void loadWalls() {
         MapLayer layer = map.getLayers().get("Walls");
+        if (layer == null) layer = map.getLayers().get("walls");
         if (layer == null) {
-            System.err.println("WARNING: 'Walls' layer not found in map!");
+            System.err.println("WARNING: No 'Walls' or 'walls' layer found in map!");
             return;
         }
 
@@ -426,6 +478,10 @@ public class LevelManager {
         sanitySafeZones.add(new Rectangle(playerSpawnX - size * 0.5f, playerSpawnY - size * 0.5f, size, size));
     }
 
+    // -------------------------------------------------------------------------
+    // Public helpers
+    // -------------------------------------------------------------------------
+
     public boolean isInSafeZone(float x, float y) {
         for (Rectangle r : sanitySafeZones) {
             if (r.contains(x, y)) return true;
@@ -449,13 +505,17 @@ public class LevelManager {
         generators.add(new Generator(x, y));
     }
 
-    public ArrayList<Item>      getItems()          { return items; }
-    public ArrayList<Door>      getDoors()           { return doors; }
-    public ArrayList<Enemy>     getEnemies()         { return enemies; }
-    public ArrayList<Generator> getGenerators()      { return generators; }
-    public ExitZone             getExitZone()        { return exitZone; }
-    public Door                 getExitDoor()        { return exitDoor; }
-    public boolean              isExitUnlocked()     { return exitUnlocked; }
+    public String getCurrentLevel() { return currentLevel; }
+
+    public ArrayList<Item>      getItems()      { return items; }
+    public ArrayList<Door>      getDoors()       { return doors; }
+    public ArrayList<Enemy>     getEnemies()     { return enemies; }
+    public ArrayList<Generator> getGenerators()  { return generators; }
+    public ArrayList<Generator> getComputers()   { return computers; }
+    public ArrayList<Door> getComputerDoors() { return computerDoors; }
+    public ExitZone             getExitZone()    { return exitZone; }
+    public Door                 getExitDoor()    { return exitDoor; }
+    public boolean              isExitUnlocked() { return exitUnlocked; }
     public boolean              isLightingEnabled()  { return lightingEnabled; }
     public void                 setLightingEnabled(boolean e) { lightingEnabled = e; }
 
@@ -463,11 +523,31 @@ public class LevelManager {
     public float   getPlayerSpawnY()        { return playerSpawnY; }
     public Vector2 getPlayerSpawnPosition() { return new Vector2(playerSpawnX, playerSpawnY); }
 
+    /**
+     * FIX: level-aware completion check.
+     * Level 1 — all generators repaired → unlock exit.
+     * Level 2 — all computers activated → unlock computer_door.
+     */
     public void checkGeneratorCompletion() {
-        if (areAllGeneratorsRepaired() && !exitUnlocked) {
+        // Computer doors — each computer opens its paired door
+        if (currentLevel.equals("level2")) {
+            int[] computerToDoor = { 1, 2, 0 };
+            for (int i = 0; i < computers.size(); i++) {
+                if (computers.get(i).isRepaired()) {
+                    int doorIndex = computerToDoor[i];
+                    if (doorIndex < computerDoors.size() && !computerDoors.get(doorIndex).isOpen()) {
+                        computerDoors.get(doorIndex).open();
+                        System.out.println("Computer " + i + " activated — door " + doorIndex + " unlocked!");
+                    }
+                }
+            }
+        }
+
+        // Generators unlock the exit door on both levels
+        if (!exitUnlocked && areAllGeneratorsRepaired()) {
             exitUnlocked = true;
             if (exitDoor != null) exitDoor.open();
-            System.out.println("All generators repaired! Exit is now unlocked!");
+            System.out.println("All generators repaired! Exit unlocked!");
         }
     }
 
@@ -481,6 +561,10 @@ public class LevelManager {
         body.createFixture(shape, 0);
         shape.dispose();
     }
+
+    // -------------------------------------------------------------------------
+    // Update loop
+    // -------------------------------------------------------------------------
 
     public void update(float delta) {
         float frameDelta = Math.min(delta, MAX_FRAME_DELTA);
@@ -532,6 +616,14 @@ public class LevelManager {
         }
     }
 
+    public void updateClient(float delta) {
+        update(delta);
+    }
+
+    // -------------------------------------------------------------------------
+    // Dispose
+    // -------------------------------------------------------------------------
+
     public void dispose() {
         for (PointLight echo : activeEchoes) echo.remove();
         activeEchoes.clear();
@@ -549,7 +641,10 @@ public class LevelManager {
         if (mapRenderer != null) mapRenderer.dispose();
     }
 
-    // Called for footstep echoes — appears briefly with no trail
+    // -------------------------------------------------------------------------
+    // Echo lighting
+    // -------------------------------------------------------------------------
+
     public void addEcho(float x, float y, float radius, Color color) {
         if (rayHandler == null || !lightingEnabled) return;
         Color adjusted = new Color(color);
@@ -576,14 +671,22 @@ public class LevelManager {
         stoneEchoBaseAlphas.add(adjusted.a);
     }
 
-    public void updateClient(float delta) {
-        update(delta);
-    }
+    // -------------------------------------------------------------------------
+    // Completion checks
+    // -------------------------------------------------------------------------
 
     public boolean areAllGeneratorsRepaired() {
         if (generators.isEmpty()) return true;
         for (Generator g : generators) {
             if (!g.isRepaired()) return false;
+        }
+        return true;
+    }
+
+    public boolean areAllComputersActivated() {
+        if (computers.isEmpty()) return false;
+        for (Generator c : computers) {
+            if (!c.isRepaired()) return false;
         }
         return true;
     }
