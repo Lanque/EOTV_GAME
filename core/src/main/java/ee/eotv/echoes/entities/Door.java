@@ -9,23 +9,31 @@ public class Door {
     private Body body;
     private Vector2 position;
     private boolean isOpen = false;
-    private float width = 1.0f;
-    private float height = 1.0f;
+    private float width;
+    private float height;
 
-    public Door(World world, float x, float y) {
+    /** Full constructor — uses actual size from map */
+    public Door(World world, float x, float y, float width, float height) {
         this.position = new Vector2(x, y);
+        this.width  = Math.max(width,  1f);
+        this.height = Math.max(height, 1f);
 
         BodyDef bdef = new BodyDef();
         bdef.type = BodyDef.BodyType.StaticBody;
-        bdef.position.set(x + width / 2, y + height / 2);
+        bdef.position.set(x + this.width / 2, y + this.height / 2);
 
         body = world.createBody(bdef);
         PolygonShape shape = new PolygonShape();
-        shape.setAsBox(width / 2, height / 2);
+        shape.setAsBox(this.width / 2, this.height / 2);
 
         body.createFixture(shape, 0.0f);
         body.setUserData("DOOR");
         shape.dispose();
+    }
+
+    /** Backwards-compatible 1x1 constructor — keeps level 1 working */
+    public Door(World world, float x, float y) {
+        this(world, x, y, 1f, 1f);
     }
 
     public void render(ShapeRenderer shapeRenderer) {
@@ -47,7 +55,6 @@ public class Door {
 
     public Vector2 getPosition() { return position; }
 
-    // --- UUS: Keskpunkti arvutamine ---
     public Vector2 getCenter() {
         return new Vector2(position.x + width / 2, position.y + height / 2);
     }

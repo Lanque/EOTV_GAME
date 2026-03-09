@@ -26,6 +26,10 @@ import java.io.InputStream;
 public class LevelManager {
     private static final float FIXED_STEP = 1f / 60f;
     private static final float MAX_FRAME_DELTA = 0.25f;
+    private static final String DEFAULT_ASSET_MAP_PATH =
+        GameLevelRegistry.getAssetPath(GameLevelRegistry.getFirstLevelIndex());
+    private static final String DEFAULT_FILE_MAP_PATH =
+        GameLevelRegistry.getFilePath(GameLevelRegistry.getFirstLevelIndex());
 
     public World world;
     public RayHandler rayHandler;
@@ -51,6 +55,8 @@ public class LevelManager {
     private ArrayList<Door> doors = new ArrayList<>();
     private ArrayList<Enemy> enemies = new ArrayList<>();
     private ArrayList<Generator> generators = new ArrayList<>();
+    private ArrayList<Lever> levers = new ArrayList<>();
+    private ArrayList<SoundPlate> soundPlates = new ArrayList<>();
     private ArrayList<Rectangle> sanitySafeZones = new ArrayList<>();
     private boolean hasExplicitSafeZones = false;
     private OrthogonalTiledMapRenderer mapRenderer;
@@ -61,12 +67,14 @@ public class LevelManager {
 
     private float playerSpawnX = 5f;
     private float playerSpawnY = 5f;
+    private final String assetMapPath;
+    private final String fileMapPath;
 
     private TiledMap map;
     private float physicsAccumulator = 0f;
 
     public LevelManager() {
-        this(true);
+        this(DEFAULT_ASSET_MAP_PATH, DEFAULT_FILE_MAP_PATH, true);
     }
 
     public void renderMap(OrthographicCamera camera) {
@@ -98,20 +106,31 @@ public class LevelManager {
     }
 
     public LevelManager(boolean enableLighting) {
+        this(DEFAULT_ASSET_MAP_PATH, DEFAULT_FILE_MAP_PATH, enableLighting);
+    }
+
+    public LevelManager(String assetMapPath) {
+        this(assetMapPath, resolveFilePath(assetMapPath), true);
+    }
+
+    public LevelManager(String assetMapPath, String fileMapPath, boolean enableLighting) {
         world = new World(new Vector2(0, 0), true);
         contactListener = new WorldContactListener();
         world.setContactListener(contactListener);
+        this.assetMapPath = assetMapPath;
+        this.fileMapPath = fileMapPath;
 
         lightingEnabled = enableLighting;
 
         if (enableLighting) {
             // CLIENT: load with full graphics via libGDX (handles Y-flip automatically)
             try {
-                map = new TmxMapLoader().load("maps/level1.tmx");
+                map = new TmxMapLoader().load(this.assetMapPath);
                 System.out.println("Map loaded successfully!");
             } catch (Exception e) {
                 System.err.println("Failed to load map: " + e.getMessage());
                 e.printStackTrace();
+                throw new IllegalStateException("Failed to load map: " + this.assetMapPath, e);
             }
 
             mapRenderer = new OrthogonalTiledMapRenderer(map, 1 / 32f);
@@ -130,9 +149,19 @@ public class LevelManager {
             if (!hasExplicitSafeZones) addFallbackSafeZone();
         } else {
             // SERVER: parse TMX directly, no textures
-            loadMapServer("assets/maps/level1.tmx");
+            loadMapServer(this.fileMapPath);
             if (!hasExplicitSafeZones) addFallbackSafeZone();
         }
+    }
+
+    private static String resolveFilePath(String assetMapPath) {
+        if (assetMapPath == null || assetMapPath.isEmpty()) {
+            return DEFAULT_FILE_MAP_PATH;
+        }
+        if (assetMapPath.startsWith("maps/")) {
+            return "assets/" + assetMapPath;
+        }
+        return assetMapPath;
     }
 
     // SERVER-SIDE: parse TMX with plain XML, no LibGDX graphics
@@ -142,11 +171,15 @@ public class LevelManager {
             Document doc = null;
             if (!file.exists()) {
                 String[] alternates = {
-                    "maps/level1.tmx",
-                    "../assets/maps/level1.tmx",
-                    "server/assets/maps/level1.tmx"
+                    assetMapPath,
+                    fileMapPath,
+                    DEFAULT_FILE_MAP_PATH,
+                    DEFAULT_ASSET_MAP_PATH,
+                    "../" + DEFAULT_FILE_MAP_PATH,
+                    "server/" + DEFAULT_FILE_MAP_PATH
                 };
                 for (String alt : alternates) {
+                    if (alt == null || alt.isEmpty()) continue;
                     File f = new File(alt);
                     if (f.exists()) { file = f; break; }
                 }
@@ -159,8 +192,14 @@ public class LevelManager {
             } else {
                 // Dedicated server tar/zip distribution does not necessarily include an external assets folder.
                 // Fall back to classpath resources bundled into server/core jars.
-                String[] classpathCandidates = { "maps/level1.tmx", "assets/maps/level1.tmx" };
+                String[] classpathCandidates = {
+                    assetMapPath,
+                    fileMapPath,
+                    DEFAULT_ASSET_MAP_PATH,
+                    DEFAULT_FILE_MAP_PATH
+                };
                 for (String cp : classpathCandidates) {
+                    if (cp == null || cp.isEmpty()) continue;
                     InputStream in = LevelManager.class.getClassLoader().getResourceAsStream(cp);
                     if (in != null) {
                         try {
@@ -278,11 +317,14 @@ public class LevelManager {
             System.out.println("  Doors:        " + doors.size());
             System.out.println("  Enemies:      " + enemies.size());
             System.out.println("  Items:        " + items.size());
+            System.out.println("  Sound plates: " + soundPlates.size());
+            System.out.println("  Levers:       " + levers.size());
             System.out.println("  Exit zone:    " + (exitZone != null ? "YES" : "NO"));
 
         } catch (Exception e) {
             System.err.println("Failed to load map (server): " + e.getMessage());
             e.printStackTrace();
+            throw new IllegalStateException("Failed to load server map: " + path, e);
         }
     }
 
@@ -318,6 +360,8 @@ public class LevelManager {
         System.out.println("  Doors: " + doors.size());
         System.out.println("  Enemies: " + enemies.size());
         System.out.println("  Items: " + items.size());
+        System.out.println("  Sound plates: " + soundPlates.size());
+        System.out.println("  Levers: " + levers.size());
     }
 
     private void handleSpawn(String type, float x, float y, float width, float height, RectangleMapObject obj) {
@@ -343,14 +387,14 @@ public class LevelManager {
                 break;
 
             case "door":
-                Door keycardDoor = new Door(world, centerX, centerY);
+                Door keycardDoor = new Door(world, x, y, width, height);
                 doors.add(keycardDoor);
                 System.out.println("Spawned door at: " + centerX + ", " + centerY);
                 break;
 
             case "locked_door":
             case "exit_door":
-                exitDoor = new Door(world, centerX, centerY);
+                exitDoor = new Door(world, x, y, width, height);
                 doors.add(exitDoor);
                 System.out.println("Spawned EXIT door at: " + centerX + ", " + centerY);
                 break;
@@ -358,6 +402,12 @@ public class LevelManager {
             case "generator":
                 spawnGenerator(centerX, centerY);
                 System.out.println("Spawned generator at: " + centerX + ", " + centerY);
+                break;
+
+            case "lever":
+            case "switch_lever":
+                spawnLever(centerX, centerY);
+                System.out.println("Spawned lever at: " + centerX + ", " + centerY);
                 break;
 
             case "keycard":
@@ -378,6 +428,14 @@ public class LevelManager {
             case "main_exit":
                 exitZone = new ExitZone(x, y, width, height);
                 System.out.println("Exit zone at: " + centerX + ", " + centerY);
+                break;
+
+            case "sound_plate":
+            case "soundplate":
+            case "sound_plate_a":
+            case "sound_plate_b":
+                spawnSoundPlate(x, y, width, height);
+                System.out.println("Spawned sound plate at: " + centerX + ", " + centerY);
                 break;
 
             case "safezone":
@@ -449,10 +507,20 @@ public class LevelManager {
         generators.add(new Generator(x, y));
     }
 
+    public void spawnLever(float x, float y) {
+        levers.add(new Lever(x, y));
+    }
+
+    public void spawnSoundPlate(float x, float y, float width, float height) {
+        soundPlates.add(new SoundPlate(x, y, width, height));
+    }
+
     public ArrayList<Item>      getItems()          { return items; }
     public ArrayList<Door>      getDoors()           { return doors; }
     public ArrayList<Enemy>     getEnemies()         { return enemies; }
     public ArrayList<Generator> getGenerators()      { return generators; }
+    public ArrayList<Lever>     getLevers()          { return levers; }
+    public ArrayList<SoundPlate> getSoundPlates()    { return soundPlates; }
     public ExitZone             getExitZone()        { return exitZone; }
     public Door                 getExitDoor()        { return exitDoor; }
     public boolean              isExitUnlocked()     { return exitUnlocked; }
@@ -464,10 +532,13 @@ public class LevelManager {
     public Vector2 getPlayerSpawnPosition() { return new Vector2(playerSpawnX, playerSpawnY); }
 
     public void checkGeneratorCompletion() {
-        if (areAllGeneratorsRepaired() && !exitUnlocked) {
-            exitUnlocked = true;
-            if (exitDoor != null) exitDoor.open();
-            System.out.println("All generators repaired! Exit is now unlocked!");
+        checkObjectiveCompletion();
+    }
+
+    public void checkObjectiveCompletion() {
+        if (areAllObjectivesCompleted() && !exitUnlocked) {
+            setExitUnlocked(true);
+            System.out.println("All objectives completed! Exit is now unlocked!");
         }
     }
 
@@ -543,10 +614,15 @@ public class LevelManager {
         stoneEchoTimers.clear();
         stoneEchoBaseAlphas.clear();
 
-        world.dispose();
-        if (rayHandler  != null) rayHandler.dispose();
-        if (map         != null) map.dispose();
+        for (Enemy enemy : enemies) {
+            enemy.dispose();
+        }
+        enemies.clear();
+
+        if (rayHandler != null) rayHandler.dispose();
         if (mapRenderer != null) mapRenderer.dispose();
+        if (map != null) map.dispose();
+        if (world != null) world.dispose();
     }
 
     // Called for footstep echoes — appears briefly with no trail
@@ -588,7 +664,66 @@ public class LevelManager {
         return true;
     }
 
+    public boolean areAllSoundPlatesActivated() {
+        if (soundPlates.isEmpty()) return true;
+        for (SoundPlate plate : soundPlates) {
+            if (!plate.isActivated()) return false;
+        }
+        return true;
+    }
+
+    public boolean areAllLeversActivated() {
+        if (levers.isEmpty()) return true;
+        for (Lever lever : levers) {
+            if (!lever.isActivated()) return false;
+        }
+        return true;
+    }
+
+    public boolean areAllObjectivesCompleted() {
+        return areAllGeneratorsRepaired() && areAllSoundPlatesActivated() && areAllLeversActivated();
+    }
+
+    public boolean registerSoundPlatePulse(float x, float y, float radius) {
+        boolean activatedAny = false;
+        for (SoundPlate plate : soundPlates) {
+            if (plate.tryActivate(x, y, radius)) {
+                activatedAny = true;
+            }
+        }
+        if (activatedAny) {
+            checkObjectiveCompletion();
+        }
+        return activatedAny;
+    }
+
+    public void repairAllGenerators() {
+        for (Generator generator : generators) {
+            generator.setRepaired(true);
+            generator.setRepairProgress(0f);
+        }
+        checkObjectiveCompletion();
+    }
+
+    public void activateAllLevers() {
+        for (Lever lever : levers) {
+            lever.setActivated(true);
+            lever.setProgress(0f);
+        }
+        checkObjectiveCompletion();
+    }
+
+    public void activateAllSoundPlates() {
+        for (SoundPlate plate : soundPlates) {
+            plate.setActivated(true);
+        }
+        checkObjectiveCompletion();
+    }
+
     public void setExitUnlocked(boolean unlocked) {
         exitUnlocked = unlocked;
+        if (unlocked && exitDoor != null && !exitDoor.isOpen()) {
+            exitDoor.open();
+        }
     }
 }

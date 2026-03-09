@@ -10,7 +10,9 @@ import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
+import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.world.LevelManager;
 
@@ -81,8 +83,15 @@ public class WorldRenderer {
             generator.render(shapeRenderer);
         }
 
-        // Render exit zone
-        if (levelManager.getExitZone() != null) {
+        for (Lever lever : levelManager.getLevers()) {
+            lever.render(shapeRenderer);
+        }
+
+        for (SoundPlate soundPlate : levelManager.getSoundPlates()) {
+            soundPlate.render(shapeRenderer);
+        }
+
+        if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null) {
             levelManager.getExitZone().render(shapeRenderer);
         }
 

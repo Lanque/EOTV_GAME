@@ -23,6 +23,25 @@ public class NetMessages {
         KEYCARD
     }
 
+    public enum DebugAction {
+        SANITY_MINUS_25,
+        SANITY_PLUS_25,
+        SANITY_ZERO,
+        SANITY_FULL,
+        TELEPORT_GENERATOR,
+        TELEPORT_LEVER,
+        TELEPORT_EXIT,
+        ADD_STONES,
+        TOGGLE_KEYCARD,
+        REFILL_FLASHLIGHT,
+        TOGGLE_INFINITE_DYNAMO,
+        REVIVE_SELF,
+        REPAIR_ALL_GENERATORS,
+        ACTIVATE_ALL_LEVERS,
+        ACTIVATE_ALL_SOUND_PLATES,
+        UNLOCK_EXIT
+    }
+
     public static class JoinRequest {
         public Role role;
     }
@@ -75,14 +94,21 @@ public class NetMessages {
         public float power;
     }
 
+    public static class DebugCommand {
+        public DebugAction action;
+    }
+
     public static class WorldState {
         public long tick;
+        public int currentLevelIndex;
         public PlayerState[] players;
         public EnemyState[] enemies;
         public ItemState[] items;
         public ItemDelta[] itemDeltas;
         public DoorState[] doors;
         public GeneratorState[] generators;
+        public LeverState[] levers;
+        public SoundPlateState[] soundPlates;
         public boolean exitUnlocked;
         public boolean gameOver;
         public boolean victory;
@@ -105,6 +131,7 @@ public class NetMessages {
         public Role role;
         public boolean downed;
         public float flashlightCharge;
+        public boolean infiniteFlashlight;
     }
 
     public static class EnemyState {
@@ -143,6 +170,23 @@ public class NetMessages {
         public float x;
         public float y;
         public boolean repaired;
+        public float progress;
+    }
+
+    public static class SoundPlateState {
+        public int index;
+        public float x;
+        public float y;
+        public float width;
+        public float height;
+        public boolean activated;
+    }
+
+    public static class LeverState {
+        public int index;
+        public float x;
+        public float y;
+        public boolean activated;
         public float progress;
     }
 

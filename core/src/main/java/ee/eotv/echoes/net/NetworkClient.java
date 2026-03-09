@@ -103,6 +103,10 @@ public class NetworkClient {
         client.sendTCP(throwStone);
     }
 
+    public void sendDebugCommand(NetMessages.DebugCommand debugCommand) {
+        client.sendTCP(debugCommand);
+    }
+
     public void stop() {
         client.stop();
     }

@@ -14,6 +14,15 @@ import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
  * Shared helpers for lightweight scene2d skin setup.
  */
 public final class UiSkinFactory {
+    private static final float MENU_UP_GRAY = 0.2f;
+    private static final float MENU_DOWN_GRAY = 0.4f;
+    private static final float MENU_OVER_GRAY = 0.3f;
+    private static final float MENU_ALPHA = 1f;
+    private static final float OVERLAY_UP_GRAY = 0.3f;
+    private static final float OVERLAY_DOWN_GRAY = 0.5f;
+    private static final float OVERLAY_OVER_GRAY = 0.4f;
+    private static final float OVERLAY_ALPHA = 0.9f;
+
     private UiSkinFactory() {
     }
 
@@ -47,6 +56,27 @@ public final class UiSkinFactory {
         buttonStyle.font = skin.getFont("default");
         skin.add("default", buttonStyle);
         return skin;
+    }
+
+    /**
+     * Creates the default skin used by menus and settings screens.
+     */
+    public static Skin createMenuSkin(int fontSize, boolean addDefaultLabelStyle) {
+        return createBasicSkin(fontSize, MENU_UP_GRAY, MENU_DOWN_GRAY, MENU_OVER_GRAY, MENU_ALPHA, addDefaultLabelStyle);
+    }
+
+    /**
+     * Creates the default skin used by in-game overlays and pause menus.
+     */
+    public static Skin createOverlaySkin(int fontSize, boolean addDefaultLabelStyle) {
+        return createBasicSkin(fontSize, OVERLAY_UP_GRAY, OVERLAY_DOWN_GRAY, OVERLAY_OVER_GRAY, OVERLAY_ALPHA, addDefaultLabelStyle);
+    }
+
+    /**
+     * Adds a named title font to an existing skin.
+     */
+    public static void addTitleFont(Skin skin, int fontSize) {
+        skin.add("title", UiFontFactory.createUiFont(fontSize));
     }
 
     /**

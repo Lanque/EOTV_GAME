@@ -15,7 +15,6 @@ import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
 import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.managers.SoundManager;
-import ee.eotv.echoes.ui.UiFontFactory;
 import ee.eotv.echoes.ui.UiSkinFactory;
 
 public class MainMenuScreen implements Screen {
@@ -40,7 +39,8 @@ public class MainMenuScreen implements Screen {
     }
 
     private void createMenu() {
-        skin = createBasicSkin();
+        skin = UiSkinFactory.createMenuSkin(20, false);
+        UiSkinFactory.addTitleFont(skin, 72);
         Table table = new Table();
         table.setFillParent(true);
 
@@ -74,8 +74,17 @@ public class MainMenuScreen implements Screen {
                 if (SaveManager.hasSave()) {
                     soundManager.playClick();
                     soundManager.stopMenuMusic();
-                    game.setScreen(new GameScreen(game, true));
+                    game.setScreen(new GameScreen(game, true, SaveManager.getSavedLevelIndex()));
                 }
+            }
+        });
+
+        TextButton levelSelectBtn = new TextButton("LEVEL SELECT", skin);
+        levelSelectBtn.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                soundManager.playClick();
+                game.setScreen(new LevelSelectScreen(game, soundManager));
             }
         });
 
@@ -101,16 +110,11 @@ public class MainMenuScreen implements Screen {
         table.add(titleLabel).padBottom(50).row();
         table.add(newGameBtn).width(200).height(50).pad(10).row();
         table.add(loadGameBtn).width(200).height(50).pad(10).row();
+        table.add(levelSelectBtn).width(200).height(50).pad(10).row();
         table.add(multiplayerBtn).width(200).height(50).pad(10).row();
         table.add(settingsBtn).width(200).height(50).pad(10).row();
         table.add(exitBtn).width(200).height(50).pad(10);
         stage.addActor(table);
-    }
-
-    private Skin createBasicSkin() {
-        Skin skin = UiSkinFactory.createBasicSkin(20, 0.2f, 0.4f, 0.3f, 1f, false);
-        skin.add("title", UiFontFactory.createUiFont(72));
-        return skin;
     }
 
     @Override

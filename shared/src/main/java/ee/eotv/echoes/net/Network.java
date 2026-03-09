@@ -14,6 +14,7 @@ public class Network {
         kryo.register(NetMessages.StartGame.class);
         kryo.register(NetMessages.InputState.class);
         kryo.register(NetMessages.ThrowStone.class);
+        kryo.register(NetMessages.DebugCommand.class);
         kryo.register(NetMessages.WorldState.class);
         kryo.register(NetMessages.PlayerState.class);
         kryo.register(NetMessages.PlayerState[].class);
@@ -27,12 +28,17 @@ public class Network {
         kryo.register(NetMessages.DoorState[].class);
         kryo.register(NetMessages.GeneratorState.class);
         kryo.register(NetMessages.GeneratorState[].class);
+        kryo.register(NetMessages.LeverState.class);
+        kryo.register(NetMessages.LeverState[].class);
+        kryo.register(NetMessages.SoundPlateState.class);
+        kryo.register(NetMessages.SoundPlateState[].class);
         kryo.register(NetMessages.EchoEvent.class);
         kryo.register(NetMessages.StoneFlightEvent.class);
         kryo.register(NetMessages.SoundEvent.class);
         kryo.register(NetMessages.SoundType.class);
         kryo.register(NetMessages.Role.class);
         kryo.register(NetMessages.ItemType.class);
+        kryo.register(NetMessages.DebugAction.class);
         kryo.register(String.class);
     }
 }

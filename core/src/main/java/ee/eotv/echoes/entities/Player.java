@@ -56,14 +56,14 @@ public class Player {
     private Role role = Role.ALL;
     private ActionListener actionListener;
 
-    // --- STAMINA ---
+    // Stamina and sanity
     public float maxStamina = 100f;
     public float stamina = 100f;
     private boolean isExhausted = false;
     public float maxSanity = 100f;
     private float sanity = 100f;
 
-    // --- INVENTAR ---
+    // Inventory
     public int ammo = 3;
     public boolean hasKeycard = false;
 
@@ -72,13 +72,14 @@ public class Player {
     private float flashlightCharge = 100f;
     private float flashlightDrainPerSecond = 8f;
     private float flashlightChargePerSecond = 28f;
+    private boolean infiniteFlashlight = false;
     private float crankPulseTimer = 0f;
     private float crankPulseInterval = 0.45f;
     private boolean lowBatteryFlickerOn = false;
     private float lowBatteryFlickerTimer = 0f;
     private float lowBatteryFlickerDuration = 0f;
 
-    // --- ANIMATSIOONI MUUTUJAD ---
+    // Animation state
     private Texture texture;
     private Animation<TextureRegion> runAnimation;
     private TextureRegion idleFrame;
@@ -91,7 +92,7 @@ public class Player {
     private float flashlightCone = 32f;
     private Color flashlightColor = new Color(1f, 1f, 0.9f, 1f);
 
-    // Hoiame nurka meeles, et uuendada valgust render tsüklis
+    // Cached flashlight angle used during rendering.
     private float currentAngle = 0f;
 
     public Player(World world, RayHandler rayHandler, float x, float y) {
@@ -111,7 +112,7 @@ public class Player {
         fixture.setFilterData(filter);
         shape.dispose();
 
-        // VALGUS: Ei kinnita enam kehale (attachToBody puudub), et saaksime ise suunda ja asukohta määrata
+        // The flashlight is positioned manually so direction and placement stay explicit.
         if (rayHandler != null) {
             createFlashlight(x, y);
         }
@@ -156,15 +157,14 @@ public class Player {
         }
         stateTime += Gdx.graphics.getDeltaTime();
 
-        // 1. Uuendame taskulambi asukohta ja suunda käsitsi
-        // See tagab, et valgus püsib täpselt mängija peal ja pöörleb sujuvalt
+        // Keep the flashlight aligned with the player body each frame.
         if (flashlight != null) {
             flashlight.setPosition(body.getPosition().x, body.getPosition().y);
             flashlight.setDirection(currentAngle);
             flashlight.setActive(!lowBatteryFlickerOn);
         }
 
-        // 2. Valime õige kaadri (animatsioon või seismine)
+        // Choose the correct frame for movement or idle.
         TextureRegion currentFrame;
         if (isMoving) {
             currentFrame = runAnimation.getKeyFrame(stateTime, true);
@@ -172,7 +172,7 @@ public class Player {
             currentFrame = idleFrame;
         }
 
-        // 3. Pöörame pilti vastavalt liikumise suunale
+        // Flip the sprite to match movement direction.
         float velocityX = body.getLinearVelocity().x;
         if (velocityX < -0.1f) {
             facingRight = false;
@@ -186,7 +186,7 @@ public class Player {
             currentFrame.flip(true, false);
         }
 
-        // 4. Joonistame (tsentreerime pildi keha asukohale, suurus 1x1 meetrit)
+        // Draw centered on the body position.
         batch.draw(currentFrame,
             body.getPosition().x - 0.5f,
             body.getPosition().y - 0.5f,
@@ -370,6 +370,7 @@ public class Player {
 
     public void setPosition(float x, float y) {
         body.setTransform(x, y, body.getAngle());
+        body.setLinearVelocity(0f, 0f);
         if (flashlight != null) {
             flashlight.setPosition(x, y); // Uuendame ka valgust koheselt
         }
@@ -377,9 +378,10 @@ public class Player {
 
     public void setNetworkState(float x, float y, float vx, float vy, boolean lightOn, boolean running,
                                 boolean moving, float staminaValue, float sanityValue, int ammoValue, boolean hasKeycardValue,
-                                float aimAngle, Role roleValue, boolean downed, float flashlightChargeValue) {
+                                float aimAngle, Role roleValue, boolean downed, float flashlightChargeValue, boolean infiniteFlashlightValue) {
         body.setTransform(x, y, body.getAngle());
         body.setLinearVelocity(vx, vy);
+        infiniteFlashlight = infiniteFlashlightValue;
         flashlightCharge = Math.max(0f, Math.min(maxFlashlightCharge, flashlightChargeValue));
         setLightOn(lightOn && canUseFlashlight(roleValue));
         isRunning = running;
@@ -397,7 +399,8 @@ public class Player {
 
     public void syncNetworkStateNonPos(boolean lightOn, boolean running, boolean moving, float staminaValue,
                                        float sanityValue, int ammoValue, boolean hasKeycardValue, float aimAngle, Role roleValue, boolean downed,
-                                       float flashlightChargeValue) {
+                                       float flashlightChargeValue, boolean infiniteFlashlightValue) {
+        infiniteFlashlight = infiniteFlashlightValue;
         flashlightCharge = Math.max(0f, Math.min(maxFlashlightCharge, flashlightChargeValue));
         setLightOn(lightOn && canUseFlashlight(roleValue));
         isRunning = running;
@@ -467,6 +470,27 @@ public class Player {
         return flashlightCharge;
     }
 
+    public void setFlashlightCharge(float value) {
+        flashlightCharge = Math.max(0f, Math.min(maxFlashlightCharge, value));
+        if (flashlightCharge <= 0f && isLightOn) {
+            setLightOn(false);
+        }
+    }
+
+    public boolean isInfiniteFlashlight() {
+        return infiniteFlashlight;
+    }
+
+    public void setInfiniteFlashlight(boolean infiniteFlashlight) {
+        this.infiniteFlashlight = infiniteFlashlight;
+        if (infiniteFlashlight) {
+            flashlightCharge = maxFlashlightCharge;
+            if (canUseFlashlight()) {
+                setLightOn(true);
+            }
+        }
+    }
+
     public float getFlashlightChargeRatio() {
         if (maxFlashlightCharge <= 0f) return 0f;
         return Math.max(0f, Math.min(1f, flashlightCharge / maxFlashlightCharge));
@@ -508,6 +532,13 @@ public class Player {
     }
 
     private void updateFlashlightEnergy(boolean cranking, float delta) {
+        if (infiniteFlashlight) {
+            flashlightCharge = maxFlashlightCharge;
+            lowBatteryFlickerOn = false;
+            lowBatteryFlickerTimer = 0f;
+            lowBatteryFlickerDuration = 0f;
+            return;
+        }
         if (isLightOn) {
             flashlightCharge = Math.max(0f, flashlightCharge - flashlightDrainPerSecond * delta);
             if (flashlightCharge <= 0f) {
@@ -529,10 +560,14 @@ public class Player {
             sm.playDynamo();
         }
         if (lm != null) {
-            lm.addEcho(body.getPosition().x, body.getPosition().y, 15f, new Color(0.95f, 0.9f, 0.35f, 0.9f));
+            float x = body.getPosition().x;
+            float y = body.getPosition().y;
+            float radius = 15f;
+            lm.addEcho(x, y, radius, new Color(0.95f, 0.9f, 0.35f, 0.9f));
+            lm.registerSoundPlatePulse(x, y, radius);
             for (Enemy enemy : lm.getEnemies()) {
                 if (enemy.isActive()) {
-                    enemy.investigate(body.getPosition().x, body.getPosition().y);
+                    enemy.investigate(x, y);
                     enemy.triggerAggro(1.6f);
                 }
             }
@@ -573,3 +608,4 @@ public class Player {
         lowBatteryFlickerTimer = MathUtils.random(0.35f, 0.9f);
     }
 }
+
