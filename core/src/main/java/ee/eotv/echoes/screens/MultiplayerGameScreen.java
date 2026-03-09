@@ -254,13 +254,7 @@ public class MultiplayerGameScreen implements Screen {
         } else if (isGameOver) {
             renderGameOverMenu(delta);
         } else if (isVictory) {
-            // Check if this is level 1 victory — transition to level 2
-            // If already on level 2 — show real victory screen
-            if (currentLevelName.equals("level1")) {
-                levelTransitionPending = true;
-            } else {
-                renderVictoryMenu(delta);
-            }
+            renderVictoryMenu(delta);
         }
     }
 
@@ -281,11 +275,22 @@ public class MultiplayerGameScreen implements Screen {
         handleEchoEvents();
         handleStoneFlightEvents();
         handleSoundEvents();
+        handleLevelTransitionEvents();
         updateSanityEffects(delta);
         if (allowInput) {
             updateReviveDisplayTimer(delta, KeybindManager.isPressed(KeybindManager.Action.INTERACT));
         } else {
             reviveDisplayTimer = 0f;
+        }
+    }
+    private void handleLevelTransitionEvents() {
+        if (client == null) return;
+        Queue<NetMessages.LevelTransition> events = client.getLevelTransitionEvents();
+        NetMessages.LevelTransition event;
+        while ((event = events.poll()) != null) {
+            System.out.println("Received level transition to: " + event.levelName);
+            levelTransitionPending = true;
+            levelTransitionTimer = 0f;
         }
     }
 
@@ -383,9 +388,12 @@ public class MultiplayerGameScreen implements Screen {
         }
 
         if (currentState.generators != null) {
+            java.util.ArrayList<Generator> targets = currentLevelName.equals("level2")
+                ? levelManager.getComputers()
+                : levelManager.getGenerators();
             for (NetMessages.GeneratorState gs : currentState.generators) {
-                if (gs == null || gs.index < 0 || gs.index >= levelManager.getGenerators().size()) continue;
-                Generator generator = levelManager.getGenerators().get(gs.index);
+                if (gs == null || gs.index < 0 || gs.index >= targets.size()) continue;
+                Generator generator = targets.get(gs.index);
                 generator.setRepairProgress(gs.progress);
                 generator.setRepaired(gs.repaired);
             }
@@ -871,7 +879,10 @@ public class MultiplayerGameScreen implements Screen {
     }
 
     private Generator findRepairTarget(Player player) {
-        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), generatorRepairRange);
+        java.util.ArrayList<Generator> targets = currentLevelName.equals("level2")
+            ? levelManager.getComputers()
+            : levelManager.getGenerators();
+        return GameplayRules.findRepairTarget(player, targets, generatorRepairRange);
     }
 
     private void playSoundWithDistance(NetMessages.SoundType type, float x, float y) {

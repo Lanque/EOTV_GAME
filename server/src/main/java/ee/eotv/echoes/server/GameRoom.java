@@ -118,6 +118,10 @@ public class GameRoom {
 
     private void doTransitionToLevel(String levelName) {
         System.out.println("Room " + id + ": Transitioning to " + levelName);
+        System.out.println("=== doTransitionToLevel called: " + levelName + " ===");
+        System.out.println("  hostConnection: " + (hostConnection != null ? "connected" : "null"));
+        System.out.println("  guestConnection: " + (guestConnection != null ? "connected" : "null"));
+
 
         // Dispose old level
         levelManager.dispose();
@@ -525,11 +529,18 @@ public class GameRoom {
     }
 
     private Generator findRepairTarget(Player player) {
-        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), GENERATOR_REPAIR_RANGE);
+        java.util.ArrayList<Generator> targets = currentLevel.equals("level2")
+            ? levelManager.getComputers()
+            : levelManager.getGenerators();
+        return GameplayRules.findRepairTarget(player, targets, GENERATOR_REPAIR_RANGE);
     }
 
     private void updateGenerators(float delta, Generator hostTarget, Generator guestTarget) {
-        for (Generator generator : levelManager.getGenerators()) {
+        java.util.ArrayList<Generator> targets = currentLevel.equals("level2")
+            ? levelManager.getComputers()
+            : levelManager.getGenerators();
+
+        for (Generator generator : targets) {
             if (generator.isRepaired()) continue;
             boolean repairing = generator == hostTarget || generator == guestTarget;
             if (repairing) {
@@ -544,9 +555,8 @@ public class GameRoom {
             }
         }
 
-        if (!levelManager.isExitUnlocked() && levelManager.areAllGeneratorsRepaired()) {
-            levelManager.setExitUnlocked(true);
-        }
+        levelManager.checkGeneratorCompletion();
+
         if (levelManager.isExitUnlocked()) {
             clearEnemiesInSafeZone();
         }
@@ -615,6 +625,8 @@ public class GameRoom {
         if (player == null || !player.hasKeycard || player.getPosition().dst(door.getCenter()) >= 1.5f) {
             return false;
         }
+        // Skip computer doors — only opened by computers
+        if (levelManager.getComputerDoors().contains(door)) return false;
         door.open();
         sendSoundEvent(NetMessages.SoundType.DOOR, player.getPosition().x, player.getPosition().y);
         return true;
@@ -636,15 +648,13 @@ public class GameRoom {
         if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null) {
             boolean hostInExit = levelManager.getExitZone().getBounds().contains(hostPlayerEntity.getPosition());
             boolean guestInExit = hasGuest && levelManager.getExitZone().getBounds().contains(guestPlayerEntity.getPosition());
-            boolean allInExit = (hasGuest && hostInExit && guestInExit) || (!hasGuest && hostInExit);
+            boolean anyInExit = hostInExit || guestInExit;
 
-            if (allInExit) {
+            if (anyInExit && !levelTransitionPending && !victory) {
                 if (currentLevel.equals("level1")) {
-                    // Start transition to level 2 instead of victory
                     levelTransitionPending = true;
                     System.out.println("Room " + id + ": Level 1 complete! Transitioning to level 2...");
                 } else {
-                    // Level 2 complete — real victory!
                     victory = true;
                     System.out.println("Room " + id + ": Level 2 complete! Victory!");
                 }

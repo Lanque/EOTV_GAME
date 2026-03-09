@@ -79,9 +79,13 @@ final class RoomStateAssembler {
     }
 
     private NetMessages.GeneratorState[] buildGenerators(LevelManager levelManager) {
-        NetMessages.GeneratorState[] out = new NetMessages.GeneratorState[levelManager.getGenerators().size()];
-        for (int i = 0; i < levelManager.getGenerators().size(); i++) {
-            Generator generator = levelManager.getGenerators().get(i);
+        ArrayList<Generator> sources = levelManager.getCurrentLevel().equals("level2")
+            ? levelManager.getComputers()
+            : levelManager.getGenerators();
+
+        NetMessages.GeneratorState[] out = new NetMessages.GeneratorState[sources.size()];
+        for (int i = 0; i < sources.size(); i++) {
+            Generator generator = sources.get(i);
             NetMessages.GeneratorState state = new NetMessages.GeneratorState();
             state.index = i;
             state.x = generator.getPosition().x;
