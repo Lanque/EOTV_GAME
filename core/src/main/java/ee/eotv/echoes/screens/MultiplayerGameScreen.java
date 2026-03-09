@@ -25,7 +25,9 @@ import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
+import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.gameplay.GameplayRules;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.managers.SanitySystem;
@@ -33,12 +35,14 @@ import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.NetworkClient;
+import ee.eotv.echoes.ui.DeveloperMenuOverlay;
 import ee.eotv.echoes.ui.Hud;
 import ee.eotv.echoes.ui.MissionBriefOverlay;
 import ee.eotv.echoes.ui.MissionBriefPages;
 import ee.eotv.echoes.ui.UiFontFactory;
 import ee.eotv.echoes.ui.UiSkinFactory;
 import ee.eotv.echoes.ui.WorldRenderer;
+import ee.eotv.echoes.world.GameLevelRegistry;
 import ee.eotv.echoes.world.LevelManager;
 
 import java.util.HashMap;
@@ -51,14 +55,6 @@ public class MultiplayerGameScreen implements Screen {
     private final Player.Role localRole;
     private final int localPlayerId;
     private final int remotePlayerId;
-
-    // -------------------------------------------------------------------------
-    // Level management
-    // -------------------------------------------------------------------------
-    private String currentLevelName = "level1";
-    private boolean levelTransitionPending = false;
-    private float levelTransitionTimer = 0f;
-    private static final float LEVEL_TRANSITION_DELAY = 2.0f; // seconds of fade before switching
 
     private LevelManager levelManager;
     private WorldRenderer worldRenderer;
@@ -78,18 +74,21 @@ public class MultiplayerGameScreen implements Screen {
     private Table pauseTable;
     private Table gameOverTable;
     private Table victoryTable;
+    private DeveloperMenuOverlay developerMenu;
     private boolean isPaused = false;
     private BitmapFont overlayFont;
     private MissionBriefOverlay missionBrief;
 
     private static final float REVIVE_TIME_REQUIRED = 2.5f;
     private static final float GENERATOR_REPAIR_TIME = 10f;
+    private static final float LEVER_PULL_TIME = 0.75f;
     private static final float INTERP_DELAY_SEC = 0.03f;
 
     private float reviveRange = 1.8f;
     private float reviveDisplayTimer = 0f;
 
     private float generatorRepairRange = 1.2f;
+    private float leverInteractRange = 1.25f;
 
     private float currentPower = 0f;
     private float maxPower = 2.0f;
@@ -110,27 +109,21 @@ public class MultiplayerGameScreen implements Screen {
     private final Map<Integer, Item> networkItemsById = new HashMap<>();
     private final float introAutoHideSeconds = 45f;
     private static final int INTRO_PAGE_COUNT = 3;
-
+    private int currentLevelIndex = GameLevelRegistry.getFirstLevelIndex();
     public MultiplayerGameScreen(Main game, NetworkClient client, NetMessages.StartGame startGame) {
         this.game = game;
         this.client = client;
         this.localRole = Player.fromNetRole(startGame.role);
         this.localPlayerId = startGame.playerId;
         this.remotePlayerId = startGame.playerId == 1 ? 2 : 1;
-        init("level1");
+        init();
     }
 
-    // -------------------------------------------------------------------------
-    // Init — accepts level name so it can be reused for level transitions
-    // -------------------------------------------------------------------------
-
-    private void init(String levelName) {
-        currentLevelName = levelName;
-
+    private void init() {
         camera = new OrthographicCamera();
         camera.setToOrtho(false, 40, 30);
 
-        levelManager = new LevelManager(levelName, true);
+        levelManager = new LevelManager(GameLevelRegistry.getAssetPath(currentLevelIndex));
         worldRenderer = new WorldRenderer(game.batch, levelManager);
 
         soundManager = new SoundManager();
@@ -144,12 +137,10 @@ public class MultiplayerGameScreen implements Screen {
         createVictoryMenu();
         overlayFont = UiFontFactory.createUiFont(22);
         missionBrief = new MissionBriefOverlay(INTRO_PAGE_COUNT, introAutoHideSeconds);
+        developerMenu = new DeveloperMenuOverlay(stage, skin, this::handleDeveloperAction);
 
-        // Use level spawn positions instead of hardcoded values
-        float spawnX = levelManager.getPlayerSpawnX();
-        float spawnY = levelManager.getPlayerSpawnY();
-        Vector2 hostStart = new Vector2(spawnX, spawnY);
-        Vector2 clientStart = new Vector2(spawnX + 2f, spawnY);
+        Vector2 hostStart = new Vector2(2, 25);
+        Vector2 clientStart = new Vector2(4, 25);
 
         Player.Role hostRole = (localPlayerId == 1) ? localRole : oppositeRole(localRole);
         Player.Role clientRole = (localPlayerId == 2) ? localRole : oppositeRole(localRole);
@@ -166,62 +157,22 @@ public class MultiplayerGameScreen implements Screen {
             localPlayer = clientPlayer;
             remotePlayer = hostPlayer;
         }
-
-        // Reset state for new level
-        isGameOver = false;
-        isVictory = false;
-        isPaused = false;
-        levelTransitionPending = false;
-        levelTransitionTimer = 0f;
-        previousState = null;
-        currentState = null;
-        networkItemsById.clear();
-    }
-
-    // -------------------------------------------------------------------------
-    // Level transition
-    // -------------------------------------------------------------------------
-
-    private void transitionToLevel(String levelName) {
-        System.out.println("Transitioning to: " + levelName);
-
-        // Dispose old level resources
-        if (worldRenderer != null) worldRenderer.dispose();
-        if (levelManager != null) levelManager.dispose();
-        if (hud != null) hud.dispose();
-        if (soundManager != null) soundManager.dispose();
-        if (localPlayer != null) localPlayer.dispose();
-        if (remotePlayer != null) remotePlayer.dispose();
-        if (stage != null) stage.dispose();
-        if (skin != null) skin.dispose();
-        if (overlayFont != null) overlayFont.dispose();
-        if (missionBrief != null) missionBrief.dispose();
-        if (overlayRenderer != null) overlayRenderer.dispose();
-
-        // Init fresh with new level
-        init(levelName);
     }
 
     @Override
     public void render(float delta) {
-        // Handle pending level transition with a short fade delay
-        if (levelTransitionPending) {
-            levelTransitionTimer += delta;
-            // Render a black fade screen during transition
-            Gdx.gl.glClearColor(0, 0, 0, 1);
-            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-            if (levelTransitionTimer >= LEVEL_TRANSITION_DELAY) {
-                transitionToLevel("level2");
-            }
-            return;
-        }
-
         missionBrief.update(delta, KeybindManager.isJustPressed(KeybindManager.Action.INTERACT));
 
         boolean allowInput = !missionBrief.isVisible() && !missionBrief.isInputBlocked();
         if (!isGameOver && !isVictory && !isPaused) {
-            Gdx.input.setInputProcessor(null);
-            updateClient(delta, allowInput);
+            if (!developerMenu.isVisible()) {
+                Gdx.input.setInputProcessor(null);
+            }
+            updateClient(delta, allowInput, developerMenu.isVisible());
+        }
+        if ((isGameOver || isVictory) && developerMenu.isVisible()) {
+            developerMenu.setVisible(false);
+            refreshInputProcessor();
         }
 
         boolean showTrajectory = localPlayer != null && localPlayer.canThrowStones();
@@ -244,12 +195,26 @@ public class MultiplayerGameScreen implements Screen {
         if (!missionBrief.isVisible() && !missionBrief.isInputBlocked() && KeybindManager.isJustPressed(KeybindManager.Action.PAUSE)) {
             togglePause();
         }
+        if (!missionBrief.isVisible() && !missionBrief.isInputBlocked()
+            && !isGameOver && !isVictory && Gdx.input.isKeyJustPressed(Input.Keys.F10)) {
+            toggleDeveloperMenu();
+        }
         if (Gdx.input.isKeyJustPressed(Input.Keys.L)) {
             debugDisableLighting = !debugDisableLighting;
             levelManager.setLightingEnabled(!debugDisableLighting);
         }
 
-        if (isPaused) {
+        if (developerMenu.isVisible()) {
+            pauseTable.setVisible(false);
+            gameOverTable.setVisible(false);
+            if (victoryTable != null) victoryTable.setVisible(false);
+            Gdx.input.setInputProcessor(stage);
+            Gdx.gl.glEnable(GL20.GL_BLEND);
+            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+            stage.act(delta);
+            stage.draw();
+            Gdx.gl.glDisable(GL20.GL_BLEND);
+        } else if (isPaused) {
             renderPauseMenu(delta);
         } else if (isGameOver) {
             renderGameOverMenu(delta);
@@ -258,13 +223,14 @@ public class MultiplayerGameScreen implements Screen {
         }
     }
 
-    private void updateClient(float delta, boolean allowInput) {
+
+    private void updateClient(float delta, boolean allowInput, boolean overlayOpen) {
         if (client != null && client.isDisconnected()) {
             game.setScreen(new MainMenuScreen(game));
             return;
         }
         if (allowInput) {
-            handleClientInput();
+            handleClientInput(overlayOpen);
         } else {
             isCharging = false;
             currentPower = 0f;
@@ -275,26 +241,15 @@ public class MultiplayerGameScreen implements Screen {
         handleEchoEvents();
         handleStoneFlightEvents();
         handleSoundEvents();
-        handleLevelTransitionEvents();
         updateSanityEffects(delta);
-        if (allowInput) {
+        if (allowInput && !overlayOpen) {
             updateReviveDisplayTimer(delta, KeybindManager.isPressed(KeybindManager.Action.INTERACT));
         } else {
             reviveDisplayTimer = 0f;
         }
     }
-    private void handleLevelTransitionEvents() {
-        if (client == null) return;
-        Queue<NetMessages.LevelTransition> events = client.getLevelTransitionEvents();
-        NetMessages.LevelTransition event;
-        while ((event = events.poll()) != null) {
-            System.out.println("Received level transition to: " + event.levelName);
-            levelTransitionPending = true;
-            levelTransitionTimer = 0f;
-        }
-    }
 
-    private void handleClientInput() {
+    private void handleClientInput(boolean overlayOpen) {
         if (client == null) return;
 
         NetMessages.InputState input = new NetMessages.InputState();
@@ -306,7 +261,7 @@ public class MultiplayerGameScreen implements Screen {
         input.run = KeybindManager.isPressed(KeybindManager.Action.RUN);
         input.toggleLight = KeybindManager.isJustPressed(KeybindManager.Action.TOGGLE_FLASHLIGHT);
         input.crank = KeybindManager.isPressed(KeybindManager.Action.CRANK_FLASHLIGHT);
-        input.revive = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
+        input.revive = !overlayOpen && KeybindManager.isPressed(KeybindManager.Action.INTERACT);
 
         Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
         camera.unproject(mouse);
@@ -318,13 +273,14 @@ public class MultiplayerGameScreen implements Screen {
 
         boolean isHoldingRepair = input.revive;
         boolean isReviving = isAttemptingRevive(localPlayer, remotePlayer, isHoldingRepair);
-        boolean isRepairing = !isReviving && !localPlayer.isDowned() && isHoldingRepair && findRepairTarget(localPlayer) != null;
+        boolean isUsingLever = !isReviving && !localPlayer.isDowned() && isHoldingRepair && findLeverTarget(localPlayer) != null;
+        boolean isRepairing = !isUsingLever && !isReviving && !localPlayer.isDowned() && isHoldingRepair && findRepairTarget(localPlayer) != null;
 
         if (input.toggleLight) {
             pendingLocalToggle = true;
         }
 
-        if (localPlayer.canThrowStones() && !isRepairing) {
+        if (!overlayOpen && localPlayer.canThrowStones() && !isRepairing) {
             if (Gdx.input.isButtonPressed(Input.Buttons.LEFT) && localPlayer.ammo > 0) {
                 isCharging = true;
                 currentPower = Math.min(currentPower + 2.4f * Gdx.graphics.getDeltaTime(), maxPower);
@@ -340,7 +296,7 @@ public class MultiplayerGameScreen implements Screen {
                 currentPower = 0f;
                 isCharging = false;
             }
-        } else if (isRepairing) {
+        } else {
             currentPower = 0f;
             isCharging = false;
         }
@@ -356,6 +312,12 @@ public class MultiplayerGameScreen implements Screen {
         }
 
         if (currentState == null) return;
+
+        if (currentState.currentLevelIndex > 0 && currentState.currentLevelIndex != currentLevelIndex) {
+            rebuildLevel(currentState.currentLevelIndex);
+            previousState = null;
+            previousStateTimeMs = currentStateTimeMs;
+        }
 
         float alpha = 1f;
         if (previousState != null) {
@@ -388,14 +350,28 @@ public class MultiplayerGameScreen implements Screen {
         }
 
         if (currentState.generators != null) {
-            java.util.ArrayList<Generator> targets = currentLevelName.equals("level2")
-                ? levelManager.getComputers()
-                : levelManager.getGenerators();
             for (NetMessages.GeneratorState gs : currentState.generators) {
-                if (gs == null || gs.index < 0 || gs.index >= targets.size()) continue;
-                Generator generator = targets.get(gs.index);
+                if (gs == null || gs.index < 0 || gs.index >= levelManager.getGenerators().size()) continue;
+                Generator generator = levelManager.getGenerators().get(gs.index);
                 generator.setRepairProgress(gs.progress);
                 generator.setRepaired(gs.repaired);
+            }
+        }
+
+        if (currentState.levers != null) {
+            for (NetMessages.LeverState ls : currentState.levers) {
+                if (ls == null || ls.index < 0 || ls.index >= levelManager.getLevers().size()) continue;
+                Lever lever = levelManager.getLevers().get(ls.index);
+                lever.setProgress(ls.progress);
+                lever.setActivated(ls.activated);
+            }
+        }
+
+        if (currentState.soundPlates != null) {
+            for (NetMessages.SoundPlateState ps : currentState.soundPlates) {
+                if (ps == null || ps.index < 0 || ps.index >= levelManager.getSoundPlates().size()) continue;
+                SoundPlate plate = levelManager.getSoundPlates().get(ps.index);
+                plate.setActivated(ps.activated);
             }
         }
 
@@ -454,7 +430,8 @@ public class MultiplayerGameScreen implements Screen {
 
         if (errorSq < 0.04f) {
             localPlayer.syncNetworkStateNonPos(current.lightOn, current.running, current.moving, current.stamina,
-                current.sanity, current.ammo, current.hasKeycard, current.aimAngle, roleValue, current.downed, current.flashlightCharge);
+                current.sanity, current.ammo, current.hasKeycard, current.aimAngle, roleValue, current.downed,
+                current.flashlightCharge, current.infiniteFlashlight);
             return;
         }
 
@@ -464,7 +441,8 @@ public class MultiplayerGameScreen implements Screen {
         float vx = lerp(localPlayer.getVelocity().x, current.vx, blend);
         float vy = lerp(localPlayer.getVelocity().y, current.vy, blend);
         localPlayer.setNetworkState(x, y, vx, vy, current.lightOn, current.running, current.moving,
-            current.stamina, current.sanity, current.ammo, current.hasKeycard, current.aimAngle, roleValue, current.downed, current.flashlightCharge);
+            current.stamina, current.sanity, current.ammo, current.hasKeycard, current.aimAngle, roleValue,
+            current.downed, current.flashlightCharge, current.infiniteFlashlight);
     }
 
     private void applyPlayerState(Player target, NetMessages.PlayerState current, NetMessages.PlayerState previous, float alpha) {
@@ -481,7 +459,8 @@ public class MultiplayerGameScreen implements Screen {
         }
         Player.Role roleValue = current.role == null ? null : Player.fromNetRole(current.role);
         target.setNetworkState(x, y, vx, vy, current.lightOn, current.running, current.moving,
-            current.stamina, current.sanity, current.ammo, current.hasKeycard, current.aimAngle, roleValue, current.downed, current.flashlightCharge);
+            current.stamina, current.sanity, current.ammo, current.hasKeycard, current.aimAngle, roleValue,
+            current.downed, current.flashlightCharge, current.infiniteFlashlight);
     }
 
     private void applyInterpolatedEnemies(float alpha) {
@@ -556,6 +535,47 @@ public class MultiplayerGameScreen implements Screen {
         return from + (to - from) * alpha;
     }
 
+    private void rebuildLevel(int levelIndex) {
+        currentLevelIndex = levelIndex;
+        if (localPlayer != null) {
+            localPlayer.dispose();
+        }
+        if (remotePlayer != null) {
+            remotePlayer.dispose();
+        }
+        if (worldRenderer != null) {
+            worldRenderer.dispose();
+        }
+        if (levelManager != null) {
+            levelManager.dispose();
+        }
+
+        levelManager = new LevelManager(GameLevelRegistry.getAssetPath(levelIndex));
+        worldRenderer = new WorldRenderer(game.batch, levelManager);
+
+        Vector2 spawn = levelManager.getPlayerSpawnPosition();
+        float localX = localPlayerId == 1 ? spawn.x : spawn.x + 1.5f;
+        float remoteX = localPlayerId == 1 ? spawn.x + 1.5f : spawn.x;
+
+        Player.Role remoteRole = oppositeRole(localRole);
+        localPlayer = new Player(levelManager.world, levelManager.rayHandler, localX, spawn.y);
+        localPlayer.setRole(localRole);
+        remotePlayer = new Player(levelManager.world, levelManager.rayHandler, remoteX, spawn.y);
+        remotePlayer.setRole(remoteRole);
+
+        if (localPlayerId == 1) {
+            hostPlayer = localPlayer;
+            clientPlayer = remotePlayer;
+        } else {
+            hostPlayer = remotePlayer;
+            clientPlayer = localPlayer;
+        }
+
+        networkItemsById.clear();
+        currentPower = 0f;
+        isCharging = false;
+    }
+
     private void handleEchoEvents() {
         Queue<NetMessages.EchoEvent> echoes = client.getEchoEvents();
         NetMessages.EchoEvent event;
@@ -621,6 +641,9 @@ public class MultiplayerGameScreen implements Screen {
     }
 
     private void renderRevivePrompt() {
+        if (isPaused || isGameOver || isVictory || developerMenu.isVisible() || localPlayer == null || remotePlayer == null) {
+            return;
+        }
         boolean canRevive = !localPlayer.isDowned()
             && remotePlayer.isDowned()
             && localPlayer.getPosition().dst(remotePlayer.getPosition()) <= reviveRange;
@@ -630,7 +653,7 @@ public class MultiplayerGameScreen implements Screen {
         float viewportWidth = stage.getViewport().getWorldWidth();
         float viewportHeight = stage.getViewport().getWorldHeight();
         String text = "Hold E to revive";
-        float textY = viewportHeight * 0.06f;
+        float textY = viewportHeight * 0.095f;
 
         game.batch.setProjectionMatrix(stage.getCamera().combined);
         game.batch.begin();
@@ -642,7 +665,7 @@ public class MultiplayerGameScreen implements Screen {
         float barWidth = Math.max(120f, viewportWidth * 0.20f);
         float barHeight = Math.max(6f, viewportHeight * 0.008f);
         float barX = viewportWidth * 0.5f - barWidth * 0.5f;
-        float barY = viewportHeight * 0.032f;
+        float barY = viewportHeight * 0.05f;
 
         overlayRenderer.setProjectionMatrix(stage.getCamera().combined);
         overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
@@ -654,22 +677,49 @@ public class MultiplayerGameScreen implements Screen {
     }
 
     private void renderGeneratorPrompt() {
-        if (localPlayer.isDowned()) return;
+        if (isPaused || isGameOver || isVictory || developerMenu.isVisible() || localPlayer == null || localPlayer.isDowned()) return;
         boolean isHoldingRepair = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
         boolean isReviving = isAttemptingRevive(localPlayer, remotePlayer, isHoldingRepair);
         if (isReviving) return;
+
+        Lever leverTarget = findLeverTarget(localPlayer);
+        if (leverTarget != null && !leverTarget.isActivated()) {
+            float viewportWidth = stage.getViewport().getWorldWidth();
+            float viewportHeight = stage.getViewport().getWorldHeight();
+            String text = isHoldingRepair ? "Pulling lever..." : "Hold E to pull lever";
+            float textY = viewportHeight * 0.115f;
+
+            game.batch.setProjectionMatrix(stage.getCamera().combined);
+            game.batch.begin();
+            overlayFont.setColor(1f, 1f, 1f, 1f);
+            overlayFont.draw(game.batch, text, 0f, textY, viewportWidth, Align.center, false);
+            game.batch.end();
+
+            float progress = Math.min(leverTarget.getProgress() / LEVER_PULL_TIME, 1f);
+            if (!isHoldingRepair && progress <= 0f) return;
+
+            float barWidth = Math.max(140f, viewportWidth * 0.22f);
+            float barHeight = Math.max(6f, viewportHeight * 0.008f);
+            float barX = viewportWidth * 0.5f - barWidth * 0.5f;
+            float barY = viewportHeight * 0.072f;
+
+            overlayRenderer.setProjectionMatrix(stage.getCamera().combined);
+            overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
+            overlayRenderer.setColor(0.2f, 0.2f, 0.2f, 0.8f);
+            overlayRenderer.rect(barX, barY, barWidth, barHeight);
+            overlayRenderer.setColor(0.9f, 0.72f, 0.24f, 0.95f);
+            overlayRenderer.rect(barX, barY, barWidth * progress, barHeight);
+            overlayRenderer.end();
+            return;
+        }
 
         Generator target = findRepairTarget(localPlayer);
         if (target == null || target.isRepaired()) return;
 
         float viewportWidth = stage.getViewport().getWorldWidth();
         float viewportHeight = stage.getViewport().getWorldHeight();
-
-        // Show different text on level 2
-        String promptText = currentLevelName.equals("level2") ? "Hold E to use computer" : "Hold E to repair";
-        String activeText = currentLevelName.equals("level2") ? "Running program..." : "Repairing generator...";
-        String text = isHoldingRepair ? activeText : promptText;
-        float textY = viewportHeight * 0.085f;
+        String text = isHoldingRepair ? "Repairing generator..." : "Hold E to repair";
+        float textY = viewportHeight * 0.115f;
 
         game.batch.setProjectionMatrix(stage.getCamera().combined);
         game.batch.begin();
@@ -683,30 +733,21 @@ public class MultiplayerGameScreen implements Screen {
         float barWidth = Math.max(140f, viewportWidth * 0.22f);
         float barHeight = Math.max(6f, viewportHeight * 0.008f);
         float barX = viewportWidth * 0.5f - barWidth * 0.5f;
-        float barY = viewportHeight * 0.058f;
+        float barY = viewportHeight * 0.072f;
 
         overlayRenderer.setProjectionMatrix(stage.getCamera().combined);
         overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
         overlayRenderer.setColor(0.2f, 0.2f, 0.2f, 0.8f);
         overlayRenderer.rect(barX, barY, barWidth, barHeight);
-
-        // Different bar color for level 2 (blue = computer) vs level 1 (green = generator)
-        if (currentLevelName.equals("level2")) {
-            overlayRenderer.setColor(0.2f, 0.4f, 0.9f, 0.9f);
-        } else {
-            overlayRenderer.setColor(0.2f, 0.8f, 0.3f, 0.9f);
-        }
+        overlayRenderer.setColor(0.2f, 0.8f, 0.3f, 0.9f);
         overlayRenderer.rect(barX, barY, barWidth * progress, barHeight);
         overlayRenderer.end();
     }
 
+
     private void togglePause() {
         isPaused = !isPaused;
-        if (isPaused) {
-            Gdx.input.setInputProcessor(stage);
-        } else {
-            Gdx.input.setInputProcessor(null);
-        }
+        refreshInputProcessor();
     }
 
     private void renderPauseMenu(float delta) {
@@ -825,7 +866,7 @@ public class MultiplayerGameScreen implements Screen {
         });
 
         com.badlogic.gdx.scenes.scene2d.ui.Label victoryLabel =
-            new com.badlogic.gdx.scenes.scene2d.ui.Label("VICTORY!", skin);
+            new com.badlogic.gdx.scenes.scene2d.ui.Label("VICTORY", skin);
 
         victoryTable.add(victoryLabel).padBottom(30).row();
         victoryTable.add(restartBtn).width(200).height(50).pad(10).row();
@@ -879,10 +920,11 @@ public class MultiplayerGameScreen implements Screen {
     }
 
     private Generator findRepairTarget(Player player) {
-        java.util.ArrayList<Generator> targets = currentLevelName.equals("level2")
-            ? levelManager.getComputers()
-            : levelManager.getGenerators();
-        return GameplayRules.findRepairTarget(player, targets, generatorRepairRange);
+        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), generatorRepairRange);
+    }
+
+    private Lever findLeverTarget(Player player) {
+        return GameplayRules.findLeverTarget(player, levelManager.getLevers(), leverInteractRange);
     }
 
     private void playSoundWithDistance(NetMessages.SoundType type, float x, float y) {
@@ -924,16 +966,25 @@ public class MultiplayerGameScreen implements Screen {
 
     private float getMaxDistance(NetMessages.SoundType type) {
         switch (type) {
-            case STEP:       return 10f;
+            case STEP:
+                return 10f;
             case LIGHT_ON:
-            case LIGHT_OFF:  return 12f;
-            case DYNAMO:     return 18f;
-            case COLLECT:    return 9f;
-            case DOOR:       return 16f;
-            case THROW:      return 18f;
-            case HIT:        return 20f;
-            case SANITY_SCREAM: return 22f;
-            default:         return 10f;
+            case LIGHT_OFF:
+                return 12f;
+            case DYNAMO:
+                return 18f;
+            case COLLECT:
+                return 9f;
+            case DOOR:
+                return 16f;
+            case THROW:
+                return 18f;
+            case HIT:
+                return 20f;
+            case SANITY_SCREAM:
+                return 22f;
+            default:
+                return 10f;
         }
     }
 
@@ -972,22 +1023,38 @@ public class MultiplayerGameScreen implements Screen {
         worldRenderer.spawnHallucinationRunner(fromX, fromY, targetX, targetY);
     }
 
-    @Override
-    public void resize(int width, int height) {
-        if (stage != null) {
-            stage.getViewport().update(width, height, true);
-        }
+    private void toggleDeveloperMenu() {
+        developerMenu.setVisible(!developerMenu.isVisible());
+        refreshInputProcessor();
     }
 
-    @Override
-    public void show() {
-        if (isPaused || isGameOver || isVictory) {
+    private void refreshInputProcessor() {
+        if (isPaused || developerMenu.isVisible() || isGameOver || isVictory) {
             Gdx.input.setInputProcessor(stage);
         } else {
             Gdx.input.setInputProcessor(null);
         }
     }
 
+    private void handleDeveloperAction(DeveloperMenuOverlay.Action action) {
+        if (client == null) {
+            return;
+        }
+        NetMessages.DebugCommand command = new NetMessages.DebugCommand();
+        command.action = NetMessages.DebugAction.valueOf(action.name());
+        client.sendDebugCommand(command);
+    }
+
+    @Override
+    public void resize(int width, int height) {
+        if (stage != null) {
+            stage.getViewport().update(width, height, true);
+        }
+    }
+    @Override
+    public void show() {
+        refreshInputProcessor();
+    }
     @Override public void pause() { }
     @Override public void resume() { }
     @Override public void hide() { }
@@ -995,16 +1062,16 @@ public class MultiplayerGameScreen implements Screen {
     @Override
     public void dispose() {
         if (overlayRenderer != null) overlayRenderer.dispose();
+        if (worldRenderer != null) worldRenderer.dispose();
+        if (localPlayer != null) localPlayer.dispose();
+        if (remotePlayer != null) remotePlayer.dispose();
         if (levelManager != null) levelManager.dispose();
         if (hud != null) hud.dispose();
         if (soundManager != null) soundManager.dispose();
-        if (localPlayer != null) localPlayer.dispose();
-        if (remotePlayer != null) remotePlayer.dispose();
         if (stage != null) stage.dispose();
         if (skin != null) skin.dispose();
         if (overlayFont != null) overlayFont.dispose();
         if (missionBrief != null) missionBrief.dispose();
         if (client != null) client.stop();
-        if (worldRenderer != null) worldRenderer.dispose();
     }
 }

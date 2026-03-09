@@ -18,7 +18,6 @@ public class NetworkClient {
     private final Queue<NetMessages.EchoEvent> echoEvents = new ConcurrentLinkedQueue<>();
     private final Queue<NetMessages.StoneFlightEvent> stoneFlightEvents = new ConcurrentLinkedQueue<>();
     private final Queue<NetMessages.SoundEvent> soundEvents = new ConcurrentLinkedQueue<>();
-    private final Queue<NetMessages.LevelTransition> levelTransitionEvents = new ConcurrentLinkedQueue<>();
     private volatile boolean disconnected = false;
 
     public void connect(String host) throws IOException {
@@ -42,8 +41,6 @@ public class NetworkClient {
                     stoneFlightEvents.add((NetMessages.StoneFlightEvent) object);
                 } else if (object instanceof NetMessages.SoundEvent) {
                     soundEvents.add((NetMessages.SoundEvent) object);
-                } else if (object instanceof NetMessages.LevelTransition) {
-                    levelTransitionEvents.add((NetMessages.LevelTransition) object);
                 }
             }
             @Override
@@ -81,10 +78,6 @@ public class NetworkClient {
         return soundEvents;
     }
 
-    public Queue<NetMessages.LevelTransition> getLevelTransitionEvents() {
-        return levelTransitionEvents;
-    }
-
     public boolean isDisconnected() {
         return disconnected;
     }
@@ -108,6 +101,10 @@ public class NetworkClient {
 
     public void sendThrow(NetMessages.ThrowStone throwStone) {
         client.sendTCP(throwStone);
+    }
+
+    public void sendDebugCommand(NetMessages.DebugCommand debugCommand) {
+        client.sendTCP(debugCommand);
     }
 
     public void stop() {

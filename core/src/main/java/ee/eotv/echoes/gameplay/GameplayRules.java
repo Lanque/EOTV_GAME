@@ -1,6 +1,7 @@
 package ee.eotv.echoes.gameplay;
 
 import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 
 /**
@@ -39,6 +40,25 @@ public final class GameplayRules {
             if (dist <= bestDist) {
                 bestDist = dist;
                 closest = generator;
+            }
+        }
+        return closest;
+    }
+
+    public static Lever findLeverTarget(Player player, Iterable<Lever> levers, float interactRange) {
+        if (player == null || levers == null) {
+            return null;
+        }
+        Lever closest = null;
+        float bestDist = interactRange;
+        for (Lever lever : levers) {
+            if (lever.isActivated()) {
+                continue;
+            }
+            float dist = player.getPosition().dst(lever.getPosition());
+            if (dist <= bestDist) {
+                bestDist = dist;
+                closest = lever;
             }
         }
         return closest;

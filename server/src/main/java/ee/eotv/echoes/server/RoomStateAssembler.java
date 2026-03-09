@@ -3,7 +3,9 @@ package ee.eotv.echoes.server;
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.world.LevelManager;
 
@@ -20,6 +22,7 @@ final class RoomStateAssembler {
      */
     NetMessages.WorldState assemble(
         long tick,
+        int currentLevelIndex,
         Player hostPlayer,
         Player guestPlayer,
         LevelManager levelManager,
@@ -29,12 +32,15 @@ final class RoomStateAssembler {
     ) {
         NetMessages.WorldState state = new NetMessages.WorldState();
         state.tick = tick;
+        state.currentLevelIndex = currentLevelIndex;
         state.players = buildPlayers(hostPlayer, guestPlayer);
         state.enemies = buildEnemies(levelManager.getEnemies());
         state.items = (tick % ITEM_SNAPSHOT_INTERVAL_TICKS) == 0 ? itemTracker.snapshotActiveItems() : null;
         state.itemDeltas = itemTracker.drainDeltas();
         state.doors = buildDoors(levelManager);
         state.generators = buildGenerators(levelManager);
+        state.levers = buildLevers(levelManager);
+        state.soundPlates = buildSoundPlates(levelManager);
         state.exitUnlocked = levelManager.isExitUnlocked();
         state.gameOver = gameOver;
         state.victory = victory;
@@ -79,19 +85,46 @@ final class RoomStateAssembler {
     }
 
     private NetMessages.GeneratorState[] buildGenerators(LevelManager levelManager) {
-        ArrayList<Generator> sources = levelManager.getCurrentLevel().equals("level2")
-            ? levelManager.getComputers()
-            : levelManager.getGenerators();
-
-        NetMessages.GeneratorState[] out = new NetMessages.GeneratorState[sources.size()];
-        for (int i = 0; i < sources.size(); i++) {
-            Generator generator = sources.get(i);
+        NetMessages.GeneratorState[] out = new NetMessages.GeneratorState[levelManager.getGenerators().size()];
+        for (int i = 0; i < levelManager.getGenerators().size(); i++) {
+            Generator generator = levelManager.getGenerators().get(i);
             NetMessages.GeneratorState state = new NetMessages.GeneratorState();
             state.index = i;
             state.x = generator.getPosition().x;
             state.y = generator.getPosition().y;
             state.repaired = generator.isRepaired();
             state.progress = generator.getRepairProgress();
+            out[i] = state;
+        }
+        return out;
+    }
+
+    private NetMessages.SoundPlateState[] buildSoundPlates(LevelManager levelManager) {
+        NetMessages.SoundPlateState[] out = new NetMessages.SoundPlateState[levelManager.getSoundPlates().size()];
+        for (int i = 0; i < levelManager.getSoundPlates().size(); i++) {
+            SoundPlate plate = levelManager.getSoundPlates().get(i);
+            NetMessages.SoundPlateState state = new NetMessages.SoundPlateState();
+            state.index = i;
+            state.x = plate.getBounds().x;
+            state.y = plate.getBounds().y;
+            state.width = plate.getBounds().width;
+            state.height = plate.getBounds().height;
+            state.activated = plate.isActivated();
+            out[i] = state;
+        }
+        return out;
+    }
+
+    private NetMessages.LeverState[] buildLevers(LevelManager levelManager) {
+        NetMessages.LeverState[] out = new NetMessages.LeverState[levelManager.getLevers().size()];
+        for (int i = 0; i < levelManager.getLevers().size(); i++) {
+            Lever lever = levelManager.getLevers().get(i);
+            NetMessages.LeverState state = new NetMessages.LeverState();
+            state.index = i;
+            state.x = lever.getPosition().x;
+            state.y = lever.getPosition().y;
+            state.activated = lever.isActivated();
+            state.progress = lever.getProgress();
             out[i] = state;
         }
         return out;
@@ -115,6 +148,7 @@ final class RoomStateAssembler {
         out.role = Player.toNetRole(player.getRole());
         out.downed = player.isDowned();
         out.flashlightCharge = player.getFlashlightCharge();
+        out.infiniteFlashlight = player.isInfiniteFlashlight();
         return out;
     }
 }

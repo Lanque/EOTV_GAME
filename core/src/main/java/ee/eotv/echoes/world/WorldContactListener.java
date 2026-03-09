@@ -3,8 +3,7 @@ package ee.eotv.echoes.world;
 import com.badlogic.gdx.physics.box2d.*;
 
 public class WorldContactListener implements ContactListener {
-
-    public boolean isGameOver = false; // Seda muutujat loeb Main klass
+    public boolean isGameOver = false;
 
     @Override
     public void beginContact(Contact contact) {
@@ -13,7 +12,6 @@ public class WorldContactListener implements ContactListener {
 
         if (fixA.getBody().getUserData() == null || fixB.getBody().getUserData() == null) return;
 
-        // Kontrollime: Kas kokku said "PLAYER" ja "ENEMY"?
         if (isCollision(fixA, fixB, "PLAYER", "ENEMY")) {
             System.out.println("BITE! The enemy caught you. Game over.");
             isGameOver = true;
@@ -21,8 +19,13 @@ public class WorldContactListener implements ContactListener {
     }
 
     private boolean isCollision(Fixture a, Fixture b, String type1, String type2) {
-        String dataA = (String) a.getBody().getUserData();
-        String dataB = (String) b.getBody().getUserData();
+        Object userDataA = a.getBody().getUserData();
+        Object userDataB = b.getBody().getUserData();
+        if (!(userDataA instanceof String) || !(userDataB instanceof String)) {
+            return false;
+        }
+        String dataA = (String) userDataA;
+        String dataB = (String) userDataB;
         return (dataA.equals(type1) && dataB.equals(type2)) || (dataA.equals(type2) && dataB.equals(type1));
     }
 
@@ -30,4 +33,3 @@ public class WorldContactListener implements ContactListener {
     @Override public void preSolve(Contact contact, Manifold oldManifold) { }
     @Override public void postSolve(Contact contact, ContactImpulse impulse) { }
 }
-

@@ -67,6 +67,8 @@ public class DedicatedServer extends ApplicationAdapter {
                     handleInput(connection, (NetMessages.InputState) object);
                 } else if (object instanceof NetMessages.ThrowStone) {
                     handleThrow(connection, (NetMessages.ThrowStone) object);
+                } else if (object instanceof NetMessages.DebugCommand) {
+                    handleDebugCommand(connection, (NetMessages.DebugCommand) object);
                 }
             }
 
@@ -139,6 +141,17 @@ public class DedicatedServer extends ApplicationAdapter {
         GameRoom room = rooms.get(roomId);
         if (room != null) {
             room.handleThrow(connection.getID(), throwStone);
+        }
+    }
+
+    private void handleDebugCommand(Connection connection, NetMessages.DebugCommand debugCommand) {
+        Integer roomId = playerToRoomMap.get(connection.getID());
+        if (roomId == null) {
+            return;
+        }
+        GameRoom room = rooms.get(roomId);
+        if (room != null) {
+            room.handleDebugCommand(connection.getID(), debugCommand);
         }
     }
 
