@@ -202,6 +202,10 @@ public class Enemy {
 
     public boolean isActive() { return active; }
 
+    public boolean isChasing() {
+        return state == State.CHASE;
+    }
+
     public void setActive(boolean isActive) {
         active = isActive;
         body.setActive(isActive);

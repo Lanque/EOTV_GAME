@@ -18,6 +18,13 @@ public class SoundManager implements Disposable {
     private Sound clickSound; // UUS: Click heli
 
     private Music menuMusic;  // UUS: Menüü muusika (Music tüüpi)
+    private Music gameplayAmbientMusic;
+    private Music gameplayChaseMusic;
+    private float gameplayChaseBlend = 0f;
+    private boolean gameplayMusicActive = false;
+
+    private static final float CHASE_BLEND_IN_SPEED = 1.8f;
+    private static final float CHASE_BLEND_OUT_SPEED = 0.9f;
 
     public SoundManager() {
         // Üritame laadida helisid. Kui faile pole, püüame vea kinni.
@@ -63,6 +70,12 @@ public class SoundManager implements Disposable {
             // Muusika laetakse newMusic käsuga
             if (Gdx.files.internal("sounds/menu_music.wav").exists()) {
                 menuMusic = Gdx.audio.newMusic(Gdx.files.internal("sounds/menu_music.wav"));
+            }
+            if (Gdx.files.internal("sounds/gameplay_ambient.wav").exists()) {
+                gameplayAmbientMusic = Gdx.audio.newMusic(Gdx.files.internal("sounds/gameplay_ambient.wav"));
+            }
+            if (Gdx.files.internal("sounds/gameplay_chase.wav").exists()) {
+                gameplayChaseMusic = Gdx.audio.newMusic(Gdx.files.internal("sounds/gameplay_chase.wav"));
             }
 
         } catch (Exception e) {
@@ -144,6 +157,7 @@ public class SoundManager implements Disposable {
 
     // --- UUS: Menüü muusika meetodid ---
     public void playMenuMusic() {
+        stopGameplayMusic();
         if (menuMusic != null) {
             menuMusic.setLooping(true); // Paneb kordama
             menuMusic.setVolume(scaleMusic(1f));
@@ -154,9 +168,58 @@ public class SoundManager implements Disposable {
         }
     }
 
+    public void startGameplayMusic() {
+        stopMenuMusic();
+        gameplayChaseBlend = 0f;
+        gameplayMusicActive = true;
+
+        if (gameplayAmbientMusic != null) {
+            gameplayAmbientMusic.setLooping(true);
+            if (!gameplayAmbientMusic.isPlaying()) {
+                gameplayAmbientMusic.play();
+            }
+        }
+        if (gameplayChaseMusic != null) {
+            gameplayChaseMusic.setLooping(true);
+            if (!gameplayChaseMusic.isPlaying()) {
+                gameplayChaseMusic.play();
+            }
+        }
+        refreshVolumes();
+    }
+
+    public void updateGameplayMusic(float delta, float chaseIntensity) {
+        if (!gameplayMusicActive) return;
+        float target = clamp01(chaseIntensity);
+        float speed = target > gameplayChaseBlend ? CHASE_BLEND_IN_SPEED : CHASE_BLEND_OUT_SPEED;
+        gameplayChaseBlend = MathUtils.lerp(gameplayChaseBlend, target, clamp01(delta * speed));
+        applyGameplayMixVolumes();
+    }
+
+    public void stopGameplayMusic() {
+        gameplayMusicActive = false;
+        gameplayChaseBlend = 0f;
+        if (gameplayAmbientMusic != null && gameplayAmbientMusic.isPlaying()) {
+            gameplayAmbientMusic.stop();
+        }
+        if (gameplayChaseMusic != null && gameplayChaseMusic.isPlaying()) {
+            gameplayChaseMusic.stop();
+        }
+    }
+
     public void refreshVolumes() {
         if (menuMusic != null && menuMusic.isPlaying()) {
             menuMusic.setVolume(scaleMusic(1f));
+        }
+        applyGameplayMixVolumes();
+    }
+
+    private void applyGameplayMixVolumes() {
+        if (gameplayAmbientMusic != null && gameplayAmbientMusic.isPlaying()) {
+            gameplayAmbientMusic.setVolume(scaleMusic(1f - gameplayChaseBlend));
+        }
+        if (gameplayChaseMusic != null && gameplayChaseMusic.isPlaying()) {
+            gameplayChaseMusic.setVolume(scaleMusic(gameplayChaseBlend));
         }
     }
 
@@ -247,5 +310,7 @@ public class SoundManager implements Disposable {
         // UUS: Vabastame uued ressursid
         if (clickSound != null) clickSound.dispose();
         if (menuMusic != null) menuMusic.dispose();
+        if (gameplayAmbientMusic != null) gameplayAmbientMusic.dispose();
+        if (gameplayChaseMusic != null) gameplayChaseMusic.dispose();
     }
 }

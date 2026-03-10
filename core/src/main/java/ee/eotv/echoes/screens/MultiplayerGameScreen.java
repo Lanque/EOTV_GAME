@@ -127,6 +127,7 @@ public class MultiplayerGameScreen implements Screen {
         worldRenderer = new WorldRenderer(game.batch, levelManager);
 
         soundManager = new SoundManager();
+        soundManager.startGameplayMusic();
         trajectoryManager = new StoneManager(null, null, null);
         trajectoryManager.maxPower = maxPower;
         hud = new Hud();
@@ -183,6 +184,13 @@ public class MultiplayerGameScreen implements Screen {
             trajectoryManager.isCharging = false;
             trajectoryManager.currentPower = 0f;
         }
+
+        float chaseIntensity = (!isPaused && !isGameOver && !isVictory
+            && !missionBrief.isVisible() && !missionBrief.isInputBlocked())
+            ? computeChaseMusicIntensity()
+            : 0f;
+        soundManager.updateGameplayMusic(delta, chaseIntensity);
+
         worldRenderer.render(camera, localPlayer, remotePlayer, trajectoryManager, showTrajectory);
 
         hud.render(localPlayer, camera, sanityHint);
@@ -986,6 +994,26 @@ public class MultiplayerGameScreen implements Screen {
             default:
                 return 10f;
         }
+    }
+
+    private float computeChaseMusicIntensity() {
+        if (localPlayer == null || levelManager == null) return 0f;
+        float listenerX = localPlayer.getPosition().x;
+        float listenerY = localPlayer.getPosition().y;
+        float maxIntensity = 0f;
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (enemy == null || !enemy.isActive()) continue;
+            float dist = enemy.getPosition().dst(listenerX, listenerY);
+            float proximity = MathUtils.clamp(1f - (dist / 20f), 0f, 1f);
+            float speed = enemy.body.getLinearVelocity().len();
+            float speedFactor = MathUtils.clamp((speed - 1.5f) / 2.5f, 0f, 1f);
+            float intensity = proximity * (0.6f + speedFactor * 0.4f);
+            if (dist < 8f && speed > 2.8f) {
+                intensity = Math.max(intensity, 0.8f);
+            }
+            maxIntensity = Math.max(maxIntensity, intensity);
+        }
+        return MathUtils.clamp(maxIntensity, 0f, 1f);
     }
 
     private void updateSanityEffects(float delta) {
