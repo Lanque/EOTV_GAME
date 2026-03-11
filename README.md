@@ -2,108 +2,201 @@
 
 ## Echoes of the Void
 
-### Game description:
+`Echoes of the Void` is a 2D top-down survival horror game that can be played both solo and as a two-player online co-op experience. Players explore a dark facility, avoid enemies, manage stamina and sanity, and complete level objectives to unlock the exit.
 
-**Echoes of the Void** is a 2D top-down cooperative survival horror game for two players. Players find themselves trapped in a dark, abandoned facility infested with light-sensitive monsters.
+This repository contains both the client and the dedicated server. There is no separate client/server repository for this project.
 
-The objective is to escape the facility by finding and repairing broken electrical generators. Repairing them restores power to the security doors, unlocking the **Exit Zone**. Survival depends on teamwork—players must choose between roles (Flashlight or Stones), manage their stamina, and cover each other while performing tasks.
+## Game Description
 
-The game features an asymmetric information system: lighting is limited, and enemies can hear footsteps and impacts.
+The player's goal is to progress through the floors and reach the exit. To do that, the player must find and interact with important level objects:
 
-### Keybinds:
+- generators that must be repaired;
+- levers that must be activated by holding interaction;
+- sound plates that must be triggered;
+- a keycard that opens required doors;
+- the exit zone, which only unlocks after the objectives are completed.
 
-| Key | Action |
+The tension comes from limited visibility, enemy pursuit, sound-reactive threats, and the sanity system. In multiplayer, two players must work together: one can use the flashlight and the other can throw stones to distract enemies.
+
+## How to Play
+
+### Singleplayer
+
+1. Launch the client.
+2. In the main menu, choose `NEW GAME` or `LEVEL SELECT`.
+3. A short mission briefing is shown at the start of the run.
+4. Move through the map, avoid enemies, and use light carefully.
+5. Find key items and complete the level objectives.
+6. Hold `E` to repair generators and activate levers.
+7. Once all required objectives are complete, the exit unlocks.
+8. Move into the exit zone to finish the floor or win the game.
+
+### Multiplayer
+
+1. Start the dedicated server first.
+2. Launch the client for both players.
+3. In the main menu, choose `MULTIPLAYER`.
+4. Select a role:
+   - `FLASHLIGHT` uses the flashlight and improves visibility;
+   - `STONES` can throw stones to distract enemies.
+5. Enter the server IP address.
+6. The host clicks `CREATE LOBBY`.
+7. The second player enters the same `Lobby ID` and clicks `JOIN`.
+8. When both players are in the lobby, the match starts automatically.
+9. In multiplayer, players must cooperate to repair generators, activate required objects, avoid enemies, and revive a downed teammate when needed.
+10. To win, both players must reach the unlocked exit zone.
+
+### Controls
+
+If the in-game briefing is skipped or missed, the main controls are:
+
+| Key | Function |
 | --- | --- |
-| **W, A, S, D** | Move the character |
-| **Shift** (Hold) | Run (consumes Stamina) |
-| **Mouse Cursor** | Aim / Look direction |
-| **F** or **Space** | Toggle Flashlight (Flashlight role only) |
-| **E** (Hold) | Repair Generator / Revive Teammate |
-| **Left Mouse Button** | Throw Stone (Stones role only) |
-| **ESC** | Open Pause Menu |
+| `W A S D` | Move |
+| `Shift` | Run, consumes stamina |
+| Mouse | Aim / look direction |
+| `F` | Toggle flashlight |
+| `R` | Recharge / crank flashlight |
+| `E` | Interact, repair, pull lever, revive |
+| Left Mouse Button | Charge and throw a stone |
+| `Esc` | Pause menu |
+| `F10` | Developer menu |
+| `L` | Lighting debug toggle |
 
-### How to Play:
+Notes:
 
-1. **Launch the Game:** Open the application.
-2. **Multiplayer Menu:** Select "Multiplayer" from the main menu.
-3. **Choose Roles:**
-* **Flashlight:** Has a cone of light to see in the dark and reveal enemies.
-* **Stones:** Can throw stones to distract enemies or trigger echoes to see surroundings.
+- only the appropriate role can use the flashlight;
+- only the appropriate role can throw stones;
+- keybinds can be changed in `SETTINGS -> KEYBINDS`.
 
+## Running the Game Locally
 
-4. **Create/Join Lobby:** Start the dedicated server first. One player clicks **HOST** to create a lobby (gets a Lobby ID), the other player connects with the server IP and Lobby ID.
-5. **Objective:** Locate red generators on the map. Hold **E** to repair them. The other player must defend the repairer.
-6. **Win Condition:** Once all generators are fixed, the **Exit Zone** (Green area) unlocks. Both players must stand in the zone to win.
-7. **Revive:** If a player is attacked, they enter a "Downed" state. The other player must revive them by holding **E**.
+### Prerequisites
 
-### Installation and Starting the Game:
+- Git
+- Java 17 or newer
+- Gradle Wrapper is included in the repository (`gradlew` / `gradlew.bat`)
 
-#### 1. Build the Project
+### 1. Clone the Project
 
-* Clone this repository.
-* Open a terminal in the project root directory.
-* Run the Gradle build command:
-* **Client (Windows):** `.\gradlew lwjgl3:dist`
-* **Client (Mac/Linux):** `./gradlew lwjgl3:dist`
-* **Server (Windows):** `.\gradlew server:jar`
-* **Server (Mac/Linux):** `./gradlew server:jar`
-
-
-
-#### 2. Run the Dedicated Server
-
-* Navigate to: `server/build/libs/`
-* Run the server JAR:
 ```bash
-java -jar EchoesOfTheVoid-server.jar
+git clone <repo-url>
+cd iti0301-2026_eotv
 ```
 
-*(Note: Ensure the `assets` folder is accessible relative to the JAR file if needed.)*
+### 2. Build and Run the Server
 
-#### 3. Run the Client
+Windows:
 
-* Navigate to: `lwjgl3/build/libs/`
-* Run the client JAR:
-```bash
-java -jar lwjgl3-1.0.0.jar
-
+```powershell
+.\gradlew.bat server:jar
+java -jar server\build\libs\EchoesOfTheVoid-server.jar
 ```
 
+macOS / Linux:
 
-*(Note: Ensure the `assets` folder is accessible relative to the JAR file).*
+```bash
+./gradlew server:jar
+java -jar server/build/libs/EchoesOfTheVoid-server.jar
+```
 
-### Technologies Used:
+The server uses these default ports:
 
-* **Java 21** - Programming language
-* **LibGDX 1.13.1** - Game development framework
-* **KryoNet 2.22** - Network communication (TCP/UDP)
-* **Box2D** - Physics simulation and collision detection
-* **Box2DLights 1.5** - Dynamic lighting and shadows
-* **Gradle 8.x** - Build automation tool
+- TCP `8081`
+- UDP `8089`
 
-### Features:
+If the server fails to start because the port is already in use, another server process is probably still running on the machine.
+
+### 3. Build and Run the Client
+
+Windows:
+
+```powershell
+.\gradlew.bat lwjgl3:jar
+java -jar lwjgl3\build\libs\EchoesOfTheVoid-1.0.0.jar
+```
+
+macOS / Linux:
+
+```bash
+./gradlew lwjgl3:jar
+java -jar lwjgl3/build/libs/EchoesOfTheVoid-1.0.0.jar
+```
+
+For development, you can also launch the client directly with Gradle:
+
+Windows:
+
+```powershell
+.\gradlew.bat lwjgl3:run
+```
+
+macOS / Linux:
+
+```bash
+./gradlew lwjgl3:run
+```
+
+### 4. Local Multiplayer Test
+
+1. Start the server.
+2. Launch two client instances.
+3. Connect both clients to `127.0.0.1`.
+4. The first player creates a lobby.
+5. The second player joins using the same `Lobby ID`.
+
+### 5. Local Singleplayer Test
+
+1. Launch only the client.
+2. Choose `NEW GAME` or `LEVEL SELECT`.
+3. Optionally use `SAVE GAME` and `LOAD GAME` from the pause menu.
+
+## Technologies Used
+
+- Java 17+ runtime, with the project compiled to Java 8 target compatibility
+- LibGDX `1.14.0`
+- LWJGL3 backend for desktop
+- KryoNet `2.22.0-RC1`
+- Box2D through LibGDX `1.14.0`
+- box2dlights `1.5`
+- Gradle Wrapper
+
+## Game Features
 
 | Feature | Description |
 | --- | --- |
-| **Co-op Multiplayer** | Real-time 2-player gameplay over LAN/Internet. |
-| **AI Enemies** | Zombies patrol the map, investigate noises, and chase players upon visual contact. |
-| **Dynamic Lighting** | Raycasting light system. Shadows hide enemies and objects. |
-| **Sound Propagation** | Sounds (steps, throws) travel based on distance and attract AI. |
-| **Generator System** | Synchronized repair mechanics required to unlock the exit. |
-| **Revive System** | Players are not eliminated instantly but can be revived by teammates. |
-| **Physics Interaction** | Stone throwing mechanics with trajectories and wall bouncing. |
-| **Save/Load System** | Local game state saving for single-player practice. |
+| Singleplayer | Solo gameplay across multiple floors, with progress carried into the next floor |
+| 2-player multiplayer | Two players can join the same lobby through the dedicated server |
+| Role-based co-op | Multiplayer roles are `Flashlight` and `Stones`, each with different abilities |
+| Dedicated server | The server runs as a separate process and manages lobbies and world state |
+| Generator / lever / sound plate objective system | The exit only opens after all required map objectives are completed |
+| Dynamic lighting | Darkness and light directly affect visibility and atmosphere |
+| Enemy AI | Enemies patrol, investigate sounds, and chase players |
+| Stone throwing | Stone throws create sound and can be used to mislead enemies |
+| Sanity system | Darkness and isolation affect sanity and can trigger hallucinations |
+| Save / load | Singleplayer progress can be saved and loaded from the pause menu |
+| Settings and key rebinding | Volume, fullscreen, and keybinds can be changed in-game |
 
-### Authors:
+## Authors
 
-* Gregor Aab
-* Alex-Christian Jõgiste
-* Egert Kelder
+- Gregor Aab
+- Alex-Christian Jõgiste
+- Egert Kelder
 
-### Connecting the Client to TalTech Server:
+## Connecting the Client to the TalTech Server
 
-This game operates on a **Dedicated Server** architecture.
+The TalTech dedicated server is already running continuously, so players do not need to start the server manually.
 
-1. Run the server JAR on the TalTech server.
-2. Clients connect to the server IP on TCP port **8081** and UDP port **8089**.
-3. One client creates a lobby (**HOST** button), the other joins with the same server IP and Lobby ID.
+1. Launch the client.
+2. Open `MULTIPLAYER`.
+3. Enter the server IP address: `193.40.157.63`
+4. The host creates a lobby and shares the `Lobby ID` with the second player.
+5. The second player enters the same IP address and `Lobby ID` to join.
+
+Connection summary:
+
+- Server IP: `193.40.157.63`
+- TCP port: `8081`
+- UDP port: `8089`
+- The dedicated server is already running continuously on the TalTech machine
+- This project contains both the client and the server in the same repository, so there is no separate repository link to add
