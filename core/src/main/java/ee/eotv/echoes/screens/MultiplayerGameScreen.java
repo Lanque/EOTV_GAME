@@ -189,6 +189,7 @@ public class MultiplayerGameScreen implements Screen {
             && !missionBrief.isVisible() && !missionBrief.isInputBlocked())
             ? computeChaseMusicIntensity()
             : 0f;
+        soundManager.setGameplayMusicPaused(isPaused || developerMenu.isVisible() || isGameOver || isVictory);
         soundManager.updateGameplayMusic(delta, chaseIntensity);
 
         worldRenderer.render(camera, localPlayer, remotePlayer, trajectoryManager, showTrajectory);
@@ -997,20 +998,32 @@ public class MultiplayerGameScreen implements Screen {
     }
 
     private float computeChaseMusicIntensity() {
-        if (localPlayer == null || levelManager == null) return 0f;
+        if (localPlayer == null || levelManager == null || currentState == null || currentState.enemies == null) return 0f;
         float listenerX = localPlayer.getPosition().x;
         float listenerY = localPlayer.getPosition().y;
+        float teammateX = remotePlayer != null ? remotePlayer.getPosition().x : listenerX;
+        float teammateY = remotePlayer != null ? remotePlayer.getPosition().y : listenerY;
         float maxIntensity = 0f;
-        for (Enemy enemy : levelManager.getEnemies()) {
-            if (enemy == null || !enemy.isActive()) continue;
-            float dist = enemy.getPosition().dst(listenerX, listenerY);
-            float proximity = MathUtils.clamp(1f - (dist / 20f), 0f, 1f);
-            float speed = enemy.body.getLinearVelocity().len();
-            float speedFactor = MathUtils.clamp((speed - 1.5f) / 2.5f, 0f, 1f);
-            float intensity = proximity * (0.6f + speedFactor * 0.4f);
-            if (dist < 8f && speed > 2.8f) {
-                intensity = Math.max(intensity, 0.8f);
-            }
+        final float chaseDistance = 7f;
+        final float targetBias = 1.5f;
+        for (NetMessages.EnemyState enemyState : currentState.enemies) {
+            if (enemyState == null || !enemyState.active) continue;
+            if (enemyState.index < 0 || enemyState.index >= levelManager.getEnemies().size()) continue;
+            float dx = enemyState.x - listenerX;
+            float dy = enemyState.y - listenerY;
+            float distToLocal = (float) Math.sqrt(dx * dx + dy * dy);
+            if (!enemyState.chasing || distToLocal > chaseDistance) continue;
+            Enemy localEnemy = levelManager.getEnemies().get(enemyState.index);
+            if (!localEnemy.hasLineOfSightTo(localPlayer.getPosition())) continue;
+
+            float tx = enemyState.x - teammateX;
+            float ty = enemyState.y - teammateY;
+            float distToTeammate = (float) Math.sqrt(tx * tx + ty * ty);
+            boolean likelyChasingLocal = remotePlayer == null || distToLocal <= distToTeammate + targetBias;
+            if (!likelyChasingLocal) continue;
+
+            float chaseProximity = MathUtils.clamp(1f - (distToLocal / chaseDistance), 0f, 1f);
+            float intensity = 0.65f + chaseProximity * 0.35f;
             maxIntensity = Math.max(maxIntensity, intensity);
         }
         return MathUtils.clamp(maxIntensity, 0f, 1f);

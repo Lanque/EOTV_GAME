@@ -230,6 +230,7 @@ public class GameScreen implements Screen {
             && !missionBrief.isVisible() && !missionBrief.isInputBlocked())
             ? computeChaseMusicIntensity()
             : 0f;
+        soundManager.setGameplayMusicPaused(isPaused || developerMenu.isVisible() || isVictory || isGameOverState);
         soundManager.updateGameplayMusic(delta, chaseIntensity);
 
         worldRenderer.render(camera, player, null, stoneManager, true);
@@ -557,14 +558,14 @@ public class GameScreen implements Screen {
     private float computeChaseMusicIntensity() {
         if (player == null || levelManager == null) return 0f;
         float maxIntensity = 0f;
+        final float chaseDistance = 7f;
         for (Enemy enemy : levelManager.getEnemies()) {
             if (enemy == null || !enemy.isActive()) continue;
             float dist = enemy.getPosition().dst(player.getPosition());
-            float proximity = MathUtils.clamp(1f - (dist / 18f), 0f, 1f);
-            float intensity = proximity * 0.8f;
-            if (enemy.isChasing()) {
-                intensity = Math.max(intensity, 0.65f + (proximity * 0.35f));
-            }
+            if (!enemy.isChasing() || dist > chaseDistance) continue;
+            if (!enemy.hasLineOfSightTo(player.getPosition())) continue;
+            float chaseProximity = MathUtils.clamp(1f - (dist / chaseDistance), 0f, 1f);
+            float intensity = 0.65f + chaseProximity * 0.35f;
             maxIntensity = Math.max(maxIntensity, intensity);
         }
         return MathUtils.clamp(maxIntensity, 0f, 1f);

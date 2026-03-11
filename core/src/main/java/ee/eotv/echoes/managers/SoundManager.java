@@ -22,6 +22,7 @@ public class SoundManager implements Disposable {
     private Music gameplayChaseMusic;
     private float gameplayChaseBlend = 0f;
     private boolean gameplayMusicActive = false;
+    private boolean gameplayMusicPaused = false;
 
     private static final float CHASE_BLEND_IN_SPEED = 1.8f;
     private static final float CHASE_BLEND_OUT_SPEED = 0.9f;
@@ -196,6 +197,12 @@ public class SoundManager implements Disposable {
         applyGameplayMixVolumes();
     }
 
+    public void setGameplayMusicPaused(boolean paused) {
+        if (gameplayMusicPaused == paused) return;
+        gameplayMusicPaused = paused;
+        applyGameplayMixVolumes();
+    }
+
     public void stopGameplayMusic() {
         gameplayMusicActive = false;
         gameplayChaseBlend = 0f;
@@ -215,11 +222,12 @@ public class SoundManager implements Disposable {
     }
 
     private void applyGameplayMixVolumes() {
+        float pauseGain = gameplayMusicPaused ? 0f : 1f;
         if (gameplayAmbientMusic != null && gameplayAmbientMusic.isPlaying()) {
-            gameplayAmbientMusic.setVolume(scaleMusic(1f - gameplayChaseBlend));
+            gameplayAmbientMusic.setVolume(scaleMusic((1f - gameplayChaseBlend) * pauseGain));
         }
         if (gameplayChaseMusic != null && gameplayChaseMusic.isPlaying()) {
-            gameplayChaseMusic.setVolume(scaleMusic(gameplayChaseBlend));
+            gameplayChaseMusic.setVolume(scaleMusic(gameplayChaseBlend * pauseGain));
         }
     }
 

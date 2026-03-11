@@ -66,6 +66,7 @@ final class RoomStateAssembler {
             state.vy = enemy.body.getLinearVelocity().y;
             state.facingRight = enemy.body.getLinearVelocity().x >= 0;
             state.active = enemy.isActive();
+            state.chasing = enemy.isChasing();
             out[i] = state;
         }
         return out;

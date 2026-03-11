@@ -206,6 +206,11 @@ public class Enemy {
         return state == State.CHASE;
     }
 
+    public boolean hasLineOfSightTo(Vector2 target) {
+        if (!active || target == null) return false;
+        return hasLineOfSight(target);
+    }
+
     public void setActive(boolean isActive) {
         active = isActive;
         body.setActive(isActive);
