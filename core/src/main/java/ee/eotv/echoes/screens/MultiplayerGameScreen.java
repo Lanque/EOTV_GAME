@@ -127,6 +127,7 @@ public class MultiplayerGameScreen implements Screen {
         worldRenderer = new WorldRenderer(game.batch, levelManager);
 
         soundManager = new SoundManager();
+        soundManager.startGameplayMusic();
         trajectoryManager = new StoneManager(null, null, null);
         trajectoryManager.maxPower = maxPower;
         hud = new Hud();
@@ -183,6 +184,14 @@ public class MultiplayerGameScreen implements Screen {
             trajectoryManager.isCharging = false;
             trajectoryManager.currentPower = 0f;
         }
+
+        float chaseIntensity = (!isPaused && !isGameOver && !isVictory
+            && !missionBrief.isVisible() && !missionBrief.isInputBlocked())
+            ? computeChaseMusicIntensity()
+            : 0f;
+        soundManager.setGameplayMusicPaused(isPaused || developerMenu.isVisible() || isGameOver || isVictory);
+        soundManager.updateGameplayMusic(delta, chaseIntensity);
+
         worldRenderer.render(camera, localPlayer, remotePlayer, trajectoryManager, showTrajectory);
 
         hud.render(localPlayer, camera, sanityHint);
@@ -986,6 +995,38 @@ public class MultiplayerGameScreen implements Screen {
             default:
                 return 10f;
         }
+    }
+
+    private float computeChaseMusicIntensity() {
+        if (localPlayer == null || levelManager == null || currentState == null || currentState.enemies == null) return 0f;
+        float listenerX = localPlayer.getPosition().x;
+        float listenerY = localPlayer.getPosition().y;
+        float teammateX = remotePlayer != null ? remotePlayer.getPosition().x : listenerX;
+        float teammateY = remotePlayer != null ? remotePlayer.getPosition().y : listenerY;
+        float maxIntensity = 0f;
+        final float chaseDistance = 7f;
+        final float targetBias = 1.5f;
+        for (NetMessages.EnemyState enemyState : currentState.enemies) {
+            if (enemyState == null || !enemyState.active) continue;
+            if (enemyState.index < 0 || enemyState.index >= levelManager.getEnemies().size()) continue;
+            float dx = enemyState.x - listenerX;
+            float dy = enemyState.y - listenerY;
+            float distToLocal = (float) Math.sqrt(dx * dx + dy * dy);
+            if (!enemyState.chasing || distToLocal > chaseDistance) continue;
+            Enemy localEnemy = levelManager.getEnemies().get(enemyState.index);
+            if (!localEnemy.hasLineOfSightTo(localPlayer.getPosition())) continue;
+
+            float tx = enemyState.x - teammateX;
+            float ty = enemyState.y - teammateY;
+            float distToTeammate = (float) Math.sqrt(tx * tx + ty * ty);
+            boolean likelyChasingLocal = remotePlayer == null || distToLocal <= distToTeammate + targetBias;
+            if (!likelyChasingLocal) continue;
+
+            float chaseProximity = MathUtils.clamp(1f - (distToLocal / chaseDistance), 0f, 1f);
+            float intensity = 0.65f + chaseProximity * 0.35f;
+            maxIntensity = Math.max(maxIntensity, intensity);
+        }
+        return MathUtils.clamp(maxIntensity, 0f, 1f);
     }
 
     private void updateSanityEffects(float delta) {

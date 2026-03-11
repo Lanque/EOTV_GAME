@@ -142,6 +142,7 @@ public class NetMessages {
         public float vy;
         public boolean facingRight;
         public boolean active;
+        public boolean chasing;
     }
 
     public static class ItemState {
