@@ -71,6 +71,30 @@ Notes:
 
 ## Running the Game Locally
 
+## Using the Submission Zip
+
+If you received this project as `EchoesOfTheVoid_submission.zip`:
+
+1. Extract `EchoesOfTheVoid_submission.zip`.
+2. To inspect the code, open the extracted project folder in IntelliJ IDEA or another Java IDE.
+3. To run the client, extract `lwjgl3/build/distributions/lwjgl3-1.0.0.zip`.
+4. Start the client on Windows with:
+
+```powershell
+lwjgl3-1.0.0\bin\lwjgl3.bat
+```
+
+5. To run the dedicated server, extract `server/build/distributions/server-1.0.0.zip`.
+6. Start the server on Windows with:
+
+```powershell
+server-1.0.0\bin\server.bat
+```
+
+7. If needed, ensure Java 17 or newer is installed.
+
+The submission zip contains both the full source code and prebuilt runnable distributions.
+
 ### Prerequisites
 
 - Git
