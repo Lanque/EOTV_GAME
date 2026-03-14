@@ -101,6 +101,11 @@ The submission zip contains both the full source code and prebuilt runnable dist
 - Java 17 or newer
 - Gradle Wrapper is included in the repository (`gradlew` / `gradlew.bat`)
 
+Important:
+
+- if you downloaded the project as a zip from GitHub, the actual Gradle project may be inside a nested folder such as `iti0301-2026_eotv-main\iti0301-2026_eotv-main`;
+- always run `gradlew` commands from the folder that contains `settings.gradle`, `build.gradle`, and `gradlew.bat`.
+
 ### 1. Clone the Project
 
 ```bash
@@ -108,11 +113,18 @@ git clone <repo-url>
 cd iti0301-2026_eotv
 ```
 
+If you downloaded the repository as a zip instead of cloning it, first move into the inner project directory if needed:
+
+```powershell
+cd .\iti0301-2026_eotv-main
+```
+
 ### 2. Build and Run the Server
 
 Windows:
 
 ```powershell
+cd C:\path\to\project
 .\gradlew.bat server:jar
 java -jar server\build\libs\EchoesOfTheVoid-server.jar
 ```
@@ -120,6 +132,7 @@ java -jar server\build\libs\EchoesOfTheVoid-server.jar
 macOS / Linux:
 
 ```bash
+cd /path/to/project
 ./gradlew server:jar
 java -jar server/build/libs/EchoesOfTheVoid-server.jar
 ```
@@ -136,6 +149,7 @@ If the server fails to start because the port is already in use, another server 
 Windows:
 
 ```powershell
+cd C:\path\to\project
 .\gradlew.bat lwjgl3:jar
 java -jar lwjgl3\build\libs\EchoesOfTheVoid-1.0.0.jar
 ```
@@ -143,6 +157,7 @@ java -jar lwjgl3\build\libs\EchoesOfTheVoid-1.0.0.jar
 macOS / Linux:
 
 ```bash
+cd /path/to/project
 ./gradlew lwjgl3:jar
 java -jar lwjgl3/build/libs/EchoesOfTheVoid-1.0.0.jar
 ```
@@ -152,12 +167,14 @@ For development, you can also launch the client directly with Gradle:
 Windows:
 
 ```powershell
+cd C:\path\to\project
 .\gradlew.bat lwjgl3:run
 ```
 
 macOS / Linux:
 
 ```bash
+cd /path/to/project
 ./gradlew lwjgl3:run
 ```
 
