@@ -13,6 +13,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
@@ -789,21 +790,23 @@ public class MultiplayerGameScreen implements Screen {
             }
         });
 
-        TextButton saveBtn = new TextButton("SAVE", skin);
+        TextButton saveBtn = new TextButton("SAVE (SP ONLY)", skin);
         saveBtn.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
             }
         });
+        saveBtn.setDisabled(true);
+        saveBtn.setTouchable(Touchable.disabled);
 
-        TextButton loadBtn = new TextButton("LOAD", skin);
+        TextButton loadBtn = new TextButton("LOAD (SP ONLY)", skin);
         loadBtn.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
             }
         });
+        loadBtn.setDisabled(true);
+        loadBtn.setTouchable(Touchable.disabled);
 
         TextButton exitBtn = new TextButton("EXIT TO MENU", skin);
         exitBtn.addListener(new ClickListener() {
