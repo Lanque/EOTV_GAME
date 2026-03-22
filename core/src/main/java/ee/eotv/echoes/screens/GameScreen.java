@@ -81,6 +81,7 @@ public class GameScreen implements Screen {
     private final SanitySystem sanitySystem = new SanitySystem();
     private final Hud.SanityHint sanityHint = new Hud.SanityHint();
     private static final int INTRO_PAGE_COUNT = 3;
+    private boolean objectiveAutosaveTriggered = false;
 
     public GameScreen(Main game, boolean loadFromSave) {
         this(game, loadFromSave, GameLevelRegistry.getFirstLevelIndex());
@@ -132,8 +133,9 @@ public class GameScreen implements Screen {
         developerMenu = new DeveloperMenuOverlay(stage, skin, this::handleDeveloperAction);
 
         if (loadFromSave && SaveManager.hasSave()) {
-            SaveManager.loadGame(player);
+            SaveManager.loadGame(player, levelManager);
             missionBrief.hideNow();
+            objectiveAutosaveTriggered = levelManager.areAllObjectivesCompleted();
         }
     }
 
@@ -177,6 +179,7 @@ public class GameScreen implements Screen {
                 levelManager.update(delta);
 
                 levelManager.checkObjectiveCompletion();
+                maybeAutosaveObjectiveCompletion();
 
                 stoneManager.update(delta);
 
@@ -194,7 +197,6 @@ public class GameScreen implements Screen {
                             soundManager.playCollectAt(item.getPosition().x, item.getPosition().y,
                                 player.getPosition().x, player.getPosition().y, 0.7f, 9f);
                             item.collect();
-                            itemIter.remove();
                         }
                     }
                 }
@@ -269,7 +271,7 @@ public class GameScreen implements Screen {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 soundManager.playClick();
-                SaveManager.saveGame(player, levelIndex);
+                saveProgress();
             }
         });
 
@@ -281,6 +283,14 @@ public class GameScreen implements Screen {
                     soundManager.playClick();
                     game.setScreen(new GameScreen(game, true, SaveManager.getSavedLevelIndex()));
                 }
+            }
+        });
+        final TextButton clearSaveBtn = new TextButton("DELETE SAVE", skin);
+        clearSaveBtn.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                soundManager.playClick();
+                SaveManager.clearSave();
             }
         });
         TextButton settingsBtn = new TextButton("SETTINGS", skin);
@@ -304,6 +314,7 @@ public class GameScreen implements Screen {
         menuTable.add(resumeBtn).width(200).height(50).pad(10).row();
         menuTable.add(saveBtn).width(200).height(50).pad(10).row();
         menuTable.add(loadBtn).width(200).height(50).pad(10).row();
+        menuTable.add(clearSaveBtn).width(200).height(50).pad(10).row();
         menuTable.add(settingsBtn).width(200).height(50).pad(10).row();
         menuTable.add(exitBtn).width(200).height(50).pad(10);
         stage.addActor(menuTable);
@@ -583,6 +594,7 @@ public class GameScreen implements Screen {
         if (GameLevelRegistry.hasNextLevel(levelIndex)) {
             GameScreen nextScreen = new GameScreen(game, false, levelIndex + 1);
             nextScreen.applyCarryoverFrom(player);
+            nextScreen.saveProgress();
             game.setScreen(nextScreen);
             return;
         }
@@ -602,6 +614,20 @@ public class GameScreen implements Screen {
         player.setFlashlightCharge(previousPlayer.getFlashlightCharge());
         player.setLightOn(previousPlayer.isLightOn);
         player.setInfiniteFlashlight(previousPlayer.isInfiniteFlashlight());
+    }
+
+    private void saveProgress() {
+        SaveManager.saveGame(player, levelIndex, levelManager);
+    }
+
+    private void maybeAutosaveObjectiveCompletion() {
+        boolean objectivesCompleted = levelManager.areAllObjectivesCompleted();
+        if (!objectiveAutosaveTriggered && objectivesCompleted) {
+            saveProgress();
+            objectiveAutosaveTriggered = true;
+        } else if (!objectivesCompleted) {
+            objectiveAutosaveTriggered = false;
+        }
     }
 
 

@@ -515,6 +515,75 @@ public class LevelManager {
         soundPlates.add(new SoundPlate(x, y, width, height));
     }
 
+    public void applyPersistenceState(boolean[] itemActiveStates,
+                                      boolean[] doorOpenStates,
+                                      boolean[] generatorRepairedStates,
+                                      float[] generatorProgressStates,
+                                      boolean[] leverActivatedStates,
+                                      float[] leverProgressStates,
+                                      boolean[] soundPlateActivatedStates,
+                                      boolean exitUnlockedState) {
+        if (itemActiveStates != null) {
+            int limit = Math.min(itemActiveStates.length, items.size());
+            for (int i = 0; i < limit; i++) {
+                items.get(i).setActive(itemActiveStates[i]);
+            }
+        }
+
+        if (doorOpenStates != null) {
+            int limit = Math.min(doorOpenStates.length, doors.size());
+            for (int i = 0; i < limit; i++) {
+                if (doorOpenStates[i]) {
+                    doors.get(i).open();
+                }
+            }
+        }
+
+        if (generatorRepairedStates != null || generatorProgressStates != null) {
+            int limit = generators.size();
+            for (int i = 0; i < limit; i++) {
+                Generator generator = generators.get(i);
+                boolean repaired = generatorRepairedStates != null
+                    && i < generatorRepairedStates.length
+                    && generatorRepairedStates[i];
+                float progress = generatorProgressStates != null && i < generatorProgressStates.length
+                    ? generatorProgressStates[i]
+                    : 0f;
+                generator.setRepaired(repaired);
+                if (!repaired) {
+                    generator.setRepairProgress(progress);
+                }
+            }
+        }
+
+        if (leverActivatedStates != null || leverProgressStates != null) {
+            int limit = levers.size();
+            for (int i = 0; i < limit; i++) {
+                Lever lever = levers.get(i);
+                boolean activated = leverActivatedStates != null
+                    && i < leverActivatedStates.length
+                    && leverActivatedStates[i];
+                float progress = leverProgressStates != null && i < leverProgressStates.length
+                    ? leverProgressStates[i]
+                    : 0f;
+                lever.setActivated(activated);
+                if (!activated) {
+                    lever.setProgress(progress);
+                }
+            }
+        }
+
+        if (soundPlateActivatedStates != null) {
+            int limit = Math.min(soundPlateActivatedStates.length, soundPlates.size());
+            for (int i = 0; i < limit; i++) {
+                soundPlates.get(i).setActivated(soundPlateActivatedStates[i]);
+            }
+        }
+
+        setExitUnlocked(exitUnlockedState);
+        checkObjectiveCompletion();
+    }
+
     public ArrayList<Item>      getItems()          { return items; }
     public ArrayList<Door>      getDoors()           { return doors; }
     public ArrayList<Enemy>     getEnemies()         { return enemies; }
