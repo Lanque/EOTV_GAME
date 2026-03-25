@@ -57,11 +57,15 @@ public class NetMessages {
 
     public static class CreateLobbyRequest {
         public Role preferredRole;
+        public int requestedLobbyId;
     }
 
     public static class JoinLobbyRequest {
         public int lobbyId;
         public Role preferredRole;
+    }
+
+    public static class LeaveLobbyRequest {
     }
 
     public static class LobbyJoinedResponse {

@@ -21,6 +21,14 @@ public class NetworkClient {
     private volatile boolean disconnected = false;
 
     public void connect(String host) throws IOException {
+        disconnected = false;
+        joinResponse = null;
+        lobbyResponse = null;
+        startGame = null;
+        latestWorldState = null;
+        echoEvents.clear();
+        stoneFlightEvents.clear();
+        soundEvents.clear();
         Network.register(client.getKryo());
         client.start();
         client.addListener(new Listener() {
@@ -83,8 +91,13 @@ public class NetworkClient {
     }
 
     public void createLobby(Player.Role preferredRole) {
+        createLobby(preferredRole, 0);
+    }
+
+    public void createLobby(Player.Role preferredRole, int requestedLobbyId) {
         NetMessages.CreateLobbyRequest req = new NetMessages.CreateLobbyRequest();
         req.preferredRole = Player.toNetRole(preferredRole);
+        req.requestedLobbyId = Math.max(0, requestedLobbyId);
         client.sendTCP(req);
     }
 
@@ -108,6 +121,9 @@ public class NetworkClient {
     }
 
     public void stop() {
+        if (client.isConnected()) {
+            client.sendTCP(new NetMessages.LeaveLobbyRequest());
+        }
         client.stop();
     }
 }

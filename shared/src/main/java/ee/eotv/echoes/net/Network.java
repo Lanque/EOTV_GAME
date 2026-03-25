@@ -11,6 +11,7 @@ public class Network {
         kryo.register(NetMessages.JoinResponse.class);
         kryo.register(NetMessages.CreateLobbyRequest.class);
         kryo.register(NetMessages.JoinLobbyRequest.class);
+        kryo.register(NetMessages.LeaveLobbyRequest.class);
         kryo.register(NetMessages.LobbyJoinedResponse.class);
         kryo.register(NetMessages.StartGame.class);
         kryo.register(NetMessages.InputState.class);
