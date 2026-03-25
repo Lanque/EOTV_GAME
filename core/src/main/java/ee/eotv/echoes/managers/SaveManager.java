@@ -9,6 +9,7 @@ import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.SoundPlate;
+import ee.eotv.echoes.util.GameLog;
 import ee.eotv.echoes.world.GameLevelRegistry;
 import ee.eotv.echoes.world.LevelManager;
 
@@ -17,6 +18,7 @@ import java.util.Date;
 import java.util.Locale;
 
 public class SaveManager {
+    private static final String LOG_SOURCE = "SaveManager";
     private static final String PREFS_NAME = "EchoesSave";
     private static final String SAVE_DATA_KEY = "saveData";
     private static final int SAVE_VERSION = 2;
@@ -36,11 +38,7 @@ public class SaveManager {
         prefs.putString(SAVE_DATA_KEY, JSON.toJson(saveData));
         prefs.flush();
 
-        System.out.println(
-            "GAME SAVED: X=" + player.getPosition().x
-                + ", Y=" + player.getPosition().y
-                + ", LEVEL=" + saveData.levelIndex
-        );
+        GameLog.info(LOG_SOURCE, "Game saved at level " + saveData.levelIndex + ".");
     }
 
     public static void loadGame(Player player) {
@@ -50,25 +48,25 @@ public class SaveManager {
     public static boolean loadGame(Player player, LevelManager levelManager) {
         SaveData saveData = readSaveData();
         if (saveData == null || saveData.player == null) {
-            System.out.println("No compatible save found!");
+            GameLog.warn(LOG_SOURCE, "No compatible save found.");
             return false;
         }
 
         PlayerData playerData = saveData.player;
-        float sanity = playerData.sanity != null ? playerData.sanity : player.maxSanity;
-        float stamina = playerData.stamina != null ? playerData.stamina : player.maxStamina;
+        float sanity = playerData.sanity != null ? playerData.sanity : player.getMaxSanity();
+        float stamina = playerData.stamina != null ? playerData.stamina : player.getMaxStamina();
         float flashlightCharge = playerData.flashlightCharge != null
             ? playerData.flashlightCharge
             : player.getFlashlightCharge();
-        boolean lightOn = playerData.lightOn != null ? playerData.lightOn : player.isLightOn;
+        boolean lightOn = playerData.lightOn != null ? playerData.lightOn : player.isLightOn();
         boolean infiniteFlashlight = playerData.infiniteFlashlight != null
             ? playerData.infiniteFlashlight
             : player.isInfiniteFlashlight();
 
         player.setPosition(playerData.posX, playerData.posY);
-        player.ammo = playerData.ammo;
-        player.hasKeycard = playerData.hasKeycard;
-        player.stamina = stamina;
+        player.setAmmo(playerData.ammo);
+        player.setHasKeycard(playerData.hasKeycard);
+        player.setStamina(stamina);
         player.setSanity(sanity);
         player.setFlashlightCharge(flashlightCharge);
         player.setLightOn(lightOn);
@@ -87,7 +85,7 @@ public class SaveManager {
             );
         }
 
-        System.out.println("GAME LOADED!");
+        GameLog.info(LOG_SOURCE, "Game loaded.");
         return true;
     }
 
@@ -124,12 +122,12 @@ public class SaveManager {
         PlayerData playerData = new PlayerData();
         playerData.posX = player.getPosition().x;
         playerData.posY = player.getPosition().y;
-        playerData.ammo = player.ammo;
-        playerData.hasKeycard = player.hasKeycard;
+        playerData.ammo = player.getAmmo();
+        playerData.hasKeycard = player.hasKeycard();
         playerData.sanity = player.getSanity();
-        playerData.stamina = player.stamina;
+        playerData.stamina = player.getStamina();
         playerData.flashlightCharge = player.getFlashlightCharge();
-        playerData.lightOn = player.isLightOn;
+        playerData.lightOn = player.isLightOn();
         playerData.infiniteFlashlight = player.isInfiniteFlashlight();
         saveData.player = playerData;
 
@@ -189,7 +187,7 @@ public class SaveManager {
             }
             return saveData;
         } catch (Exception e) {
-            System.err.println("Failed to parse save data: " + e.getMessage());
+            GameLog.error(LOG_SOURCE, "Failed to parse save data", e);
             return null;
         }
     }

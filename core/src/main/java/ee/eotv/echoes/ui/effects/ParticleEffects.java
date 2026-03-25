@@ -320,7 +320,7 @@ public class ParticleEffects {
 
     private void spawnFlashlightDust(Player player, boolean localPlayer, float delta) {
         float accumulator = localPlayer ? flashlightDustLocalAccumulator : flashlightDustRemoteAccumulator;
-        boolean canSpawn = player != null && player.canUseFlashlight() && player.isLightOn;
+        boolean canSpawn = player != null && player.canUseFlashlight() && player.isLightOn();
         if (!canSpawn) {
             if (localPlayer) flashlightDustLocalAccumulator = Math.min(accumulator, 1f);
             else flashlightDustRemoteAccumulator = Math.min(accumulator, 1f);
@@ -354,14 +354,14 @@ public class ParticleEffects {
 
     private void spawnFootDust(Player player, boolean localPlayer, float delta) {
         float accumulator = localPlayer ? footDustLocalAccumulator : footDustRemoteAccumulator;
-        boolean canSpawn = player != null && player.isMoving && !player.isDowned();
+        boolean canSpawn = player != null && player.isMoving() && !player.isDowned();
         if (!canSpawn) {
             if (localPlayer) footDustLocalAccumulator = Math.min(accumulator, 1f);
             else footDustRemoteAccumulator = Math.min(accumulator, 1f);
             return;
         }
 
-        float rate = player.isRunning ? 13f : 8f;
+        float rate = player.isRunning() ? 13f : 8f;
         accumulator += delta * rate;
         while (accumulator >= 1f) {
             accumulator -= 1f;

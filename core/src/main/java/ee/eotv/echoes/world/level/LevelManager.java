@@ -1,0 +1,455 @@
+package ee.eotv.echoes.world;
+
+import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.maps.MapLayer;
+import com.badlogic.gdx.maps.objects.RectangleMapObject;
+import com.badlogic.gdx.maps.tiled.renderers.OrthogonalTiledMapRenderer;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.maps.tiled.TiledMap;
+import com.badlogic.gdx.maps.tiled.TmxMapLoader;
+import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.physics.box2d.*;
+import box2dLight.PointLight;
+import box2dLight.RayHandler;
+import ee.eotv.echoes.entities.*;
+import ee.eotv.echoes.util.GameLog;
+
+import java.util.ArrayList;
+
+public class LevelManager {
+    private static final String LOG_SOURCE = "LevelManager";
+    private static final float FIXED_STEP = 1f / 60f;
+    private static final float MAX_FRAME_DELTA = 0.25f;
+    private static final String DEFAULT_ASSET_MAP_PATH =
+        GameLevelRegistry.getAssetPath(GameLevelRegistry.getFirstLevelIndex());
+    private static final String DEFAULT_FILE_MAP_PATH =
+        GameLevelRegistry.getFilePath(GameLevelRegistry.getFirstLevelIndex());
+
+    private World world;
+    private RayHandler rayHandler;
+    private WorldContactListener contactListener;
+    private final LevelEchoSystem echoSystem = new LevelEchoSystem();
+    private final LevelPersistenceApplier persistenceApplier = new LevelPersistenceApplier();
+    private ArrayList<PointLight> activeEchoes = new ArrayList<>();
+    private ArrayList<Float> activeEchoTimers = new ArrayList<>();
+    private ArrayList<Float> activeEchoBaseAlphas = new ArrayList<>();
+    private static final float FOOTSTEP_ECHO_HOLD_TIME = 0.10f;
+    private static final float FOOTSTEP_ECHO_FADE_TIME = 0.55f;
+    private ArrayList<PointLight> stoneEchoes = new ArrayList<>();
+    private ArrayList<Float>      stoneEchoTimers = new ArrayList<>();
+    private ArrayList<Float>      stoneEchoBaseAlphas = new ArrayList<>();
+    private static final float    STONE_ECHO_HOLD_TIME = 0.80f;  // seconds at full brightness
+    private static final float    STONE_ECHO_FADE_TIME = 0.45f;  // seconds to fade out after hold
+
+    private boolean lightingEnabled = true;
+
+    private ArrayList<Item> items = new ArrayList<>();
+    private ArrayList<Door> doors = new ArrayList<>();
+    private ArrayList<Enemy> enemies = new ArrayList<>();
+    private ArrayList<Generator> generators = new ArrayList<>();
+    private ArrayList<Lever> levers = new ArrayList<>();
+    private ArrayList<SoundPlate> soundPlates = new ArrayList<>();
+    private ArrayList<Rectangle> sanitySafeZones = new ArrayList<>();
+    private boolean hasExplicitSafeZones = false;
+    private OrthogonalTiledMapRenderer mapRenderer;
+
+    private ExitZone exitZone;
+    private Door exitDoor;
+    private boolean exitUnlocked = false;
+
+    private float playerSpawnX = 5f;
+    private float playerSpawnY = 5f;
+    private final String assetMapPath;
+    private final String fileMapPath;
+
+    private TiledMap map;
+    private float physicsAccumulator = 0f;
+
+    public LevelManager() {
+        this(DEFAULT_ASSET_MAP_PATH, DEFAULT_FILE_MAP_PATH, true);
+    }
+
+    public World getWorld() {
+        return world;
+    }
+
+    public RayHandler getRayHandler() {
+        return rayHandler;
+    }
+
+    public WorldContactListener getContactListener() {
+        return contactListener;
+    }
+
+    public void renderMap(OrthographicCamera camera) {
+        if (mapRenderer == null || map == null) {
+            GameLog.warn(LOG_SOURCE, "Skipping map render because renderer or map is missing.");
+            return;
+        }
+
+        mapRenderer.setView(camera);
+
+        int[] layers = new int[4];
+        int layerCount = 0;
+
+        for (int i = 0; i < map.getLayers().getCount(); i++) {
+            String name = map.getLayers().get(i).getName();
+            if (name.equals("floor") || name.equals("wall") ||
+                name.equals("dungeon") || name.equals("doors")) {
+                layers[layerCount++] = i;
+            }
+        }
+
+        if (layerCount > 0) {
+            int[] finalLayers = new int[layerCount];
+            System.arraycopy(layers, 0, finalLayers, 0, layerCount);
+            mapRenderer.render(finalLayers);
+        } else {
+            mapRenderer.render();
+        }
+    }
+
+    public LevelManager(boolean enableLighting) {
+        this(DEFAULT_ASSET_MAP_PATH, DEFAULT_FILE_MAP_PATH, enableLighting);
+    }
+
+    public LevelManager(String assetMapPath) {
+        this(assetMapPath, resolveFilePath(assetMapPath), true);
+    }
+
+    public LevelManager(String assetMapPath, String fileMapPath, boolean enableLighting) {
+        world = new World(new Vector2(0, 0), true);
+        contactListener = new WorldContactListener();
+        world.setContactListener(contactListener);
+        this.assetMapPath = assetMapPath;
+        this.fileMapPath = fileMapPath;
+
+        lightingEnabled = enableLighting;
+
+        if (enableLighting) {
+            // CLIENT: load with full graphics via libGDX (handles Y-flip automatically)
+            try {
+                map = new TmxMapLoader().load(this.assetMapPath);
+            } catch (Exception e) {
+                GameLog.error(LOG_SOURCE, "Failed to load map " + this.assetMapPath, e);
+                throw new IllegalStateException("Failed to load map: " + this.assetMapPath, e);
+            }
+
+            mapRenderer = new OrthogonalTiledMapRenderer(map, 1 / 32f);
+            GameLog.debug(LOG_SOURCE, "Created tiled map renderer with unit scale 1/32.");
+
+            rayHandler = new RayHandler(world);
+            RayHandler.useDiffuseLight(true);
+            RayHandler.setGammaCorrection(true);
+            // Keep unlit areas fully black for consistent gameplay visibility across displays.
+            rayHandler.setAmbientLight(0f, 0f, 0f, 0f);
+            rayHandler.setShadows(true);
+
+            loadWalls();
+            loadSpawns();
+            loadSanityZonesClient();
+            if (!hasExplicitSafeZones) addFallbackSafeZone();
+        } else {
+            // Server uses lightweight TMX parsing without graphical resources.
+            loadServerMap(this.fileMapPath);
+            if (!hasExplicitSafeZones) addFallbackSafeZone();
+        }
+    }
+
+    private static String resolveFilePath(String assetMapPath) {
+        if (assetMapPath == null || assetMapPath.isEmpty()) {
+            return DEFAULT_FILE_MAP_PATH;
+        }
+        if (assetMapPath.startsWith("maps/")) {
+            return "assets/" + assetMapPath;
+        }
+        return assetMapPath;
+    }
+
+    private void loadServerMap(String path) {
+        new ServerMapLoader(assetMapPath, fileMapPath).load(path, this);
+    }
+
+    private void loadSpawns() {
+        new LevelSpawnLoader().load(map, this);
+    }
+
+    private void loadWalls() {
+        MapLayer layer = map.getLayers().get("Walls");
+        if (layer == null) {
+            GameLog.warn(LOG_SOURCE, "'Walls' layer not found in map.");
+            return;
+        }
+
+        int wallCount = 0;
+        for (RectangleMapObject obj : layer.getObjects().getByType(RectangleMapObject.class)) {
+            Rectangle r = obj.getRectangle();
+            createWall(r.x / 32f, r.y / 32f, r.width / 32f, r.height / 32f);
+            wallCount++;
+        }
+        GameLog.debug(LOG_SOURCE, "Loaded " + wallCount + " walls.");
+    }
+
+    private void loadSanityZonesClient() {
+        if (map == null) return;
+        MapLayer layer = map.getLayers().get("SanityZones");
+        if (layer == null) return;
+        for (RectangleMapObject obj : layer.getObjects().getByType(RectangleMapObject.class)) {
+            Rectangle r = obj.getRectangle();
+            sanitySafeZones.add(new Rectangle(r.x / 32f, r.y / 32f, r.width / 32f, r.height / 32f));
+            hasExplicitSafeZones = true;
+        }
+    }
+
+    private void addFallbackSafeZone() {
+        float size = 5.0f;
+        sanitySafeZones.add(new Rectangle(playerSpawnX - size * 0.5f, playerSpawnY - size * 0.5f, size, size));
+    }
+
+    void addSafeZone(float x, float y, float width, float height) {
+        sanitySafeZones.add(new Rectangle(x, y, width, height));
+        hasExplicitSafeZones = true;
+    }
+
+    void addDoor(Door door) {
+        doors.add(door);
+    }
+
+    void setExitZone(ExitZone exitZone) {
+        this.exitZone = exitZone;
+    }
+
+    void setExitDoor(Door exitDoor) {
+        this.exitDoor = exitDoor;
+    }
+
+    void setPlayerSpawn(float playerSpawnX, float playerSpawnY) {
+        this.playerSpawnX = playerSpawnX;
+        this.playerSpawnY = playerSpawnY;
+    }
+
+    public boolean isInSafeZone(float x, float y) {
+        for (Rectangle r : sanitySafeZones) {
+            if (r.contains(x, y)) return true;
+        }
+        return false;
+    }
+
+    public void spawnItem(Item.Type type, float x, float y) {
+        items.add(new Item(type, x, y));
+    }
+
+    public void spawnDoor(float x, float y) {
+        doors.add(new Door(world, x, y));
+    }
+
+    public void spawnEnemy(float x, float y) {
+        enemies.add(new Enemy(world, x, y));
+    }
+
+    public void spawnGenerator(float x, float y) {
+        generators.add(new Generator(x, y));
+    }
+
+    public void spawnLever(float x, float y) {
+        levers.add(new Lever(x, y));
+    }
+
+    public void spawnSoundPlate(float x, float y, float width, float height) {
+        soundPlates.add(new SoundPlate(x, y, width, height));
+    }
+
+    public void alertEnemies(float x, float y, float radius) {
+        alertEnemies(x, y, radius, 0f);
+    }
+
+    public void alertEnemies(float x, float y, float radius, float aggroDuration) {
+        if (radius <= 0f) {
+            return;
+        }
+
+        float radiusSquared = radius * radius;
+        for (Enemy enemy : enemies) {
+            if (enemy == null || !enemy.isActive()) {
+                continue;
+            }
+            if (enemy.getPosition().dst2(x, y) > radiusSquared) {
+                continue;
+            }
+            enemy.investigate(x, y);
+            if (aggroDuration > 0f) {
+                enemy.triggerAggro(aggroDuration);
+            }
+        }
+    }
+
+    public void applyPersistenceState(boolean[] itemActiveStates,
+                                      boolean[] doorOpenStates,
+                                      boolean[] generatorRepairedStates,
+                                      float[] generatorProgressStates,
+                                      boolean[] leverActivatedStates,
+                                      float[] leverProgressStates,
+                                      boolean[] soundPlateActivatedStates,
+                                      boolean exitUnlockedState) {
+        persistenceApplier.apply(
+            this,
+            itemActiveStates,
+            doorOpenStates,
+            generatorRepairedStates,
+            generatorProgressStates,
+            leverActivatedStates,
+            leverProgressStates,
+            soundPlateActivatedStates,
+            exitUnlockedState
+        );
+    }
+
+    public ArrayList<Item>      getItems()          { return items; }
+    public ArrayList<Door>      getDoors()           { return doors; }
+    public ArrayList<Enemy>     getEnemies()         { return enemies; }
+    public ArrayList<Generator> getGenerators()      { return generators; }
+    public ArrayList<Lever>     getLevers()          { return levers; }
+    public ArrayList<SoundPlate> getSoundPlates()    { return soundPlates; }
+    public ExitZone             getExitZone()        { return exitZone; }
+    public Door                 getExitDoor()        { return exitDoor; }
+    public boolean              isExitUnlocked()     { return exitUnlocked; }
+    public boolean              isLightingEnabled()  { return lightingEnabled; }
+    public void                 setLightingEnabled(boolean e) { lightingEnabled = e; }
+
+    public float   getPlayerSpawnX()        { return playerSpawnX; }
+    public float   getPlayerSpawnY()        { return playerSpawnY; }
+    public Vector2 getPlayerSpawnPosition() { return new Vector2(playerSpawnX, playerSpawnY); }
+
+    public void checkGeneratorCompletion() {
+        checkObjectiveCompletion();
+    }
+
+    public void checkObjectiveCompletion() {
+        if (areAllObjectivesCompleted() && !exitUnlocked) {
+            setExitUnlocked(true);
+            GameLog.info(LOG_SOURCE, "All objectives completed. Exit unlocked.");
+        }
+    }
+
+    void createWall(float x, float y, float w, float h) {
+        BodyDef bdef = new BodyDef();
+        bdef.type = BodyDef.BodyType.StaticBody;
+        bdef.position.set(x + w / 2f, y + h / 2f);
+        Body body = world.createBody(bdef);
+        PolygonShape shape = new PolygonShape();
+        shape.setAsBox(w / 2f, h / 2f);
+        body.createFixture(shape, 0);
+        shape.dispose();
+    }
+
+    public void update(float delta) {
+        float frameDelta = Math.min(delta, MAX_FRAME_DELTA);
+        physicsAccumulator += frameDelta;
+        while (physicsAccumulator >= FIXED_STEP) {
+            world.step(FIXED_STEP, 6, 2);
+            physicsAccumulator -= FIXED_STEP;
+        }
+        if (rayHandler != null) {
+            echoSystem.update(delta, activeEchoes, activeEchoTimers, activeEchoBaseAlphas,
+                stoneEchoes, stoneEchoTimers, stoneEchoBaseAlphas);
+        }
+    }
+
+    public void dispose() {
+        echoSystem.dispose(activeEchoes, activeEchoTimers, activeEchoBaseAlphas,
+            stoneEchoes, stoneEchoTimers, stoneEchoBaseAlphas, enemies);
+
+        if (rayHandler != null) rayHandler.dispose();
+        if (mapRenderer != null) mapRenderer.dispose();
+        if (map != null) map.dispose();
+        if (world != null) world.dispose();
+    }
+
+    // Called for footstep echoes and appears briefly with no trail.
+    public void addEcho(float x, float y, float radius, Color color) {
+        echoSystem.addFootstepEcho(rayHandler, lightingEnabled, x, y, radius, color,
+            activeEchoes, activeEchoTimers, activeEchoBaseAlphas);
+    }
+
+    public void addStoneEcho(float x, float y, float radius, Color color) {
+        echoSystem.addStoneEcho(rayHandler, lightingEnabled, x, y, radius, color,
+            stoneEchoes, stoneEchoTimers, stoneEchoBaseAlphas);
+    }
+
+    public void updateClient(float delta) {
+        update(delta);
+    }
+
+    public boolean areAllGeneratorsRepaired() {
+        if (generators.isEmpty()) return true;
+        for (Generator g : generators) {
+            if (!g.isRepaired()) return false;
+        }
+        return true;
+    }
+
+    public boolean areAllSoundPlatesActivated() {
+        if (soundPlates.isEmpty()) return true;
+        for (SoundPlate plate : soundPlates) {
+            if (!plate.isActivated()) return false;
+        }
+        return true;
+    }
+
+    public boolean areAllLeversActivated() {
+        if (levers.isEmpty()) return true;
+        for (Lever lever : levers) {
+            if (!lever.isActivated()) return false;
+        }
+        return true;
+    }
+
+    public boolean areAllObjectivesCompleted() {
+        return areAllGeneratorsRepaired() && areAllSoundPlatesActivated() && areAllLeversActivated();
+    }
+
+    public boolean registerSoundPlatePulse(float x, float y, float radius) {
+        boolean activatedAny = false;
+        for (SoundPlate plate : soundPlates) {
+            if (plate.tryActivate(x, y, radius)) {
+                activatedAny = true;
+            }
+        }
+        if (activatedAny) {
+            checkObjectiveCompletion();
+        }
+        return activatedAny;
+    }
+
+    public void repairAllGenerators() {
+        for (Generator generator : generators) {
+            generator.setRepaired(true);
+            generator.setRepairProgress(0f);
+        }
+        checkObjectiveCompletion();
+    }
+
+    public void activateAllLevers() {
+        for (Lever lever : levers) {
+            lever.setActivated(true);
+            lever.setProgress(0f);
+        }
+        checkObjectiveCompletion();
+    }
+
+    public void activateAllSoundPlates() {
+        for (SoundPlate plate : soundPlates) {
+            plate.setActivated(true);
+        }
+        checkObjectiveCompletion();
+    }
+
+    public void setExitUnlocked(boolean unlocked) {
+        exitUnlocked = unlocked;
+        if (unlocked && exitDoor != null && !exitDoor.isOpen()) {
+            exitDoor.open();
+        }
+    }
+}
+

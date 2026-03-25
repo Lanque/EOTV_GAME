@@ -50,22 +50,22 @@ public class Player {
 
     private float walkSpeed = 4.0f;
     private float runSpeed = 8.0f;
-    public boolean isRunning = false;
-    public boolean isMoving = false;
-    public boolean isLightOn = true;
+    private boolean isRunning = false;
+    private boolean isMoving = false;
+    private boolean isLightOn = true;
     private Role role = Role.ALL;
     private ActionListener actionListener;
 
     // Stamina and sanity
-    public float maxStamina = 100f;
-    public float stamina = 100f;
+    private float maxStamina = 100f;
+    private float stamina = 100f;
     private boolean isExhausted = false;
-    public float maxSanity = 100f;
+    private float maxSanity = 100f;
     private float sanity = 100f;
 
     // Inventory
-    public int ammo = 3;
-    public boolean hasKeycard = false;
+    private int ammo = 3;
+    private boolean hasKeycard = false;
 
     private float stepTimer = 0;
     private float maxFlashlightCharge = 100f;
@@ -195,79 +195,78 @@ public class Player {
 
     public void collectItem(Item item) {
         if (item.getType() == Item.Type.STONE) {
-            ammo++;
+            addAmmo(1);
         } else if (item.getType() == Item.Type.KEYCARD) {
-            hasKeycard = true;
+            setHasKeycard(true);
         }
     }
 
-    public void update(float delta, LevelManager lm, Camera camera, SoundManager sm) {
-        handleInput(camera, delta, sm, lm);
+    public void update(float delta, LevelManager levelManager, Camera camera, SoundManager soundManager) {
+        handleInput(camera, delta, soundManager, levelManager);
 
         isMoving = body.getLinearVelocity().len() > 0.1f;
-        updateMovementEffects(delta, lm, sm);
+        updateMovementEffects(delta, levelManager, soundManager);
     }
 
-    private void handleInput(Camera camera, float delta, SoundManager sm, LevelManager lm) {
+    private void handleInput(Camera camera, float delta, SoundManager soundManager, LevelManager levelManager) {
         boolean toggleLight = KeybindManager.isJustPressed(KeybindManager.Action.TOGGLE_FLASHLIGHT);
-        applyInput(buildInputFromDevice(camera, toggleLight), delta, sm, lm);
+        applyInput(buildInputFromDevice(camera, toggleLight), delta, soundManager, levelManager);
     }
 
-    public void updateFromInput(float delta, PlayerInput input, SoundManager sm, LevelManager lm) {
-        applyInput(input, delta, sm, lm);
+    public void updateFromInput(float delta, PlayerInput input, SoundManager soundManager, LevelManager levelManager) {
+        applyInput(input, delta, soundManager, levelManager);
         isMoving = body.getLinearVelocity().len() > 0.1f;
-        updateMovementEffects(delta, lm, sm);
+        updateMovementEffects(delta, levelManager, soundManager);
     }
 
     private PlayerInput buildInputFromDevice(Camera camera, boolean toggleLight) {
-        PlayerInput input = new PlayerInput();
-        input.toggleLight = toggleLight;
-        input.wantsToRun = KeybindManager.isPressed(KeybindManager.Action.RUN);
-        input.up = KeybindManager.isPressed(KeybindManager.Action.MOVE_UP);
-        input.down = KeybindManager.isPressed(KeybindManager.Action.MOVE_DOWN);
-        input.left = KeybindManager.isPressed(KeybindManager.Action.MOVE_LEFT);
-        input.right = KeybindManager.isPressed(KeybindManager.Action.MOVE_RIGHT);
-        input.crankFlashlight = KeybindManager.isPressed(KeybindManager.Action.CRANK_FLASHLIGHT);
+        PlayerInput input = new PlayerInput()
+            .setToggleLight(toggleLight)
+            .setWantsToRun(KeybindManager.isPressed(KeybindManager.Action.RUN))
+            .setUp(KeybindManager.isPressed(KeybindManager.Action.MOVE_UP))
+            .setDown(KeybindManager.isPressed(KeybindManager.Action.MOVE_DOWN))
+            .setLeft(KeybindManager.isPressed(KeybindManager.Action.MOVE_LEFT))
+            .setRight(KeybindManager.isPressed(KeybindManager.Action.MOVE_RIGHT))
+            .setCrankFlashlight(KeybindManager.isPressed(KeybindManager.Action.CRANK_FLASHLIGHT));
 
         Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
         camera.unproject(mouse);
         float angleRad = MathUtils.atan2(mouse.y - body.getPosition().y, mouse.x - body.getPosition().x);
-        input.aimAngle = angleRad * MathUtils.radDeg;
-        return input;
+        return input.setAimAngle(angleRad * MathUtils.radDeg);
     }
 
-    private void applyInput(PlayerInput input, float delta, SoundManager sm, LevelManager lm) {
+    private void applyInput(PlayerInput input, float delta, SoundManager soundManager, LevelManager levelManager) {
         if (input == null) return;
 
         if (isFrozen) {
-            input.up = false;
-            input.down = false;
-            input.left = false;
-            input.right = false;
-            input.wantsToRun = false;
+            input.setUp(false)
+                .setDown(false)
+                .setLeft(false)
+                .setRight(false)
+                .setWantsToRun(false);
         }
 
-        if (input.toggleLight && canUseFlashlight() && !isDowned && flashlightCharge > 0f) {
+        if (input.isToggleLight() && canUseFlashlight() && !isDowned && flashlightCharge > 0f) {
             setLightOn(!isLightOn);
             if (actionListener != null) {
                 actionListener.onLightToggle(this, isLightOn);
-            } else if (sm != null) {
-                if (isLightOn) sm.playLightOn(); else sm.playLightOff();
+            } else if (soundManager != null) {
+                if (isLightOn) soundManager.playLightOn(); else soundManager.playLightOff();
             }
         }
 
-        updateFlashlightEnergy(input.crankFlashlight && !isDowned && canUseFlashlight(), delta);
-        if (input.crankFlashlight && !isDowned && canUseFlashlight()) {
+        updateFlashlightEnergy(input.isCrankFlashlight() && !isDowned && canUseFlashlight(), delta);
+        if (input.isCrankFlashlight() && !isDowned && canUseFlashlight()) {
             crankPulseTimer += delta;
             if (crankPulseTimer >= crankPulseInterval) {
                 crankPulseTimer = 0f;
-                emitDynamoPulse(sm, lm);
+                emitDynamoPulse(soundManager, levelManager);
             }
         } else {
             crankPulseTimer = 0f;
         }
 
-        boolean wantsToRun = input.wantsToRun && !isDowned;
+        boolean wantsToRun = input.isWantsToRun() && !isDowned;
 
         if (isExhausted) {
             if (stamina > 25f) isExhausted = false;
@@ -291,20 +290,20 @@ public class Player {
 
         float currentSpeed = (isRunning ? runSpeed : walkSpeed) * (isDowned ? 0.25f : 1f);
         float vx = 0, vy = 0;
-        if (input.up) vy = currentSpeed;
-        if (input.down) vy = -currentSpeed;
-        if (input.left) vx = -currentSpeed;
-        if (input.right) vx = currentSpeed;
+        if (input.isUp()) vy = currentSpeed;
+        if (input.isDown()) vy = -currentSpeed;
+        if (input.isLeft()) vx = -currentSpeed;
+        if (input.isRight()) vx = currentSpeed;
         if (isFrozen) {
             body.setLinearVelocity(0, 0);
         } else {
             body.setLinearVelocity(vx, vy);
         }
 
-        currentAngle = input.aimAngle;
+        currentAngle = input.getAimAngle();
     }
 
-    private void updateMovementEffects(float delta, LevelManager lm, SoundManager sm) {
+    private void updateMovementEffects(float delta, LevelManager levelManager, SoundManager soundManager) {
         if (isMoving) {
             stepTimer += delta;
             float currentInterval = isRunning ? 0.3f : 0.6f;
@@ -318,26 +317,17 @@ public class Player {
                 Color echoColor = isRunning ?
                     new Color(0.5f, 0.7f, 1f, 0.65f) :
                     new Color(0.4f, 0.5f, 0.8f, 0.6f);
-                if (isLightOn && canUseFlashlight()) {
-                    echoRadius *= 0.6f;
-                    echoColor.a *= 0.55f;
-                }
 
-                if (lm != null) {
-                    lm.addEcho(body.getPosition().x, body.getPosition().y, echoRadius, echoColor);
+                if (levelManager != null) {
+                    levelManager.addEcho(body.getPosition().x, body.getPosition().y, echoRadius, echoColor);
                 }
                 if (actionListener != null) {
                     actionListener.onStep(this);
-                } else if (sm != null) {
-                    sm.playStep();
+                } else if (soundManager != null) {
+                    soundManager.playStep();
                 }
-                if (isRunning && lm != null && actionListener == null) {
-                    for (Enemy enemy : lm.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(body.getPosition().x, body.getPosition().y);
-                            enemy.triggerAggro(0.6f);
-                        }
-                    }
+                if (isRunning && levelManager != null && actionListener == null) {
+                    levelManager.alertEnemies(body.getPosition().x, body.getPosition().y, 14f);
                 }
                 stepTimer = 0;
             }
@@ -372,7 +362,7 @@ public class Player {
         body.setTransform(x, y, body.getAngle());
         body.setLinearVelocity(0f, 0f);
         if (flashlight != null) {
-            flashlight.setPosition(x, y); // Uuendame ka valgust koheselt
+            flashlight.setPosition(x, y);
         }
     }
 
@@ -450,6 +440,56 @@ public class Player {
 
     public boolean canThrowStones() { return !isDowned && (role == Role.ALL || role == Role.STONES); }
 
+    public boolean isRunning() {
+        return isRunning;
+    }
+
+    public boolean isMoving() {
+        return isMoving;
+    }
+
+    public boolean isLightOn() {
+        return isLightOn;
+    }
+
+    public float getMaxStamina() {
+        return maxStamina;
+    }
+
+    public float getStamina() {
+        return stamina;
+    }
+
+    public void setStamina(float value) {
+        stamina = Math.max(0f, Math.min(maxStamina, value));
+    }
+
+    public float getMaxSanity() {
+        return maxSanity;
+    }
+
+    public int getAmmo() {
+        return ammo;
+    }
+
+    public void setAmmo(int value) {
+        ammo = Math.max(0, value);
+    }
+
+    public void addAmmo(int amount) {
+        if (amount > 0) {
+            ammo += amount;
+        }
+    }
+
+    public boolean hasKeycard() {
+        return hasKeycard;
+    }
+
+    public void setHasKeycard(boolean hasKeycard) {
+        this.hasKeycard = hasKeycard;
+    }
+
     public float getSanity() {
         return sanity;
     }
@@ -506,14 +546,86 @@ public class Player {
     }
 
     public static class PlayerInput {
-        public boolean up;
-        public boolean down;
-        public boolean left;
-        public boolean right;
-        public boolean wantsToRun;
-        public boolean toggleLight;
-        public boolean crankFlashlight;
-        public float aimAngle;
+        private boolean up;
+        private boolean down;
+        private boolean left;
+        private boolean right;
+        private boolean wantsToRun;
+        private boolean toggleLight;
+        private boolean crankFlashlight;
+        private float aimAngle;
+
+        public boolean isUp() {
+            return up;
+        }
+
+        public PlayerInput setUp(boolean up) {
+            this.up = up;
+            return this;
+        }
+
+        public boolean isDown() {
+            return down;
+        }
+
+        public PlayerInput setDown(boolean down) {
+            this.down = down;
+            return this;
+        }
+
+        public boolean isLeft() {
+            return left;
+        }
+
+        public PlayerInput setLeft(boolean left) {
+            this.left = left;
+            return this;
+        }
+
+        public boolean isRight() {
+            return right;
+        }
+
+        public PlayerInput setRight(boolean right) {
+            this.right = right;
+            return this;
+        }
+
+        public boolean isWantsToRun() {
+            return wantsToRun;
+        }
+
+        public PlayerInput setWantsToRun(boolean wantsToRun) {
+            this.wantsToRun = wantsToRun;
+            return this;
+        }
+
+        public boolean isToggleLight() {
+            return toggleLight;
+        }
+
+        public PlayerInput setToggleLight(boolean toggleLight) {
+            this.toggleLight = toggleLight;
+            return this;
+        }
+
+        public boolean isCrankFlashlight() {
+            return crankFlashlight;
+        }
+
+        public PlayerInput setCrankFlashlight(boolean crankFlashlight) {
+            this.crankFlashlight = crankFlashlight;
+            return this;
+        }
+
+        public float getAimAngle() {
+            return aimAngle;
+        }
+
+        public PlayerInput setAimAngle(float aimAngle) {
+            this.aimAngle = aimAngle;
+            return this;
+        }
     }
 
     public void dispose() {
@@ -551,26 +663,21 @@ public class Player {
         updateLowBatteryFlicker(delta);
     }
 
-    private void emitDynamoPulse(SoundManager sm, LevelManager lm) {
+    private void emitDynamoPulse(SoundManager soundManager, LevelManager levelManager) {
         if (actionListener != null) {
             actionListener.onFlashlightCrank(this);
             return;
         }
-        if (sm != null) {
-            sm.playDynamo();
+        if (soundManager != null) {
+            soundManager.playDynamo();
         }
-        if (lm != null) {
+        if (levelManager != null) {
             float x = body.getPosition().x;
             float y = body.getPosition().y;
             float radius = 15f;
-            lm.addEcho(x, y, radius, new Color(0.95f, 0.9f, 0.35f, 0.9f));
-            lm.registerSoundPlatePulse(x, y, radius);
-            for (Enemy enemy : lm.getEnemies()) {
-                if (enemy.isActive()) {
-                    enemy.investigate(x, y);
-                    enemy.triggerAggro(1.6f);
-                }
-            }
+            levelManager.addEcho(x, y, radius, new Color(0.95f, 0.9f, 0.35f, 0.9f));
+            levelManager.registerSoundPlatePulse(x, y, radius);
+            levelManager.alertEnemies(x, y, radius);
         }
     }
 
@@ -608,4 +715,3 @@ public class Player {
         lowBatteryFlickerTimer = MathUtils.random(0.35f, 0.9f);
     }
 }
-

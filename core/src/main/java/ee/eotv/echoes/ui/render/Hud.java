@@ -80,8 +80,8 @@ public class Hud implements Disposable {
         shapeRenderer.rect(panelX, panelY, b, panelH);
         shapeRenderer.rect(panelX + panelW - b, panelY, b, panelH);
 
-        drawBar(barX, row1Y, barW, barH, safeRatio(player.stamina, player.maxStamina), STAMINA);
-        drawBar(barX, row2Y, barW, barH, safeRatio(player.getSanity(), player.maxSanity), SANITY);
+        drawBar(barX, row1Y, barW, barH, safeRatio(player.getStamina(), player.getMaxStamina()), STAMINA);
+        drawBar(barX, row2Y, barW, barH, safeRatio(player.getSanity(), player.getMaxSanity()), SANITY);
         if (showDynamo) {
             drawBar(barX, row3Y, barW, barH, player.getFlashlightChargeRatio(), DYNAMO);
         }
@@ -102,25 +102,25 @@ public class Hud implements Disposable {
             bodyFont.draw(textBatch, "Dynamo", barX, row3Y + 17f * scale);
         }
 
-        drawRightText(percent(safeRatio(player.stamina, player.maxStamina)), panelX + panelW - pad, row1Y + 17f * scale);
-        drawRightText(percent(safeRatio(player.getSanity(), player.maxSanity)), panelX + panelW - pad, row2Y + 17f * scale);
+        drawRightText(percent(safeRatio(player.getStamina(), player.getMaxStamina())), panelX + panelW - pad, row1Y + 17f * scale);
+        drawRightText(percent(safeRatio(player.getSanity(), player.getMaxSanity())), panelX + panelW - pad, row2Y + 17f * scale);
         if (showDynamo) {
             drawRightText(String.format("%.1fs", player.getFlashlightSecondsLeft()), panelX + panelW - pad, row3Y + 17f * scale);
         }
 
         float infoY = panelY + 18f * scale;
         bodyFont.setColor(0.88f, 0.82f, 0.70f, 1f);
-        bodyFont.draw(textBatch, "Stones: " + player.ammo, barX, infoY);
+        bodyFont.draw(textBatch, "Stones: " + player.getAmmo(), barX, infoY);
 
-        String card = player.hasKeycard ? "Keycard: Collected" : "Keycard: Not Found";
-        bodyFont.setColor(player.hasKeycard ? new Color(0.95f, 0.82f, 0.40f, 1f) : new Color(0.66f, 0.56f, 0.45f, 1f));
+        String card = player.hasKeycard() ? "Keycard: Collected" : "Keycard: Not Found";
+        bodyFont.setColor(player.hasKeycard() ? new Color(0.95f, 0.82f, 0.40f, 1f) : new Color(0.66f, 0.56f, 0.45f, 1f));
         drawRightText(card, panelX + panelW - pad, infoY);
 
         if (hint != null) {
-            String state = hint.safeZone ? "SAFE" : (hint.inDarkness ? "DANGER" : "CLEAR");
-            Color stateColor = hint.safeZone
+            String state = hint.isSafeZone() ? "SAFE" : (hint.isInDarkness() ? "DANGER" : "CLEAR");
+            Color stateColor = hint.isSafeZone()
                 ? new Color(0.56f, 0.84f, 0.50f, 1f)
-                : (hint.inDarkness ? new Color(0.90f, 0.35f, 0.32f, 1f) : new Color(0.86f, 0.78f, 0.58f, 1f));
+                : (hint.isInDarkness() ? new Color(0.90f, 0.35f, 0.32f, 1f) : new Color(0.86f, 0.78f, 0.58f, 1f));
             bodyFont.setColor(stateColor);
             drawRightText(state, panelX + panelW - pad, panelY + panelH - headH + 12f * scale);
         }
@@ -173,10 +173,40 @@ public class Hud implements Disposable {
     }
 
     public static class SanityHint {
-        public boolean inDarkness;
-        public boolean alone;
-        public boolean teamRegen;
-        public boolean teamLightBonus;
-        public boolean safeZone;
+        private boolean inDarkness;
+        private boolean alone;
+        private boolean teamRegen;
+        private boolean teamLightBonus;
+        private boolean safeZone;
+
+        public boolean isInDarkness() {
+            return inDarkness;
+        }
+
+        public boolean isAlone() {
+            return alone;
+        }
+
+        public boolean hasTeamRegen() {
+            return teamRegen;
+        }
+
+        public boolean hasTeamLightBonus() {
+            return teamLightBonus;
+        }
+
+        public boolean isSafeZone() {
+            return safeZone;
+        }
+
+        public SanityHint setState(boolean inDarkness, boolean alone, boolean teamRegen,
+                                   boolean teamLightBonus, boolean safeZone) {
+            this.inDarkness = inDarkness;
+            this.alone = alone;
+            this.teamRegen = teamRegen;
+            this.teamLightBonus = teamLightBonus;
+            this.safeZone = safeZone;
+            return this;
+        }
     }
 }

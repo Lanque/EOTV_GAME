@@ -1,9 +1,10 @@
 package ee.eotv.echoes.world;
 
 import com.badlogic.gdx.physics.box2d.*;
+import ee.eotv.echoes.util.GameLog;
 
 public class WorldContactListener implements ContactListener {
-    public boolean isGameOver = false;
+    private boolean gameOver = false;
 
     @Override
     public void beginContact(Contact contact) {
@@ -13,9 +14,13 @@ public class WorldContactListener implements ContactListener {
         if (fixA.getBody().getUserData() == null || fixB.getBody().getUserData() == null) return;
 
         if (isCollision(fixA, fixB, "PLAYER", "ENEMY")) {
-            System.out.println("BITE! The enemy caught you. Game over.");
-            isGameOver = true;
+            GameLog.info("WorldContactListener", "Enemy caught the player. Game over.");
+            gameOver = true;
         }
+    }
+
+    public boolean isGameOver() {
+        return gameOver;
     }
 
     private boolean isCollision(Fixture a, Fixture b, String type1, String type2) {

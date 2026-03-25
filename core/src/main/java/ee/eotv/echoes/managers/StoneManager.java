@@ -43,9 +43,9 @@ public class StoneManager {
     private ArrayList<Stone> stones = new ArrayList<>();
     private ShapeRenderer shapeRenderer;
 
-    public float currentPower = 0f;
-    public float maxPower = 1.2f;
-    public boolean isCharging = false;
+    private float currentPower = 0f;
+    private float maxPower = 1.2f;
+    private boolean isCharging = false;
     private StoneImpactListener impactListener;
     private StoneThrowListener throwListener;
     private StoneFlightListener flightListener;
@@ -54,6 +54,35 @@ public class StoneManager {
         this.world = world;
         this.levelManager = lm;
         this.soundManager = sm;
+    }
+
+    public void setChargeState(float currentPower, boolean charging) {
+        this.currentPower = Math.max(0f, Math.min(currentPower, maxPower));
+        this.isCharging = charging;
+    }
+
+    public void resetCharge() {
+        currentPower = 0f;
+        isCharging = false;
+    }
+
+    public void setMaxPower(float maxPower) {
+        this.maxPower = Math.max(0f, maxPower);
+        if (currentPower > this.maxPower) {
+            currentPower = this.maxPower;
+        }
+    }
+
+    public float getCurrentPower() {
+        return currentPower;
+    }
+
+    public float getMaxPower() {
+        return maxPower;
+    }
+
+    public boolean isCharging() {
+        return isCharging;
     }
 
     public void setImpactListener(StoneImpactListener listener) {
@@ -70,7 +99,7 @@ public class StoneManager {
 
     public void handleInput(Player p, Camera cam) {
         if (!p.canThrowStones()) return;
-        if (Gdx.input.isButtonPressed(Input.Buttons.LEFT) && p.ammo > 0) {
+        if (Gdx.input.isButtonPressed(Input.Buttons.LEFT) && p.getAmmo() > 0) {
             isCharging = true;
             currentPower = Math.min(currentPower + 1.5f * Gdx.graphics.getDeltaTime(), maxPower);
         } else if (isCharging) {
@@ -83,7 +112,7 @@ public class StoneManager {
             } else if (soundManager != null) {
                 soundManager.playThrow();
             }
-            p.ammo--;
+            p.setAmmo(p.getAmmo() - 1);
             currentPower = 0;
             isCharging = false;
         }
@@ -136,11 +165,11 @@ public class StoneManager {
     }
 
     public void throwStoneFromNetwork(Player p, float targetX, float targetY, float power) {
-        if (!p.canThrowStones() || p.ammo <= 0) return;
+        if (!p.canThrowStones() || p.getAmmo() <= 0) return;
         Vector2 pos = p.getPosition();
         Vector2 dir = new Vector2(targetX - pos.x, targetY - pos.y).nor();
         throwStoneAt(pos, dir, Math.min(power, maxPower));
-        p.ammo--;
+        p.setAmmo(p.getAmmo() - 1);
         if (throwListener != null) {
             throwListener.onStoneThrow(pos.x, pos.y, dir.x, dir.y, Math.min(power, maxPower));
         } else if (soundManager != null) {
@@ -194,11 +223,7 @@ public class StoneManager {
                 boolean enemyHit = didImpactHitEnemy(echoX, echoY);
 
                 if (levelManager != null) {
-                    for (ee.eotv.echoes.entities.Enemy enemy : levelManager.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(echoX, echoY);
-                        }
-                    }
+                    levelManager.alertEnemies(echoX, echoY, 11f);
                 }
                 if (impactListener != null) {
                     impactListener.onStoneImpact(echoX, echoY, 11f, echoColor, enemyHit);
@@ -227,4 +252,3 @@ public class StoneManager {
         return false;
     }
 }
-
