@@ -2,18 +2,15 @@ package ee.eotv.echoes.server;
 
 import com.badlogic.gdx.graphics.Color;
 import com.esotericsoftware.kryonet.Connection;
-import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
-import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
-import ee.eotv.echoes.gameplay.GameplayRules;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
+import ee.eotv.echoes.util.GameLog;
 
-import java.util.Iterator;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -25,6 +22,7 @@ import ee.eotv.echoes.world.LevelManager;
  * Authoritative server-side game simulation for one multiplayer room.
  */
 public class GameRoom {
+    private static final String LOG_SOURCE = "GameRoom";
     private static final int HOST_ID = 1;
     private static final int GUEST_ID = 2;
     private static final float REVIVE_TIME_REQUIRED = 2.5f;
@@ -33,11 +31,10 @@ public class GameRoom {
     private static final float GENERATOR_REPAIR_RANGE = 1.2f;
     private static final float LEVER_PULL_TIME = 0.75f;
     private static final float LEVER_INTERACT_RANGE = 1.25f;
-    private static final float TEAM_SANITY_RANGE = 8f;
     // Small offset so the two players do not spawn on top of each other.
     private static final float SPAWN_OFFSET_X = 1.5f;
 
-    public final int id;
+    private final int id;
     private Connection hostConnection;
     private Connection guestConnection;
 
@@ -58,8 +55,15 @@ public class GameRoom {
     private final Map<Integer, Integer> debugLeverTeleportIndex = new ConcurrentHashMap<>();
     private final Queue<NetMessages.ThrowStone> throwQueue = new ConcurrentLinkedQueue<>();
     private final SanitySystem sanitySystem = new SanitySystem();
+    private final GameRoomInteractionResolver interactionResolver =
+        new GameRoomInteractionResolver(REVIVE_RANGE, GENERATOR_REPAIR_RANGE, LEVER_INTERACT_RANGE);
+    private final GameRoomReviveSystem reviveSystem = new GameRoomReviveSystem(REVIVE_TIME_REQUIRED, REVIVE_RANGE);
     private RoomItemTracker itemTracker;
     private final RoomStateAssembler stateAssembler = new RoomStateAssembler();
+    private final GameRoomLevelCoordinator levelCoordinator;
+    private final GameRoomDebugController debugController;
+    private GameRoomObjectiveSystem objectiveSystem;
+    private GameRoomSanitySystemSupport sanitySupport;
     private int currentLevelIndex = GameLevelRegistry.getFirstLevelIndex();
 
     private boolean gameStarted = false;
@@ -69,10 +73,6 @@ public class GameRoom {
 
     private float reviveTimerHost = 0f;
     private float reviveTimerGuest = 0f;
-    private float sanityTelemetryTimer = 0f;
-    private float sanityAccum = 0f;
-    private int sanitySamples = 0;
-    private int screamEvents = 0;
 
     /**
      * Creates a room with a host player.
@@ -82,19 +82,61 @@ public class GameRoom {
         this.hostConnection = host;
         this.hostRole = role;
         this.connectionToPlayerId.put(host.getID(), HOST_ID);
+        this.levelCoordinator = new GameRoomLevelCoordinator(this::buildPlayer, this::createStoneManager);
+        this.debugController = new GameRoomDebugController(
+            () -> levelManager,
+            debugGeneratorTeleportIndex,
+            debugLeverTeleportIndex,
+            (player, targetX, targetY, offsetY) -> player.setPosition(targetX, targetY + offsetY)
+        );
 
-        this.levelManager = createLevelManager(currentLevelIndex);
+        this.levelManager = levelCoordinator.createLevelManager(currentLevelIndex);
         this.stoneManager = createStoneManager(levelManager);
 
         // Use map spawn position instead of hardcoded coordinates.
         float spawnX = levelManager.getPlayerSpawnX();
         float spawnY = levelManager.getPlayerSpawnY();
-        System.out.println("Host player spawning at map spawn: " + spawnX + ", " + spawnY);
+        GameLog.debug(LOG_SOURCE, "Host player spawning at (" + spawnX + ", " + spawnY + ").");
 
-        this.hostPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, spawnX, spawnY);
-        this.hostPlayerEntity.setActionListener(createActionListener());
+        this.hostPlayerEntity = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnX, spawnY);
+        this.hostPlayerEntity.setActionListener(createActionListener(levelManager));
         this.players.put(HOST_ID, hostPlayerEntity);
         this.itemTracker = new RoomItemTracker(levelManager.getItems());
+        rebuildRoomSystems();
+    }
+
+    public int getId() {
+        return id;
+    }
+
+    private GameRoomEventHub eventHub() {
+        return new GameRoomEventHub(hostConnection, guestConnection);
+    }
+
+    private void rebuildRoomSystems() {
+        objectiveSystem = new GameRoomObjectiveSystem(
+            levelManager,
+            itemTracker,
+            new GameRoomObjectiveSystem.EventSink() {
+                @Override
+                public void sendSound(NetMessages.SoundType type, float x, float y) {
+                    eventHub().sendSound(type, x, y);
+                }
+
+                @Override
+                public void sendEcho(float x, float y, float radius, Color color) {
+                    eventHub().sendEcho(x, y, radius, color);
+                }
+
+                @Override
+                public void loadNextLevel() {
+                    GameRoom.this.loadNextLevel();
+                }
+            },
+            LEVER_PULL_TIME,
+            GENERATOR_REPAIR_TIME
+        );
+        sanitySupport = new GameRoomSanitySystemSupport(id, sanitySystem, levelManager);
     }
 
     /**
@@ -131,8 +173,8 @@ public class GameRoom {
 
         float spawnX = levelManager.getPlayerSpawnX();
         float spawnY = levelManager.getPlayerSpawnY();
-        hostPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, spawnX, spawnY);
-        hostPlayerEntity.setActionListener(createActionListener());
+        hostPlayerEntity = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnX, spawnY);
+        hostPlayerEntity.setActionListener(createActionListener(levelManager));
         hostPlayerEntity.setRole(hostRole);
         players.put(HOST_ID, hostPlayerEntity);
 
@@ -148,10 +190,10 @@ public class GameRoom {
 
         float spawnX = levelManager.getPlayerSpawnX();
         float spawnY = levelManager.getPlayerSpawnY();
-        System.out.println("Guest player spawning at map spawn (+ offset): " + (spawnX + SPAWN_OFFSET_X) + ", " + spawnY);
+        GameLog.debug(LOG_SOURCE, "Guest player spawning at (" + (spawnX + SPAWN_OFFSET_X) + ", " + spawnY + ").");
 
-        guestPlayerEntity = new Player(levelManager.world, levelManager.rayHandler, spawnX + SPAWN_OFFSET_X, spawnY);
-        guestPlayerEntity.setActionListener(createActionListener());
+        guestPlayerEntity = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnX + SPAWN_OFFSET_X, spawnY);
+        guestPlayerEntity.setActionListener(createActionListener(levelManager));
         players.put(GUEST_ID, guestPlayerEntity);
     }
 
@@ -236,7 +278,7 @@ public class GameRoom {
         sendStartGame(hostConnection, HOST_ID, hostRole);
         sendStartGame(guestConnection, GUEST_ID, guestRole);
 
-        System.out.println("Room " + id + ": Game started.");
+        GameLog.info(LOG_SOURCE, "Room " + id + " game started.");
     }
 
     private void sendStartGame(Connection target, int playerId, Player.Role role) {
@@ -265,8 +307,14 @@ public class GameRoom {
      */
     public void handleThrow(int connectionId, NetMessages.ThrowStone throwStone) {
         Integer playerId = connectionToPlayerId.get(connectionId);
-        if (playerId == null) {
+        if (playerId == null || throwStone == null) {
             return;
+        }
+        if (Float.isNaN(throwStone.targetX) || Float.isNaN(throwStone.targetY) || Float.isNaN(throwStone.power)) {
+            return;
+        }
+        if (throwStone.power < 0f) {
+            throwStone.power = 0f;
         }
         throwStone.playerId = playerId;
         throwQueue.add(throwStone);
@@ -282,57 +330,7 @@ public class GameRoom {
             return;
         }
 
-        switch (debugCommand.action) {
-            case SANITY_MINUS_25:
-                player.setSanity(player.getSanity() - 25f);
-                break;
-            case SANITY_PLUS_25:
-                player.setSanity(player.getSanity() + 25f);
-                break;
-            case SANITY_ZERO:
-                player.setSanity(0f);
-                break;
-            case SANITY_FULL:
-                player.setSanity(player.maxSanity);
-                break;
-            case TELEPORT_GENERATOR:
-                teleportPlayerNearGenerator(playerId, player);
-                break;
-            case TELEPORT_LEVER:
-                teleportPlayerNearLever(playerId, player);
-                break;
-            case TELEPORT_EXIT:
-                teleportPlayerNearExit(playerId, player);
-                break;
-            case ADD_STONES:
-                player.ammo += 3;
-                break;
-            case TOGGLE_KEYCARD:
-                player.hasKeycard = !player.hasKeycard;
-                break;
-            case REFILL_FLASHLIGHT:
-                player.setFlashlightCharge(100f);
-                player.setLightOn(true);
-                break;
-            case TOGGLE_INFINITE_DYNAMO:
-                player.setInfiniteFlashlight(!player.isInfiniteFlashlight());
-                break;
-            case REVIVE_SELF:
-                player.setDowned(false);
-                break;
-            case REPAIR_ALL_GENERATORS:
-                levelManager.repairAllGenerators();
-                break;
-            case ACTIVATE_ALL_LEVERS:
-                levelManager.activateAllLevers();
-                break;
-            case ACTIVATE_ALL_SOUND_PLATES:
-                levelManager.activateAllSoundPlates();
-                break;
-            case UNLOCK_EXIT:
-                levelManager.setExitUnlocked(true);
-                break;
-        }
+        debugController.handle(playerId, player, guestPlayerEntity, debugCommand.action);
     }
 
     /**
@@ -353,36 +351,14 @@ public class GameRoom {
 
         NetMessages.InputState hostInput = latestInputs.get(HOST_ID);
         NetMessages.InputState guestInput = latestInputs.get(GUEST_ID);
-
-        boolean hostHoldRepair = hostInput != null && hostInput.revive;
-        boolean guestHoldRepair = guestInput != null && guestInput.revive;
-
         boolean hasGuest = guestPlayerEntity != null;
-        boolean hostAttemptRevive = hasGuest && isAttemptingRevive(hostPlayerEntity, guestPlayerEntity, hostHoldRepair);
-        boolean guestAttemptRevive = hasGuest && isAttemptingRevive(guestPlayerEntity, hostPlayerEntity, guestHoldRepair);
-
-        Generator hostTarget = (!hostPlayerEntity.isDowned() && hostHoldRepair && !hostAttemptRevive)
-            ? findRepairTarget(hostPlayerEntity) : null;
-        Generator guestTarget = (hasGuest && !guestPlayerEntity.isDowned() && guestHoldRepair && !guestAttemptRevive)
-            ? findRepairTarget(guestPlayerEntity) : null;
-        Lever hostLeverTarget = (!hostPlayerEntity.isDowned() && hostHoldRepair && !hostAttemptRevive)
-            ? findLeverTarget(hostPlayerEntity) : null;
-        Lever guestLeverTarget = (hasGuest && !guestPlayerEntity.isDowned() && guestHoldRepair && !guestAttemptRevive)
-            ? findLeverTarget(guestPlayerEntity) : null;
-        if (hostLeverTarget != null) {
-            hostTarget = null;
-        }
-        if (guestLeverTarget != null) {
-            guestTarget = null;
-        }
-
-        hostPlayerEntity.setFrozen(hostTarget != null || hostLeverTarget != null);
-        if (hasGuest) guestPlayerEntity.setFrozen(guestTarget != null || guestLeverTarget != null);
+        GameRoomInteractionResolver.Targets interactionTargets =
+            interactionResolver.resolve(hostPlayerEntity, guestPlayerEntity, hostInput, guestInput, levelManager);
 
         applyInput(hostPlayerEntity, hostInput, delta);
         if (hasGuest) applyInput(guestPlayerEntity, guestInput, delta);
 
-        handleThrows(hostTarget, guestTarget);
+        handleThrows(interactionTargets.getHostGenerator(), interactionTargets.getGuestGenerator());
 
         levelManager.update(delta);
         stoneManager.update(delta);
@@ -394,13 +370,27 @@ public class GameRoom {
             else enemy.forceReturnToPatrol();
         }
 
-        handleDownedState(delta, hostInput, guestInput);
-        updateSanityForPlayers(delta, hostPlayerEntity, guestPlayerEntity);
-        updateLevers(delta, hostLeverTarget, guestLeverTarget);
-        updateGenerators(delta, hostTarget, guestTarget);
-        updateCollectiblesAndDoors(hostPlayerEntity, guestPlayerEntity);
-        updateVictoryAndGameOver();
-        sampleSanityTelemetry(delta);
+        GameRoomReviveSystem.Timers timers = reviveSystem.update(
+            delta,
+            levelManager,
+            hostPlayerEntity,
+            guestPlayerEntity,
+            hostInput,
+            guestInput,
+            reviveTimerHost,
+            reviveTimerGuest
+        );
+        reviveTimerHost = timers.getHostTimer();
+        reviveTimerGuest = timers.getGuestTimer();
+        sanitySupport.updateSanityForPlayers(delta, hostPlayerEntity, guestPlayerEntity, this::triggerSanityScream);
+        objectiveSystem.updateLevers(delta, interactionTargets.getHostLever(), interactionTargets.getGuestLever());
+        objectiveSystem.updateGenerators(delta, interactionTargets.getHostGenerator(), interactionTargets.getGuestGenerator());
+        objectiveSystem.updateCollectiblesAndDoors(hostPlayerEntity, guestPlayerEntity);
+        GameRoomObjectiveSystem.Outcome roomOutcome =
+            objectiveSystem.evaluateEndState(hostPlayerEntity, guestPlayerEntity, currentLevelIndex, gameOver, victory);
+        gameOver = roomOutcome.isGameOver();
+        victory = roomOutcome.isVictory();
+        sanitySupport.sampleTelemetry(delta, hostPlayerEntity, guestPlayerEntity);
 
         sendWorldState();
     }
@@ -408,16 +398,10 @@ public class GameRoom {
     private void updateSoloGuest(float delta, NetMessages.InputState guestInput) {
         if (guestPlayerEntity == null) return;
 
-        boolean holdRepair = guestInput != null && guestInput.revive;
-        Generator guestTarget = (!guestPlayerEntity.isDowned() && holdRepair) ? findRepairTarget(guestPlayerEntity) : null;
-        Lever guestLeverTarget = (!guestPlayerEntity.isDowned() && holdRepair) ? findLeverTarget(guestPlayerEntity) : null;
-        if (guestLeverTarget != null) {
-            guestTarget = null;
-        }
-
-        guestPlayerEntity.setFrozen(guestTarget != null || guestLeverTarget != null);
+        GameRoomInteractionResolver.Targets interactionTargets =
+            interactionResolver.resolveSolo(guestPlayerEntity, guestInput, levelManager);
         applyInput(guestPlayerEntity, guestInput, delta);
-        handleThrows(null, guestTarget);
+        handleThrows(null, interactionTargets.getGuestGenerator());
 
         levelManager.update(delta);
         stoneManager.update(delta);
@@ -433,14 +417,14 @@ public class GameRoom {
 
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
-        updateSanityForPlayers(delta, guestPlayerEntity, null);
-        updateLevers(delta, null, guestLeverTarget);
-        updateGenerators(delta, null, guestTarget);
-        updateCollectiblesAndDoors(guestPlayerEntity, null);
+        sanitySupport.updateSanityForPlayers(delta, guestPlayerEntity, null, this::triggerSanityScream);
+        objectiveSystem.updateLevers(delta, null, interactionTargets.getGuestLever());
+        objectiveSystem.updateGenerators(delta, null, interactionTargets.getGuestGenerator());
+        objectiveSystem.updateCollectiblesAndDoors(guestPlayerEntity, null);
 
         gameOver = guestPlayerEntity.isDowned();
         victory = false;
-        sampleSanityTelemetry(delta);
+        sanitySupport.sampleTelemetry(delta, hostPlayerEntity, guestPlayerEntity);
         if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null
             && levelManager.getExitZone().getBounds().contains(guestPlayerEntity.getPosition())) {
             if (GameLevelRegistry.hasNextLevel(currentLevelIndex)) {
@@ -458,15 +442,16 @@ public class GameRoom {
         Player.PlayerInput converted = new Player.PlayerInput();
         boolean togglePending = pendingToggleLight.remove(getPlayerId(player)) != null;
         if (input != null) {
-            converted.up = input.up;
-            converted.down = input.down;
-            converted.left = input.left;
-            converted.right = input.right;
-            converted.wantsToRun = input.run;
-            converted.crankFlashlight = input.crank;
-            converted.aimAngle = input.aimAngle;
+            converted
+                .setUp(input.up)
+                .setDown(input.down)
+                .setLeft(input.left)
+                .setRight(input.right)
+                .setWantsToRun(input.run)
+                .setCrankFlashlight(input.crank)
+                .setAimAngle(input.aimAngle);
         }
-        converted.toggleLight = togglePending;
+        converted.setToggleLight(togglePending);
         player.updateFromInput(delta, converted, null, levelManager);
     }
 
@@ -485,227 +470,7 @@ public class GameRoom {
         }
     }
 
-    private void handleDownedState(float delta, NetMessages.InputState hostInput, NetMessages.InputState guestInput) {
-        boolean hasGuest = guestPlayerEntity != null;
-        for (Enemy enemy : levelManager.getEnemies()) {
-            if (!hostPlayerEntity.isDowned() && enemy.getPosition().dst(hostPlayerEntity.getPosition()) < 0.85f) {
-                hostPlayerEntity.setDowned(true);
-                enemy.forceReturnToPatrol();
-            }
-            if (hasGuest && !guestPlayerEntity.isDowned() && enemy.getPosition().dst(guestPlayerEntity.getPosition()) < 0.85f) {
-                guestPlayerEntity.setDowned(true);
-                enemy.forceReturnToPatrol();
-            }
-        }
-
-        boolean hostRevive = hostInput != null && hostInput.revive;
-        boolean guestRevive = hasGuest && guestInput != null && guestInput.revive;
-
-        if (hasGuest) {
-            reviveTimerHost = updateReviveTimer(hostPlayerEntity, guestPlayerEntity, guestRevive, reviveTimerHost, delta);
-            reviveTimerGuest = updateReviveTimer(guestPlayerEntity, hostPlayerEntity, hostRevive, reviveTimerGuest, delta);
-        } else {
-            reviveTimerHost = 0f;
-            reviveTimerGuest = 0f;
-        }
-    }
-
-    private float updateReviveTimer(Player target, Player helper, boolean isReviving, float timer, float delta) {
-        if (target.isDowned() && !helper.isDowned() && helper.getPosition().dst(target.getPosition()) <= REVIVE_RANGE && isReviving) {
-            timer += delta;
-            if (timer >= REVIVE_TIME_REQUIRED) {
-                target.setDowned(false);
-                timer = 0f;
-            }
-        } else {
-            timer = 0f;
-        }
-        return timer;
-    }
-
-    private boolean isAttemptingRevive(Player helper, Player target, boolean isHolding) {
-        return GameplayRules.isAttemptingRevive(helper, target, isHolding, REVIVE_RANGE);
-    }
-
-    private Generator findRepairTarget(Player player) {
-        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), GENERATOR_REPAIR_RANGE);
-    }
-
-    private Lever findLeverTarget(Player player) {
-        return GameplayRules.findLeverTarget(player, levelManager.getLevers(), LEVER_INTERACT_RANGE);
-    }
-
-    private void updateLevers(float delta, Lever hostTarget, Lever guestTarget) {
-        for (Lever lever : levelManager.getLevers()) {
-            if (lever.isActivated()) {
-                lever.setProgress(0f);
-                continue;
-            }
-            boolean active = lever == hostTarget || lever == guestTarget;
-            if (active) {
-                float next = lever.getProgress() + delta;
-                if (next >= LEVER_PULL_TIME) {
-                    lever.setActivated(true);
-                    float x = lever.getPosition().x;
-                    float y = lever.getPosition().y;
-                    sendSoundEvent(NetMessages.SoundType.DOOR, x, y);
-                    sendEchoEvent(x, y, 12f, new Color(0.95f, 0.8f, 0.35f, 0.9f));
-                    for (Enemy enemy : levelManager.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(x, y);
-                        }
-                    }
-                } else {
-                    lever.setProgress(next);
-                }
-            } else {
-                lever.setProgress(0f);
-            }
-        }
-        levelManager.checkObjectiveCompletion();
-    }
-
-    private void updateGenerators(float delta, Generator hostTarget, Generator guestTarget) {
-        for (Generator generator : levelManager.getGenerators()) {
-            if (generator.isRepaired()) continue;
-            boolean repairing = generator == hostTarget || generator == guestTarget;
-            if (repairing) {
-                float next = generator.getRepairProgress() + delta;
-                if (next >= GENERATOR_REPAIR_TIME) {
-                    generator.setRepaired(true);
-                } else {
-                    generator.setRepairProgress(next);
-                }
-            } else {
-                generator.setRepairProgress(0f);
-            }
-        }
-
-        levelManager.checkObjectiveCompletion();
-        if (levelManager.isExitUnlocked()) {
-            clearEnemiesInSafeZone();
-        }
-    }
-
-    private void clearEnemiesInSafeZone() {
-        if (levelManager.getExitZone() == null) return;
-        for (Enemy enemy : levelManager.getEnemies()) {
-            if (enemy.isActive() && levelManager.getExitZone().getBounds().contains(enemy.getPosition())) {
-                enemy.setActive(false);
-            }
-        }
-    }
-
-    private void updateCollectiblesAndDoors(Player primaryPlayer, Player secondaryPlayer) {
-        collectNearbyItems(primaryPlayer, secondaryPlayer);
-        openNearbyDoors(primaryPlayer, secondaryPlayer);
-    }
-
-    private void collectNearbyItems(Player primaryPlayer, Player secondaryPlayer) {
-        Iterator<Item> itemIter = levelManager.getItems().iterator();
-        while (itemIter.hasNext()) {
-            Item item = itemIter.next();
-            if (!item.isActive()) {
-                continue;
-            }
-            if (tryCollectItem(primaryPlayer, item, itemIter)) {
-                continue;
-            }
-            tryCollectItem(secondaryPlayer, item, itemIter);
-        }
-    }
-
-    private boolean tryCollectItem(Player collector, Item item, Iterator<Item> itemIter) {
-        if (collector == null) {
-            return false;
-        }
-        if (collector.getPosition().dst(item.getPosition()) >= 0.8f) {
-            return false;
-        }
-        if (item.getType() == Item.Type.STONE && !collector.canThrowStones()) {
-            return false;
-        }
-
-        collector.collectItem(item);
-        sendSoundEvent(NetMessages.SoundType.COLLECT, collector.getPosition().x, collector.getPosition().y);
-        itemTracker.queueRemoval(item);
-        item.collect();
-        itemIter.remove();
-        return true;
-    }
-
-    private void openNearbyDoors(Player primaryPlayer, Player secondaryPlayer) {
-        for (Door door : levelManager.getDoors()) {
-            if (door.isOpen()) {
-                continue;
-            }
-            if (tryOpenDoor(door, primaryPlayer)) {
-                continue;
-            }
-            tryOpenDoor(door, secondaryPlayer);
-        }
-    }
-
-    private boolean tryOpenDoor(Door door, Player player) {
-        if (player == null || !player.hasKeycard || player.getPosition().dst(door.getCenter()) >= 1.5f) {
-            return false;
-        }
-        door.open();
-        sendSoundEvent(NetMessages.SoundType.DOOR, player.getPosition().x, player.getPosition().y);
-        return true;
-    }
-
-    private void updateVictoryAndGameOver() {
-        boolean hasGuest = guestPlayerEntity != null;
-        if (hasGuest) {
-            if (hostPlayerEntity.isDowned() && guestPlayerEntity.isDowned()) {
-                gameOver = true;
-            }
-        } else if (hostPlayerEntity.isDowned()) {
-            gameOver = true;
-        }
-
-        if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null) {
-            boolean hostInExit = levelManager.getExitZone().getBounds().contains(hostPlayerEntity.getPosition());
-            boolean guestInExit = hasGuest && levelManager.getExitZone().getBounds().contains(guestPlayerEntity.getPosition());
-            if ((hasGuest && hostInExit && guestInExit) || (!hasGuest && hostInExit)) {
-                if (GameLevelRegistry.hasNextLevel(currentLevelIndex)) {
-                    loadNextLevel();
-                } else {
-                    victory = true;
-                }
-            }
-        }
-    }
-
-    private void updateSanityForPlayers(float delta, Player primaryPlayer, Player secondaryPlayer) {
-        if (primaryPlayer == null) {
-            return;
-        }
-        boolean hasTeammate = secondaryPlayer != null;
-        boolean teamLightOn = hasTeammate && (primaryPlayer.isLightOn || secondaryPlayer.isLightOn);
-        updatePlayerSanity(delta, primaryPlayer, secondaryPlayer, hasTeammate, teamLightOn);
-        if (hasTeammate) {
-            updatePlayerSanity(delta, secondaryPlayer, primaryPlayer, true, teamLightOn);
-        }
-    }
-
-    private void updatePlayerSanity(float delta, Player player, Player teammate, boolean hasTeammate, boolean teamLightOn) {
-        boolean nearTeammate = teammate == null || player.getPosition().dst(teammate.getPosition()) <= TEAM_SANITY_RANGE;
-        SanitySystem.Context context = new SanitySystem.Context();
-        context.hasTeammate = hasTeammate;
-        context.inDarkness = !player.isLightOn;
-        context.nearTeammate = nearTeammate;
-        context.teammateLightOn = teamLightOn;
-        context.inSafeZone = levelManager.isInSafeZone(player.getPosition().x, player.getPosition().y);
-        SanitySystem.Outcome out = sanitySystem.update(player, delta, context);
-        if (out.triggerScream) {
-            triggerSanityScream(player, out.screamRadius);
-        }
-    }
-
     private void triggerSanityScream(Player source, float radius) {
-        screamEvents++;
         float x = source.getPosition().x;
         float y = source.getPosition().y;
         levelManager.registerSoundPlatePulse(x, y, radius);
@@ -717,26 +482,6 @@ public class GameRoom {
                 enemy.triggerAggro(4.5f);
             }
         }
-    }
-
-    private void sampleSanityTelemetry(float delta) {
-        sanityTelemetryTimer += delta;
-        if (hostPlayerEntity != null) {
-            sanityAccum += hostPlayerEntity.getSanity();
-            sanitySamples++;
-        }
-        if (guestPlayerEntity != null) {
-            sanityAccum += guestPlayerEntity.getSanity();
-            sanitySamples++;
-        }
-        if (sanityTelemetryTimer < 10f) return;
-        float avgSanity = sanitySamples > 0 ? (sanityAccum / sanitySamples) : 0f;
-        System.out.println("Room " + id + " sanity telemetry: avg=" + String.format("%.1f", avgSanity)
-            + " screams=" + screamEvents + " players=" + (guestPlayerEntity != null ? 2 : 1));
-        sanityTelemetryTimer = 0f;
-        sanityAccum = 0f;
-        sanitySamples = 0;
-        screamEvents = 0;
     }
 
     private void sendWorldState() {
@@ -751,7 +496,7 @@ public class GameRoom {
             gameOver,
             victory
         );
-        broadcastUDP(state);
+        eventHub().broadcastUDP(state);
     }
 
     private Player getBestTargetForEnemy(Enemy enemy) {
@@ -791,160 +536,40 @@ public class GameRoom {
         return copy;
     }
 
-    private Player.ActionListener createActionListener() {
-        return new Player.ActionListener() {
+    private Player.ActionListener createActionListener(LevelManager manager) {
+        return new GameRoomPlayerActionRelay(manager, new GameRoomPlayerActionRelay.EventSink() {
             @Override
-            public void onStep(Player player) {
-                sendSoundEvent(NetMessages.SoundType.STEP, player.getPosition().x, player.getPosition().y);
-                sendEchoForStep(player);
-                if (player.isRunning) {
-                    for (Enemy enemy : levelManager.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(player.getPosition().x, player.getPosition().y);
-                            enemy.triggerAggro(0.6f);
-                        }
-                    }
-                }
+            public void sendSound(NetMessages.SoundType type, float x, float y) {
+                sendSoundEvent(type, x, y);
             }
 
             @Override
-            public void onLightToggle(Player player, boolean lightOn) {
-                NetMessages.SoundType type = lightOn ? NetMessages.SoundType.LIGHT_ON : NetMessages.SoundType.LIGHT_OFF;
-                sendSoundEvent(type, player.getPosition().x, player.getPosition().y);
+            public void sendEcho(float x, float y, float radius, Color color) {
+                sendEchoEvent(x, y, radius, color);
             }
-
-            @Override
-            public void onFlashlightCrank(Player player) {
-                float x = player.getPosition().x;
-                float y = player.getPosition().y;
-                levelManager.registerSoundPlatePulse(x, y, 15f);
-                sendSoundEvent(NetMessages.SoundType.DYNAMO, x, y);
-                sendEchoEvent(x, y, 15f, new Color(0.95f, 0.9f, 0.35f, 0.9f));
-                for (Enemy enemy : levelManager.getEnemies()) {
-                    if (enemy.isActive()) {
-                        enemy.investigate(x, y);
-                        enemy.triggerAggro(1.6f);
-                    }
-                }
-            }
-        };
-    }
-
-    private void sendEchoForStep(Player player) {
-        float radius = player.isRunning ? 16f : 11f;
-        Color color = player.isRunning
-            ? new Color(0.55f, 0.75f, 1f, 0.95f)
-            : new Color(0.45f, 0.58f, 0.9f, 0.85f);
-        if (player.isLightOn && player.canUseFlashlight()) {
-            radius *= 0.6f;
-            color.a *= 0.55f;
-        }
-        sendEchoEvent(player.getPosition().x, player.getPosition().y, radius, color);
+        }).create();
     }
 
     private void sendStoneImpact(float x, float y, float radius, Color color, boolean enemyHit) {
         levelManager.registerSoundPlatePulse(x, y, radius);
-        NetMessages.EchoEvent event = new NetMessages.EchoEvent();
-        event.x = x;
-        event.y = y;
-        event.radius = radius;
-        event.r = color.r;
-        event.g = color.g;
-        event.b = color.b;
-        event.a = color.a;
-        // Mark event so clients can render stone-impact visuals.
-        event.isStoneImpact = true;
-        broadcastTCP(event);
-        sendSoundEvent(NetMessages.SoundType.HIT, x, y);
+        eventHub().sendStoneImpact(x, y, radius, color);
     }
 
     private void sendEchoEvent(float x, float y, float radius, Color color) {
-        NetMessages.EchoEvent event = new NetMessages.EchoEvent();
-        event.x = x;
-        event.y = y;
-        event.radius = radius;
-        event.r = color.r;
-        event.g = color.g;
-        event.b = color.b;
-        event.a = color.a;
-        broadcastTCP(event);
+        eventHub().sendEcho(x, y, radius, color);
     }
 
     private void sendSoundEvent(NetMessages.SoundType type, float x, float y) {
-        NetMessages.SoundEvent event = new NetMessages.SoundEvent();
-        event.type = type;
-        event.x = x;
-        event.y = y;
-        broadcastTCP(event);
+        eventHub().sendSound(type, x, y);
     }
 
     private void sendStoneFlight(float x, float y, float vx, float vy) {
-        NetMessages.StoneFlightEvent event = new NetMessages.StoneFlightEvent();
-        event.x = x;
-        event.y = y;
-        event.vx = vx;
-        event.vy = vy;
-        broadcastUDP(event);
-    }
-
-    private void broadcastTCP(Object obj) {
-        if (hostConnection != null) hostConnection.sendTCP(obj);
-        if (guestConnection != null) guestConnection.sendTCP(obj);
-    }
-
-    private void broadcastUDP(Object obj) {
-        if (hostConnection != null) hostConnection.sendUDP(obj);
-        if (guestConnection != null) guestConnection.sendUDP(obj);
-    }
-
-    private void teleportPlayerNearGenerator(int playerId, Player player) {
-        if (levelManager.getGenerators().isEmpty()) {
-            return;
-        }
-        int index = debugGeneratorTeleportIndex.getOrDefault(playerId, 0);
-        Generator generator = levelManager.getGenerators().get(index % levelManager.getGenerators().size());
-        debugGeneratorTeleportIndex.put(playerId, index + 1);
-        teleportNear(playerId, player, generator.getPosition().x, generator.getPosition().y);
-    }
-
-    private void teleportPlayerNearLever(int playerId, Player player) {
-        if (levelManager.getLevers().isEmpty()) {
-            return;
-        }
-        int index = debugLeverTeleportIndex.getOrDefault(playerId, 0);
-        Lever lever = levelManager.getLevers().get(index % levelManager.getLevers().size());
-        debugLeverTeleportIndex.put(playerId, index + 1);
-        teleportNear(playerId, player, lever.getPosition().x, lever.getPosition().y);
-    }
-
-    private void teleportPlayerNearExit(int playerId, Player player) {
-        if (levelManager.getExitZone() == null) {
-            return;
-        }
-        float x = levelManager.getExitZone().getBounds().x;
-        float y = levelManager.getExitZone().getBounds().y + levelManager.getExitZone().getBounds().height * 0.5f;
-        teleportNear(playerId, player, x, y);
-    }
-
-    private void teleportNear(int playerId, Player player, float targetX, float targetY) {
-        float offsetX = -1.8f;
-        float offsetY = guestPlayerEntity != null
-            ? (playerId == HOST_ID ? 0.65f : -0.65f)
-            : 0f;
-        player.setPosition(targetX + offsetX, targetY + offsetY);
-    }
-
-    private LevelManager createLevelManager(int levelIndex) {
-        return new LevelManager(
-            GameLevelRegistry.getAssetPath(levelIndex),
-            GameLevelRegistry.getFilePath(levelIndex),
-            false
-        );
+        eventHub().sendStoneFlight(x, y, vx, vy);
     }
 
     private StoneManager createStoneManager(LevelManager manager) {
-        StoneManager managerInstance = new StoneManager(manager.world, manager, null);
-        managerInstance.maxPower = 2.0f;
+        StoneManager managerInstance = new StoneManager(manager.getWorld(), manager, null);
+        managerInstance.setMaxPower(2.0f);
         managerInstance.setImpactListener(this::sendStoneImpact);
         managerInstance.setThrowListener((x, y, dirX, dirY, power) -> sendSoundEvent(NetMessages.SoundType.THROW, x, y));
         managerInstance.setFlightListener(this::sendStoneFlight);
@@ -952,40 +577,31 @@ public class GameRoom {
     }
 
     private void loadNextLevel() {
-        int nextLevelIndex = currentLevelIndex + 1;
-        if (!GameLevelRegistry.hasLevel(nextLevelIndex)) {
+        GameRoomLevelCoordinator.LevelTransition transition = levelCoordinator.loadNextLevel(
+            currentLevelIndex,
+            levelManager,
+            hostPlayerEntity,
+            guestPlayerEntity,
+            hostRole,
+            guestRole
+        );
+        if (transition.isVictory()) {
             victory = true;
             return;
         }
 
-        PlayerStateSnapshot hostSnapshot = hostPlayerEntity == null ? null : PlayerStateSnapshot.capture(hostPlayerEntity);
-        PlayerStateSnapshot guestSnapshot = guestPlayerEntity == null ? null : PlayerStateSnapshot.capture(guestPlayerEntity);
-
-        if (hostPlayerEntity != null) {
-            hostPlayerEntity.dispose();
-        }
-        if (guestPlayerEntity != null) {
-            guestPlayerEntity.dispose();
-        }
-        if (levelManager != null) {
-            levelManager.dispose();
-        }
-
-        currentLevelIndex = nextLevelIndex;
-        levelManager = createLevelManager(currentLevelIndex);
-        stoneManager = createStoneManager(levelManager);
-        itemTracker = new RoomItemTracker(levelManager.getItems());
+        currentLevelIndex = transition.getCurrentLevelIndex();
+        levelManager = transition.getLevelManager();
+        stoneManager = transition.getStoneManager();
+        itemTracker = transition.getItemTracker();
+        rebuildRoomSystems();
         players.clear();
 
-        float spawnX = levelManager.getPlayerSpawnX();
-        float spawnY = levelManager.getPlayerSpawnY();
-        hostPlayerEntity = rebuildPlayer(hostSnapshot, spawnX, spawnY, hostRole);
+        hostPlayerEntity = transition.getHostPlayer();
         players.put(HOST_ID, hostPlayerEntity);
-        if (guestRole != null) {
-            guestPlayerEntity = rebuildPlayer(guestSnapshot, spawnX + SPAWN_OFFSET_X, spawnY, guestRole);
+        guestPlayerEntity = transition.getGuestPlayer();
+        if (guestPlayerEntity != null) {
             players.put(GUEST_ID, guestPlayerEntity);
-        } else {
-            guestPlayerEntity = null;
         }
 
         gameOver = false;
@@ -997,9 +613,10 @@ public class GameRoom {
         throwQueue.clear();
     }
 
-    private Player rebuildPlayer(PlayerStateSnapshot snapshot, float x, float y, Player.Role role) {
-        Player player = new Player(levelManager.world, levelManager.rayHandler, x, y);
-        player.setActionListener(createActionListener());
+    private Player buildPlayer(LevelManager manager, float x, float y, Player.Role role,
+                               GameRoomLevelCoordinator.PlayerStateSnapshot snapshot) {
+        Player player = new Player(manager.getWorld(), manager.getRayHandler(), x, y);
+        player.setActionListener(createActionListener(manager));
         if (role != null) {
             player.setRole(role);
         }
@@ -1008,37 +625,4 @@ public class GameRoom {
         }
         return player;
     }
-
-    private static final class PlayerStateSnapshot {
-        int ammo;
-        boolean hasKeycard;
-        float stamina;
-        float sanity;
-        float flashlightCharge;
-        boolean lightOn;
-        boolean infiniteFlashlight;
-
-        static PlayerStateSnapshot capture(Player player) {
-            PlayerStateSnapshot snapshot = new PlayerStateSnapshot();
-            snapshot.ammo = player.ammo;
-            snapshot.hasKeycard = player.hasKeycard;
-            snapshot.stamina = player.stamina;
-            snapshot.sanity = player.getSanity();
-            snapshot.flashlightCharge = player.getFlashlightCharge();
-            snapshot.lightOn = player.isLightOn;
-            snapshot.infiniteFlashlight = player.isInfiniteFlashlight();
-            return snapshot;
-        }
-
-        void apply(Player player) {
-            player.ammo = ammo;
-            player.hasKeycard = hasKeycard;
-            player.stamina = stamina;
-            player.setSanity(sanity);
-            player.setFlashlightCharge(flashlightCharge);
-            player.setLightOn(lightOn);
-            player.setInfiniteFlashlight(infiniteFlashlight);
-        }
-    }
-
 }

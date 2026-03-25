@@ -7,8 +7,8 @@ import ee.eotv.echoes.net.NetMessages;
 
 public class Item {
     public enum Type {
-        STONE,      // Visatav kivi
-        KEYCARD     // Uksekaart
+        STONE,
+        KEYCARD
     }
 
     public static NetMessages.ItemType toNetType(Type type) {
@@ -21,9 +21,9 @@ public class Item {
         return type == NetMessages.ItemType.KEYCARD ? Type.KEYCARD : Type.STONE;
     }
 
-    private Vector2 position;
-    private Type type;
-    private boolean active = true; // Kas ese on maas või juba korjatud
+    private final Vector2 position;
+    private final Type type;
+    private boolean active = true;
 
     public Item(Type type, float x, float y) {
         this.type = type;
@@ -34,11 +34,9 @@ public class Item {
         if (!active) return;
 
         if (type == Type.STONE) {
-            // Kivi on väike hall ring
             shapeRenderer.setColor(Color.GRAY);
             shapeRenderer.circle(position.x, position.y, 0.15f, 8);
         } else if (type == Type.KEYCARD) {
-            // Võtmekaart on väike kuldne ristkülik
             shapeRenderer.setColor(Color.GOLD);
             shapeRenderer.rect(position.x - 0.15f, position.y - 0.1f, 0.3f, 0.2f);
         }

@@ -6,25 +6,28 @@ import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.physics.box2d.*;
+import com.badlogic.gdx.physics.box2d.Body;
+import com.badlogic.gdx.physics.box2d.BodyDef;
+import com.badlogic.gdx.physics.box2d.CircleShape;
+import com.badlogic.gdx.physics.box2d.World;
 import com.badlogic.gdx.utils.Array;
 
 public class Enemy {
-    public Body body;
-    private Vector2 targetPos;
-    private Vector2 spawnPos;
+    private final Body body;
+    private final Vector2 targetPos;
+    private final Vector2 spawnPos;
 
     private enum State { PATROL, INVESTIGATE, CHASE }
-    private State state = State.PATROL;
 
-    private Array<Vector2> patrolPoints = new Array<>();
+    private State state = State.PATROL;
+    private final Array<Vector2> patrolPoints = new Array<>();
     private int patrolIndex = 0;
     private float patrolWaitTimer = 0f;
 
-    private Vector2 investigateTarget = new Vector2();
+    private final Vector2 investigateTarget = new Vector2();
     private float investigateTimer = 0f;
 
-    private Vector2 lastSeenPos = new Vector2();
+    private final Vector2 lastSeenPos = new Vector2();
     private float chaseMemoryTimer = 0f;
 
     private float patrolSpeed = 2.2f;
@@ -40,24 +43,20 @@ public class Enemy {
     private float alertTimer = 0f;
     private float alertDuration = 5.0f;
 
-    // --- GRAAFIKA MUUTUJAD ---
     private Texture texture;
     private Animation<TextureRegion> walkAnimation;
     private TextureRegion idleFrame;
     private float stateTime;
     private boolean facingRight = true;
 
-    // Suurus maailmas (meetrites)
     private float width = 1.0f;
     private float height = 1.0f;
     private boolean active = true;
 
-    // Nihutamine (kui pilt ei ole tÃ¤pselt kasti keskel)
     private float drawOffsetX = 0f;
-    private float drawOffsetY = 0.1f; // TÃµstame natuke Ã¼les
+    private float drawOffsetY = 0.1f;
 
     public Enemy(World world, float x, float y) {
-        // 1. FüüSIKA (Sama mis enne)
         BodyDef def = new BodyDef();
         def.type = BodyDef.BodyType.DynamicBody;
         def.position.set(x, y);
@@ -65,15 +64,14 @@ public class Enemy {
         body = world.createBody(def);
         body.setUserData("ENEMY");
 
-        CircleShape s = new CircleShape();
-        s.setRadius(0.35f);
-        body.createFixture(s, 1.0f);
-        s.dispose();
+        CircleShape shape = new CircleShape();
+        shape.setRadius(0.35f);
+        body.createFixture(shape, 1.0f);
+        shape.dispose();
 
         targetPos = new Vector2(x, y);
         spawnPos = new Vector2(x, y);
 
-        // 2. TEXTURE/ANIMATION (skip in headless)
         if (Gdx.gl != null) {
             texture = new Texture(Gdx.files.internal("images/characters.png"));
 
@@ -84,7 +82,6 @@ public class Enemy {
             int padding = 12;
 
             TextureRegion[] walkFrames = new TextureRegion[4];
-
             for (int i = 0; i < 4; i++) {
                 walkFrames[i] = new TextureRegion(
                     texture,
@@ -100,7 +97,6 @@ public class Enemy {
         }
 
         stateTime = 0f;
-
         if (patrolPoints.size > 0) {
             targetPos.set(patrolPoints.get(0));
         }
@@ -119,59 +115,65 @@ public class Enemy {
     }
 
     public void update(Player player, float delta) {
-        if (!active) return;
+        if (!active) {
+            return;
+        }
+
         updateState(player, delta);
 
         Vector2 myPos = body.getPosition();
         float distToTarget = myPos.dst(targetPos);
-
         if (distToTarget > arriveDistance) {
             Vector2 dir = new Vector2(targetPos.x - myPos.x, targetPos.y - myPos.y);
             float speed = getSpeedForState();
             body.setLinearVelocity(dir.nor().scl(speed));
 
-            // Suuna mÃ¤Ã¤ramine
-            if (dir.x > 0) facingRight = true;
-            if (dir.x < 0) facingRight = false;
-        } else {
-            body.setLinearVelocity(0, 0);
-            onArrived(delta);
+            if (dir.x > 0) {
+                facingRight = true;
+            }
+            if (dir.x < 0) {
+                facingRight = false;
+            }
+            return;
         }
+
+        body.setLinearVelocity(0, 0);
+        onArrived(delta);
     }
 
-    // --- JOONISTAMINE ---
     public void render(SpriteBatch batch) {
-        if (!active) return;
-        if (texture == null || walkAnimation == null || idleFrame == null) return;
-        stateTime += Gdx.graphics.getDeltaTime();
-
-        TextureRegion currentFrame;
-
-        // Kui liigub, kasuta animatsiooni, muidu idleFrame
-        if (body.getLinearVelocity().len() > 0.1f) {
-            currentFrame = walkAnimation.getKeyFrame(stateTime, true);
-        } else {
-            currentFrame = idleFrame;
+        if (!active || texture == null || walkAnimation == null || idleFrame == null) {
+            return;
         }
 
-        // PÃ¶Ã¶ramine (Flip)
+        stateTime += Gdx.graphics.getDeltaTime();
+        TextureRegion currentFrame = body.getLinearVelocity().len() > 0.1f
+            ? walkAnimation.getKeyFrame(stateTime, true)
+            : idleFrame;
+
         if (!facingRight && !currentFrame.isFlipX()) {
             currentFrame.flip(true, false);
         } else if (facingRight && currentFrame.isFlipX()) {
             currentFrame.flip(true, false);
         }
 
-        // Joonistame
-        float drawX = body.getPosition().x - (width / 2) + drawOffsetX;
-        float drawY = body.getPosition().y - (height / 2) + drawOffsetY;
-
+        float drawX = body.getPosition().x - (width / 2f) + drawOffsetX;
+        float drawY = body.getPosition().y - (height / 2f) + drawOffsetY;
         batch.draw(currentFrame, drawX, drawY, width, height);
     }
 
-    public Vector2 getPosition() { return body.getPosition(); }
+    public Vector2 getPosition() {
+        return body.getPosition();
+    }
+
+    public Vector2 getVelocity() {
+        return body.getLinearVelocity();
+    }
 
     public void dispose() {
-        if (texture != null) texture.dispose();
+        if (texture != null) {
+            texture.dispose();
+        }
     }
 
     public void forceReturnToPatrol() {
@@ -200,14 +202,18 @@ public class Enemy {
         }
     }
 
-    public boolean isActive() { return active; }
+    public boolean isActive() {
+        return active;
+    }
 
     public boolean isChasing() {
         return state == State.CHASE;
     }
 
     public boolean hasLineOfSightTo(Vector2 target) {
-        if (!active || target == null) return false;
+        if (!active || target == null) {
+            return false;
+        }
         return hasLineOfSight(target);
     }
 
@@ -227,95 +233,60 @@ public class Enemy {
             }
             patrolIndex = 0;
             targetPos.set(patrolPoints.get(0));
-        } else {
-            patrolPoints.add(new Vector2(spawnPos));
-            patrolIndex = 0;
-            targetPos.set(spawnPos);
+            return;
         }
+
+        patrolPoints.add(new Vector2(spawnPos));
+        patrolIndex = 0;
+        targetPos.set(spawnPos);
     }
 
     private void updateState(Player player, float delta) {
         Vector2 myPos = body.getPosition();
         Vector2 playerPos = player.getPosition();
         float distToPlayer = myPos.dst(playerPos);
+        boolean canSeePlayer = !player.isDowned() && distToPlayer <= getCurrentViewRange() && hasLineOfSight(playerPos);
+
         if (alertTimer > 0f) {
             alertTimer -= delta;
         }
-
         if (forcedChaseTimer > 0f) {
             forcedChaseTimer -= delta;
-            state = State.CHASE;
-            lastSeenPos.set(playerPos);
-            chaseMemoryTimer = Math.max(chaseMemoryDuration, forcedChaseTimer);
-            targetPos.set(playerPos);
-            return;
         }
 
-        boolean playerMakingLoudNoise = player.isRunning && player.isMoving;
-        boolean canSeePlayerNormally = playerMakingLoudNoise && distToPlayer <= viewRange && hasLineOfSight(playerPos);
-        boolean canSeePlayerWhileAlert = playerMakingLoudNoise && alertTimer > 0f && distToPlayer <= alertViewRange && hasLineOfSight(playerPos);
-        boolean canSeePlayer = canSeePlayerNormally || canSeePlayerWhileAlert;
-
-        if (canSeePlayer) {
+        if (canSeePlayer || forcedChaseTimer > 0f) {
             state = State.CHASE;
             lastSeenPos.set(playerPos);
-            chaseMemoryTimer = chaseMemoryDuration + (alertTimer > 0f ? 1.2f : 0f);
+            chaseMemoryTimer = chaseMemoryDuration;
             targetPos.set(playerPos);
             return;
         }
 
         if (state == State.CHASE) {
             chaseMemoryTimer -= delta;
-            if (chaseMemoryTimer <= 0f) {
-                investigateTarget.set(lastSeenPos);
-                investigateTimer = investigateDuration;
-                state = State.INVESTIGATE;
-            } else {
+            if (chaseMemoryTimer > 0f) {
                 targetPos.set(lastSeenPos);
-            }
-            return;
-        }
-
-        if (state == State.INVESTIGATE) {
-            investigateTimer -= delta;
-            if (investigateTimer <= 0f) {
-                state = State.PATROL;
-                patrolWaitTimer = 0f;
-            } else {
+            } else if (investigateTimer > 0f) {
+                state = State.INVESTIGATE;
                 targetPos.set(investigateTarget);
-            }
-            return;
-        }
-
-        if (state == State.PATROL) {
-            if (patrolPoints.size > 0) {
-                targetPos.set(patrolPoints.get(patrolIndex));
             } else {
-                targetPos.set(spawnPos);
+                forceReturnToPatrol();
             }
+        } else if (state == State.INVESTIGATE) {
+            investigateTimer -= delta;
+            targetPos.set(investigateTarget);
+            if (investigateTimer <= 0f && myPos.dst(investigateTarget) <= arriveDistance) {
+                forceReturnToPatrol();
+            }
+        } else if (patrolPoints.size > 0) {
+            targetPos.set(patrolPoints.get(patrolIndex));
+        } else {
+            targetPos.set(spawnPos);
         }
     }
 
-    private void onArrived(float delta) {
-        if (state == State.PATROL) {
-            patrolWaitTimer += delta;
-            if (patrolWaitTimer >= patrolWaitDuration) {
-                patrolWaitTimer = 0f;
-                if (patrolPoints.size > 0) {
-                    patrolIndex = (patrolIndex + 1) % patrolPoints.size;
-                    targetPos.set(patrolPoints.get(patrolIndex));
-                }
-            }
-            return;
-        }
-
-        if (state == State.INVESTIGATE) {
-            investigateTimer -= delta;
-            if (investigateTimer <= 0f) {
-                state = State.PATROL;
-                patrolWaitTimer = 0f;
-            }
-        }
+    private float getCurrentViewRange() {
+        return alertTimer > 0f ? alertViewRange : viewRange;
     }
 
     private float getSpeedForState() {
@@ -324,36 +295,50 @@ public class Enemy {
                 return chaseSpeed;
             case INVESTIGATE:
                 return investigateSpeed;
-            case PATROL:
             default:
                 return patrolSpeed;
         }
     }
 
-    private boolean hasLineOfSight(Vector2 target) {
-        final float[] closestPlayer = {Float.MAX_VALUE};
-        final float[] closestBlocker = {Float.MAX_VALUE};
-        World world = body.getWorld();
-        Vector2 from = body.getPosition();
-
-        world.rayCast((fixture, point, normal, fraction) -> {
-            Body hitBody = fixture.getBody();
-            if (hitBody == body) return -1f;
-
-            Object data = hitBody.getUserData();
-            if ("PLAYER".equals(data)) {
-                if (fraction < closestPlayer[0]) closestPlayer[0] = fraction;
-                return 1f;
-            }
-
-            if (hitBody.getType() == BodyDef.BodyType.StaticBody && hitBody.isActive()) {
-                if (fraction < closestBlocker[0]) closestBlocker[0] = fraction;
-            }
-
-            return 1f;
-        }, from, target);
-
-        return closestPlayer[0] < closestBlocker[0];
+    private void onArrived(float delta) {
+        switch (state) {
+            case PATROL:
+                updatePatrolWait(delta);
+                break;
+            case INVESTIGATE:
+                investigateTimer -= delta;
+                if (investigateTimer <= 0f) {
+                    forceReturnToPatrol();
+                }
+                break;
+            case CHASE:
+                break;
+        }
     }
 
+    private void updatePatrolWait(float delta) {
+        if (patrolPoints.size <= 1) {
+            return;
+        }
+        patrolWaitTimer += delta;
+        if (patrolWaitTimer < patrolWaitDuration) {
+            return;
+        }
+        patrolWaitTimer = 0f;
+        patrolIndex = (patrolIndex + 1) % patrolPoints.size;
+        targetPos.set(patrolPoints.get(patrolIndex));
+    }
+
+    private boolean hasLineOfSight(Vector2 target) {
+        final boolean[] blocked = {false};
+        body.getWorld().rayCast((fixture, point, normal, fraction) -> {
+            Object userData = fixture.getBody().getUserData();
+            if ("PLAYER".equals(userData) || "ENEMY".equals(userData)) {
+                return -1f;
+            }
+            blocked[0] = true;
+            return 0f;
+        }, body.getPosition(), target);
+        return !blocked[0];
+    }
 }

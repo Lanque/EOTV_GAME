@@ -11,26 +11,21 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.viewport.FitViewport;
-import com.badlogic.gdx.utils.Align;
 import ee.eotv.echoes.Main;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Lever;
-import ee.eotv.echoes.gameplay.GameplayRules;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.world.LevelManager;
 import ee.eotv.echoes.ui.Hud;
 import ee.eotv.echoes.ui.DeveloperMenuOverlay;
+import ee.eotv.echoes.ui.InteractionPromptOverlay;
 import ee.eotv.echoes.ui.MissionBriefOverlay;
 import ee.eotv.echoes.ui.MissionBriefPages;
 import ee.eotv.echoes.ui.UiFontFactory;
@@ -43,7 +38,6 @@ import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.world.GameLevelRegistry;
 
 import java.util.Iterator;
-
 public class GameScreen implements Screen {
 
     private final Main game;
@@ -60,6 +54,7 @@ public class GameScreen implements Screen {
     private BitmapFont overlayFont;
     private ShapeRenderer overlayRenderer;
     private MissionBriefOverlay missionBrief;
+    private InteractionPromptOverlay interactionPromptOverlay;
     private float generatorRepairTime = 10f;
     private float generatorRepairRange = 1.2f;
     private float leverPullTime = 0.75f;
@@ -82,6 +77,9 @@ public class GameScreen implements Screen {
     private final Hud.SanityHint sanityHint = new Hud.SanityHint();
     private static final int INTRO_PAGE_COUNT = 3;
     private boolean objectiveAutosaveTriggered = false;
+    private SingleplayerInteractionSystem interactionSystem;
+    private SingleplayerSanityEffectsSystem sanityEffectsSystem;
+    private SingleplayerMenuOverlay menuOverlay;
 
     public GameScreen(Main game, boolean loadFromSave) {
         this(game, loadFromSave, GameLevelRegistry.getFirstLevelIndex());
@@ -96,18 +94,14 @@ public class GameScreen implements Screen {
 
         levelManager = new LevelManager(GameLevelRegistry.getAssetPath(this.levelIndex));
 
-        worldRenderer = new WorldRenderer(game.batch, levelManager);
+        worldRenderer = new WorldRenderer(game.getBatch(), levelManager);
 
         Vector2 spawnPos = levelManager.getPlayerSpawnPosition();
-        player = new Player(levelManager.world, levelManager.rayHandler, spawnPos.x, spawnPos.y);
-
-        if (!levelManager.getEnemies().isEmpty()) {
-            Main.zombiInstance = levelManager.getEnemies().get(0);
-        }
+        player = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnPos.x, spawnPos.y);
 
         soundManager = new SoundManager();
         soundManager.startGameplayMusic();
-        stoneManager = new StoneManager(levelManager.world, levelManager, soundManager);
+        stoneManager = new StoneManager(levelManager.getWorld(), levelManager, soundManager);
         stoneManager.setImpactListener((x, y, radius, color, enemyHit) -> {
             levelManager.registerSoundPlatePulse(x, y, radius);
             soundManager.playHitAt(x, y, player.getPosition().x, player.getPosition().y, 0.8f, 20f);
@@ -126,11 +120,76 @@ public class GameScreen implements Screen {
 
         stage = new Stage(new FitViewport(1280, 720));
         skin = createBasicSkin();
+        interactionPromptOverlay = new InteractionPromptOverlay(stage, game.getBatch(), overlayFont, overlayRenderer);
 
-        createPauseMenu();
-        createVictoryMenu();
-        createGameOverMenu();
+        menuOverlay = new SingleplayerMenuOverlay(stage, skin, new SingleplayerMenuOverlay.Actions() {
+            @Override
+            public void onResume() {
+                soundManager.playClick();
+                togglePause();
+            }
+
+            @Override
+            public void onSave() {
+                soundManager.playClick();
+                saveProgress();
+            }
+
+            @Override
+            public void onLoad() {
+                if (SaveManager.hasSave()) {
+                    soundManager.playClick();
+                    game.setScreen(new GameScreen(game, true, SaveManager.getSavedLevelIndex()));
+                }
+            }
+
+            @Override
+            public void onDeleteSave() {
+                soundManager.playClick();
+                SaveManager.clearSave();
+            }
+
+            @Override
+            public void onSettings() {
+                soundManager.playClick();
+                game.setScreen(new SettingsScreen(game, soundManager, GameScreen.this));
+            }
+
+            @Override
+            public void onExitToMenu() {
+                soundManager.playClick();
+                soundManager.stopMenuMusic();
+                game.setScreen(new MainMenuScreen(game));
+            }
+
+            @Override
+            public void onRestartLevel() {
+                soundManager.playClick();
+                game.setScreen(new GameScreen(game, false, levelIndex));
+            }
+        });
+        menuTable = menuOverlay.getPauseTable();
+        victoryTable = menuOverlay.getVictoryTable();
+        gameOverTable = menuOverlay.getGameOverTable();
         developerMenu = new DeveloperMenuOverlay(stage, skin, this::handleDeveloperAction);
+        interactionSystem = new SingleplayerInteractionSystem(
+            levelManager,
+            player,
+            soundManager,
+            this::handleExitReached,
+            generatorRepairTime,
+            generatorRepairRange,
+            leverPullTime,
+            leverInteractRange
+        );
+        sanityEffectsSystem = new SingleplayerSanityEffectsSystem(
+            sanitySystem,
+            sanityHint,
+            levelManager,
+            player,
+            soundManager,
+            worldRenderer
+        );
 
         if (loadFromSave && SaveManager.hasSave()) {
             SaveManager.loadGame(player, levelManager);
@@ -142,7 +201,15 @@ public class GameScreen implements Screen {
     @Override
     public void render(float delta) {
         missionBrief.update(delta, KeybindManager.isJustPressed(KeybindManager.Action.INTERACT));
+        handleGlobalShortcuts();
+        if (shouldUpdateGameplay()) {
+            updateGameplay(delta);
+        }
+        hideDeveloperMenuOnEndState();
+        renderGameplayFrame(delta);
+    }
 
+    private void handleGlobalShortcuts() {
         if (!missionBrief.isVisible() && !missionBrief.isInputBlocked()
             && !isVictory && !isGameOverState
             && KeybindManager.isJustPressed(KeybindManager.Action.PAUSE)) {
@@ -156,78 +223,93 @@ public class GameScreen implements Screen {
             debugDisableLighting = !debugDisableLighting;
             levelManager.setLightingEnabled(!debugDisableLighting);
         }
+    }
 
-        if (!isPaused && !isVictory && !isGameOverState
-            && !missionBrief.isVisible() && !missionBrief.isInputBlocked()) {
+    private boolean shouldUpdateGameplay() {
+        return !isPaused && !isVictory && !isGameOverState
+            && !missionBrief.isVisible() && !missionBrief.isInputBlocked();
+    }
 
-            if (levelManager.contactListener.isGameOver) {
-                isGameOverState = true;
-                gameOverTable.setVisible(true);
-                Gdx.input.setInputProcessor(stage);
-            } else {
-                boolean allowMouseActions = !developerMenu.isVisible();
-                boolean holdRepair = allowMouseActions && KeybindManager.isPressed(KeybindManager.Action.INTERACT);
-                Lever leverTarget = (!player.isDowned() && holdRepair) ? findLeverTarget(player) : null;
-                Generator repairTarget = (!player.isDowned() && holdRepair && leverTarget == null) ? findRepairTarget(player) : null;
-                player.setFrozen(repairTarget != null || leverTarget != null);
+    private void updateGameplay(float delta) {
+        if (levelManager.getContactListener().isGameOver()) {
+            isGameOverState = true;
+            gameOverTable.setVisible(true);
+            Gdx.input.setInputProcessor(stage);
+            return;
+        }
 
-                player.update(delta, levelManager, camera, soundManager);
-                updateSanityEffects(delta);
-                if (allowMouseActions && repairTarget == null) {
-                    stoneManager.handleInput(player, camera);
-                }
-                levelManager.update(delta);
+        boolean allowMouseActions = !developerMenu.isVisible();
+        boolean holdRepair = allowMouseActions && KeybindManager.isPressed(KeybindManager.Action.INTERACT);
+        SingleplayerInteractionSystem.InteractionTargets interactionTargets = interactionSystem.resolveTargets(holdRepair);
+        player.setFrozen(interactionTargets.hasBlockingInteraction());
 
-                levelManager.checkObjectiveCompletion();
-                maybeAutosaveObjectiveCompletion();
+        player.update(delta, levelManager, camera, soundManager);
+        sanityEffectsSystem.update(delta);
+        if (allowMouseActions && interactionTargets.getRepairTarget() == null) {
+            stoneManager.handleInput(player, camera);
+        }
+        levelManager.update(delta);
 
-                stoneManager.update(delta);
+        levelManager.checkObjectiveCompletion();
+        maybeAutosaveObjectiveCompletion();
+        stoneManager.update(delta);
+        interactionSystem.updateWorld(
+            delta,
+            allowMouseActions
+                ? interactionTargets
+                : new SingleplayerInteractionSystem.InteractionTargets(null, null)
+        );
+    }
 
-                for (Enemy enemy : levelManager.getEnemies()) {
-                    if (!enemy.isActive()) continue;
-                    enemy.update(player, delta);
-                }
+    private void updateEnemies(float delta) {
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!enemy.isActive()) continue;
+            enemy.update(player, delta);
+        }
+    }
 
-                Iterator<Item> itemIter = levelManager.getItems().iterator();
-                while (itemIter.hasNext()) {
-                    Item item = itemIter.next();
-                    if (item.isActive()) {
-                        if (player.getPosition().dst(item.getPosition()) < 0.8f) {
-                            player.collectItem(item);
-                            soundManager.playCollectAt(item.getPosition().x, item.getPosition().y,
-                                player.getPosition().x, player.getPosition().y, 0.7f, 9f);
-                            item.collect();
-                        }
-                    }
-                }
-
-                for (ee.eotv.echoes.entities.Door door : levelManager.getDoors()) {
-                    if (!door.isOpen()) {
-                        if (player.getPosition().dst(door.getCenter()) < 1.5f) {
-                            if (player.hasKeycard) {
-                                door.open();
-                                soundManager.playDoorAt(door.getCenter().x, door.getCenter().y,
-                                    player.getPosition().x, player.getPosition().y, 1.0f, 16f);
-                            }
-                        }
-                    }
-                }
-
-                updateLevers(delta, allowMouseActions ? leverTarget : null);
-                updateGenerators(delta, allowMouseActions ? repairTarget : null);
-                if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null) {
-                    Rectangle playerRect = new Rectangle(player.getPosition().x - 0.2f, player.getPosition().y - 0.2f, 0.4f, 0.4f);
-                    if (playerRect.overlaps(levelManager.getExitZone().getBounds())) {
-                        handleExitReached();
-                    }
-                }
+    private void updateCollectibles() {
+        Iterator<Item> itemIter = levelManager.getItems().iterator();
+        while (itemIter.hasNext()) {
+            Item item = itemIter.next();
+            if (!item.isActive()) {
+                continue;
+            }
+            if (player.getPosition().dst(item.getPosition()) < 0.8f) {
+                player.collectItem(item);
+                soundManager.playCollectAt(item.getPosition().x, item.getPosition().y,
+                    player.getPosition().x, player.getPosition().y, 0.7f, 9f);
+                item.collect();
             }
         }
+    }
+
+    private void updateDoors() {
+        for (ee.eotv.echoes.entities.Door door : levelManager.getDoors()) {
+            if (!door.isOpen() && player.getPosition().dst(door.getCenter()) < 1.5f && player.hasKeycard()) {
+                door.open();
+                soundManager.playDoorAt(door.getCenter().x, door.getCenter().y,
+                    player.getPosition().x, player.getPosition().y, 1.0f, 16f);
+            }
+        }
+    }
+
+    private void handleExitOverlap() {
+        if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null
+            && levelManager.getExitZone().overlapsPlayer(player)) {
+            levelManager.getExitZone().constrainPlayer(player);
+            handleExitReached();
+        }
+    }
+
+    private void hideDeveloperMenuOnEndState() {
         if ((isVictory || isGameOverState) && developerMenu.isVisible()) {
             developerMenu.setVisible(false);
             refreshInputProcessor();
         }
+    }
 
+    private void renderGameplayFrame(float delta) {
         float chaseIntensity = (!isPaused && !isVictory && !isGameOverState
             && !missionBrief.isVisible() && !missionBrief.isInputBlocked())
             ? computeChaseMusicIntensity()
@@ -241,145 +323,11 @@ public class GameScreen implements Screen {
         if (!missionBrief.isVisible()) {
             renderGeneratorPrompt();
         }
-        missionBrief.render(game.batch, MissionBriefPages.forSingleplayer(missionBrief.getPage()));
+        missionBrief.render(game.getBatch(), MissionBriefPages.forSingleplayer(missionBrief.getPage()));
 
         if (isPaused || developerMenu.isVisible() || isVictory || isGameOverState) {
-            Gdx.gl.glEnable(GL20.GL_BLEND);
-            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-            stage.act(delta);
-            stage.draw();
+            menuOverlay.renderBlockingMenu(delta, isPaused, developerMenu.isVisible(), isVictory, isGameOverState);
         }
-    }
-
-
-    private void createPauseMenu() {
-        menuTable = new Table();
-        menuTable.setFillParent(true);
-        menuTable.setVisible(false);
-
-        TextButton resumeBtn = new TextButton("RESUME", skin);
-        resumeBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                togglePause();
-            }
-        });
-
-        TextButton saveBtn = new TextButton("SAVE GAME", skin);
-        saveBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                saveProgress();
-            }
-        });
-
-        TextButton loadBtn = new TextButton("LOAD GAME", skin);
-        loadBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                if (SaveManager.hasSave()) {
-                    soundManager.playClick();
-                    game.setScreen(new GameScreen(game, true, SaveManager.getSavedLevelIndex()));
-                }
-            }
-        });
-        final TextButton clearSaveBtn = new TextButton("DELETE SAVE", skin);
-        clearSaveBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                SaveManager.clearSave();
-            }
-        });
-        TextButton settingsBtn = new TextButton("SETTINGS", skin);
-        settingsBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                game.setScreen(new SettingsScreen(game, soundManager, GameScreen.this));
-            }
-        });
-        TextButton exitBtn = new TextButton("EXIT TO MENU", skin);
-        exitBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                soundManager.stopMenuMusic();
-                game.setScreen(new MainMenuScreen(game));
-            }
-        });
-
-        menuTable.add(resumeBtn).width(200).height(50).pad(10).row();
-        menuTable.add(saveBtn).width(200).height(50).pad(10).row();
-        menuTable.add(loadBtn).width(200).height(50).pad(10).row();
-        menuTable.add(clearSaveBtn).width(200).height(50).pad(10).row();
-        menuTable.add(settingsBtn).width(200).height(50).pad(10).row();
-        menuTable.add(exitBtn).width(200).height(50).pad(10);
-        stage.addActor(menuTable);
-    }
-
-    private void createVictoryMenu() {
-        victoryTable = new Table();
-        victoryTable.setFillParent(true);
-        victoryTable.setVisible(false);
-
-        Label winLabel = new Label("VICTORY!", new Label.LabelStyle(skin.getFont("default"), Color.GREEN));
-        winLabel.setFontScale(2.0f);
-
-        TextButton restartBtn = new TextButton("PLAY AGAIN", skin);
-        restartBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                game.setScreen(new GameScreen(game, false, levelIndex));
-            }
-        });
-        TextButton exitBtn = new TextButton("EXIT TO MENU", skin);
-        exitBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                game.setScreen(new MainMenuScreen(game));
-            }
-        });
-
-        victoryTable.add(winLabel).padBottom(50).row();
-        victoryTable.add(restartBtn).width(200).height(50).pad(10).row();
-        victoryTable.add(exitBtn).width(200).height(50).pad(10);
-        stage.addActor(victoryTable);
-    }
-
-    private void createGameOverMenu() {
-        gameOverTable = new Table();
-        gameOverTable.setFillParent(true);
-        gameOverTable.setVisible(false);
-
-        Label loseLabel = new Label("GAME OVER", new Label.LabelStyle(skin.getFont("default"), Color.RED));
-        loseLabel.setFontScale(2.0f);
-
-        TextButton restartBtn = new TextButton("TRY AGAIN", skin);
-        restartBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                game.setScreen(new GameScreen(game, false, levelIndex));
-            }
-        });
-        TextButton exitBtn = new TextButton("EXIT TO MENU", skin);
-        exitBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                game.setScreen(new MainMenuScreen(game));
-            }
-        });
-
-        gameOverTable.add(loseLabel).padBottom(50).row();
-        gameOverTable.add(restartBtn).width(200).height(50).pad(10).row();
-        gameOverTable.add(exitBtn).width(200).height(50).pad(10);
-        stage.addActor(gameOverTable);
     }
 
     private void togglePause() {
@@ -393,177 +341,19 @@ public class GameScreen implements Screen {
         return UiSkinFactory.createOverlaySkin(18, false);
     }
 
-    private Generator findRepairTarget(Player player) {
-        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), generatorRepairRange);
-    }
-
-    private Lever findLeverTarget(Player player) {
-        return GameplayRules.findLeverTarget(player, levelManager.getLevers(), leverInteractRange);
-    }
-
-    private void updateLevers(float delta, Lever leverTarget) {
-        for (Lever lever : levelManager.getLevers()) {
-            if (lever.isActivated()) {
-                lever.setProgress(0f);
-                continue;
-            }
-            if (lever == leverTarget) {
-                float next = lever.getProgress() + delta;
-                if (next >= leverPullTime) {
-                    lever.setActivated(true);
-                    soundManager.playDoorAt(lever.getPosition().x, lever.getPosition().y,
-                        player.getPosition().x, player.getPosition().y, 0.85f, 16f);
-                    levelManager.addEcho(lever.getPosition().x, lever.getPosition().y, 12f, new Color(0.95f, 0.8f, 0.35f, 0.9f));
-                    for (Enemy enemy : levelManager.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(lever.getPosition().x, lever.getPosition().y);
-                        }
-                    }
-                } else {
-                    lever.setProgress(next);
-                }
-            } else {
-                lever.setProgress(0f);
-            }
-        }
-        levelManager.checkObjectiveCompletion();
-    }
-
-    private void updateGenerators(float delta, Generator repairTarget) {
-        for (Generator generator : levelManager.getGenerators()) {
-            if (generator.isRepaired()) continue;
-            if (generator == repairTarget) {
-                float next = generator.getRepairProgress() + delta;
-                if (next >= generatorRepairTime) {
-                    generator.setRepaired(true);
-                } else {
-                    generator.setRepairProgress(next);
-                }
-            } else {
-                generator.setRepairProgress(0f);
-            }
-        }
-
-        levelManager.checkObjectiveCompletion();
-        if (levelManager.isExitUnlocked()) {
-            clearEnemiesInSafeZone();
-        }
-    }
-
-    private void clearEnemiesInSafeZone() {
-        if (levelManager.getExitZone() == null) return;
-        Rectangle bounds = levelManager.getExitZone().getBounds();
-        for (Enemy enemy : levelManager.getEnemies()) {
-            if (enemy.isActive() && bounds.contains(enemy.getPosition())) {
-                enemy.setActive(false);
-            }
-        }
-    }
-
     private void renderGeneratorPrompt() {
-        if (isPaused || isVictory || isGameOverState || developerMenu.isVisible() || player.isDowned()) return;
-        boolean isHoldingRepair = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
-        Lever leverTarget = findLeverTarget(player);
-        if (leverTarget != null && !leverTarget.isActivated()) {
-            float viewportWidth = stage.getViewport().getWorldWidth();
-            float viewportHeight = stage.getViewport().getWorldHeight();
-            String text = isHoldingRepair ? "Pulling lever..." : "Hold E to pull lever";
-            float textY = viewportHeight * 0.115f;
-
-            game.batch.setProjectionMatrix(stage.getCamera().combined);
-            game.batch.begin();
-            overlayFont.setColor(1f, 1f, 1f, 1f);
-            overlayFont.draw(game.batch, text, 0f, textY, viewportWidth, Align.center, false);
-            game.batch.end();
-
-            float progress = Math.min(leverTarget.getProgress() / leverPullTime, 1f);
-            if (!isHoldingRepair && progress <= 0f) return;
-
-            float barWidth = Math.max(140f, viewportWidth * 0.22f);
-            float barHeight = Math.max(6f, viewportHeight * 0.008f);
-            float barX = viewportWidth * 0.5f - barWidth * 0.5f;
-            float barY = viewportHeight * 0.072f;
-
-            overlayRenderer.setProjectionMatrix(stage.getCamera().combined);
-            overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
-            overlayRenderer.setColor(0.2f, 0.2f, 0.2f, 0.8f);
-            overlayRenderer.rect(barX, barY, barWidth, barHeight);
-            overlayRenderer.setColor(0.9f, 0.72f, 0.24f, 0.95f);
-            overlayRenderer.rect(barX, barY, barWidth * progress, barHeight);
-            overlayRenderer.end();
-            return;
-        }
-        Generator target = findRepairTarget(player);
-        if (target == null || target.isRepaired()) return;
-
-        float viewportWidth = stage.getViewport().getWorldWidth();
-        float viewportHeight = stage.getViewport().getWorldHeight();
-        String text = isHoldingRepair ? "Repairing generator..." : "Hold E to repair";
-        float textY = viewportHeight * 0.115f;
-
-        game.batch.setProjectionMatrix(stage.getCamera().combined);
-        game.batch.begin();
-        overlayFont.setColor(1f, 1f, 1f, 1f);
-        overlayFont.draw(game.batch, text, 0f, textY, viewportWidth, Align.center, false);
-        game.batch.end();
-
-        float progress = Math.min(target.getRepairProgress() / generatorRepairTime, 1f);
-        if (!isHoldingRepair && progress <= 0f) return;
-
-        float barWidth = Math.max(140f, viewportWidth * 0.22f);
-        float barHeight = Math.max(6f, viewportHeight * 0.008f);
-        float barX = viewportWidth * 0.5f - barWidth * 0.5f;
-        float barY = viewportHeight * 0.072f;
-
-        overlayRenderer.setProjectionMatrix(stage.getCamera().combined);
-        overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        overlayRenderer.setColor(0.2f, 0.2f, 0.2f, 0.8f);
-        overlayRenderer.rect(barX, barY, barWidth, barHeight);
-        overlayRenderer.setColor(0.2f, 0.8f, 0.3f, 0.9f);
-        overlayRenderer.rect(barX, barY, barWidth * progress, barHeight);
-        overlayRenderer.end();
+        interactionSystem.renderInteractionPrompt(
+            interactionPromptOverlay,
+            isPaused,
+            isVictory,
+            isGameOverState,
+            developerMenu.isVisible(),
+            KeybindManager.isPressed(KeybindManager.Action.INTERACT)
+        );
     }
 
     private void updateSanityEffects(float delta) {
-        SanitySystem.Context context = new SanitySystem.Context();
-        context.hasTeammate = false;
-        context.inDarkness = !player.isLightOn;
-        context.nearTeammate = false;
-        context.teammateLightOn = false;
-        context.inSafeZone = levelManager.isInSafeZone(player.getPosition().x, player.getPosition().y);
-        SanitySystem.Outcome outcome = sanitySystem.update(player, delta, context);
-        sanityHint.inDarkness = context.inDarkness;
-        sanityHint.alone = false;
-        sanityHint.teamRegen = false;
-        sanityHint.teamLightBonus = false;
-        sanityHint.safeZone = context.inSafeZone;
-        if (outcome.playHallucinationStep) {
-            float fx = player.getPosition().x + MathUtils.random(-5f, 5f);
-            float fy = player.getPosition().y + MathUtils.random(-5f, 5f);
-            int pick = MathUtils.random(0, 2);
-            if (pick == 0) soundManager.playStepAt(fx, fy, player.getPosition().x, player.getPosition().y, 0.18f, 10f);
-            else if (pick == 1) soundManager.playDoorAt(fx, fy, player.getPosition().x, player.getPosition().y, 0.15f, 16f);
-            else soundManager.playLightOffAt(fx, fy, player.getPosition().x, player.getPosition().y, 0.2f, 12f);
-            if (MathUtils.randomBoolean(0.25f)) {
-                worldRenderer.spawnStoneImpactParticles(fx, fy, false, false);
-            }
-        }
-        if (outcome.triggerPhantomRush) {
-            spawnSanityPhantomRush(player.getPosition().x, player.getPosition().y);
-        }
-        if (outcome.triggerScream) {
-            levelManager.registerSoundPlatePulse(player.getPosition().x, player.getPosition().y, outcome.screamRadius);
-            soundManager.playHitAt(player.getPosition().x, player.getPosition().y,
-                player.getPosition().x, player.getPosition().y, 0.35f, 22f);
-            worldRenderer.spawnSanityScreamEffect(player.getPosition().x, player.getPosition().y);
-            levelManager.addEcho(player.getPosition().x, player.getPosition().y, outcome.screamRadius, new Color(1f, 0.2f, 0.2f, 0.95f));
-            for (Enemy enemy : levelManager.getEnemies()) {
-                if (enemy.isActive()) {
-                    enemy.investigate(player.getPosition().x, player.getPosition().y);
-                    enemy.triggerAggro(4.0f);
-                }
-            }
-        }
+        sanityEffectsSystem.update(delta);
     }
 
     private float computeChaseMusicIntensity() {
@@ -607,12 +397,12 @@ public class GameScreen implements Screen {
         if (previousPlayer == null || player == null) {
             return;
         }
-        player.ammo = previousPlayer.ammo;
-        player.hasKeycard = previousPlayer.hasKeycard;
-        player.stamina = previousPlayer.stamina;
+        player.setAmmo(previousPlayer.getAmmo());
+        player.setHasKeycard(previousPlayer.hasKeycard());
+        player.setStamina(previousPlayer.getStamina());
         player.setSanity(previousPlayer.getSanity());
         player.setFlashlightCharge(previousPlayer.getFlashlightCharge());
-        player.setLightOn(previousPlayer.isLightOn);
+        player.setLightOn(previousPlayer.isLightOn());
         player.setInfiniteFlashlight(previousPlayer.isInfiniteFlashlight());
     }
 
@@ -679,7 +469,7 @@ public class GameScreen implements Screen {
                 player.setSanity(0f);
                 break;
             case SANITY_FULL:
-                player.setSanity(player.maxSanity);
+                player.setSanity(player.getMaxSanity());
                 break;
             case TELEPORT_GENERATOR:
                 teleportPlayerNearGenerator();
@@ -691,10 +481,10 @@ public class GameScreen implements Screen {
                 teleportPlayerNearExit();
                 break;
             case ADD_STONES:
-                player.ammo += 3;
+                player.addAmmo(3);
                 break;
             case TOGGLE_KEYCARD:
-                player.hasKeycard = !player.hasKeycard;
+                player.setHasKeycard(!player.hasKeycard());
                 break;
             case REFILL_FLASHLIGHT:
                 player.setFlashlightCharge(100f);

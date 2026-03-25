@@ -23,7 +23,6 @@ public class NetworkClient {
     public void connect(String host) throws IOException {
         Network.register(client.getKryo());
         client.start();
-        client.connect(5000, host, Network.TCP_PORT, Network.UDP_PORT);
         client.addListener(new Listener() {
             @Override
             public void received(Connection connection, Object object) {
@@ -48,6 +47,7 @@ public class NetworkClient {
                 disconnected = true;
             }
         });
+        client.connect(5000, host, Network.TCP_PORT, Network.UDP_PORT);
     }
 
     public NetMessages.JoinResponse getJoinResponse() {

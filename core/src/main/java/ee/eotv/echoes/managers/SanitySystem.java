@@ -15,19 +15,84 @@ public class SanitySystem {
     private static final float SANITY_TEAM_LIGHT_BONUS_REGEN = 3.8f;
 
     public static final class Context {
-        public boolean hasTeammate;
-        public boolean inDarkness;
-        public boolean nearTeammate;
-        public boolean teammateLightOn;
-        public boolean inSafeZone;
+        private boolean hasTeammate;
+        private boolean inDarkness;
+        private boolean nearTeammate;
+        private boolean teammateLightOn;
+        private boolean inSafeZone;
+
+        public boolean hasTeammate() {
+            return hasTeammate;
+        }
+
+        public Context setHasTeammate(boolean hasTeammate) {
+            this.hasTeammate = hasTeammate;
+            return this;
+        }
+
+        public boolean isInDarkness() {
+            return inDarkness;
+        }
+
+        public Context setInDarkness(boolean inDarkness) {
+            this.inDarkness = inDarkness;
+            return this;
+        }
+
+        public boolean isNearTeammate() {
+            return nearTeammate;
+        }
+
+        public Context setNearTeammate(boolean nearTeammate) {
+            this.nearTeammate = nearTeammate;
+            return this;
+        }
+
+        public boolean isTeammateLightOn() {
+            return teammateLightOn;
+        }
+
+        public Context setTeammateLightOn(boolean teammateLightOn) {
+            this.teammateLightOn = teammateLightOn;
+            return this;
+        }
+
+        public boolean isInSafeZone() {
+            return inSafeZone;
+        }
+
+        public Context setInSafeZone(boolean inSafeZone) {
+            this.inSafeZone = inSafeZone;
+            return this;
+        }
     }
 
     public static final class Outcome {
-        public float overlayAlpha;
-        public boolean playHallucinationStep;
-        public boolean triggerScream;
-        public float screamRadius;
-        public boolean triggerPhantomRush;
+        private float overlayAlpha;
+        private boolean playHallucinationStep;
+        private boolean triggerScream;
+        private float screamRadius;
+        private boolean triggerPhantomRush;
+
+        public float getOverlayAlpha() {
+            return overlayAlpha;
+        }
+
+        public boolean shouldPlayHallucinationStep() {
+            return playHallucinationStep;
+        }
+
+        public boolean shouldTriggerScream() {
+            return triggerScream;
+        }
+
+        public float getScreamRadius() {
+            return screamRadius;
+        }
+
+        public boolean shouldTriggerPhantomRush() {
+            return triggerPhantomRush;
+        }
     }
 
     private static final class RuntimeState {
@@ -42,18 +107,18 @@ public class SanitySystem {
         RuntimeState rs = states.computeIfAbsent(player, p -> new RuntimeState());
 
         float sanityDelta = 0f;
-        if (context.inSafeZone) {
+        if (context.isInSafeZone()) {
             sanityDelta += SANITY_SAFEZONE_REGEN;
-        } else if (context.hasTeammate && context.nearTeammate) {
+        } else if (context.hasTeammate() && context.isNearTeammate()) {
             // Near teammate: sanity should not decay, only recover.
             sanityDelta += SANITY_TEAM_REGEN;
-            if (context.teammateLightOn || (player.isLightOn && player.canUseFlashlight())) {
+            if (context.isTeammateLightOn() || (player.isLightOn() && player.canUseFlashlight())) {
                 sanityDelta += SANITY_TEAM_LIGHT_BONUS_REGEN;
             }
         } else {
-            if (context.inDarkness) sanityDelta -= SANITY_DARKNESS_DECAY;
-            if (context.hasTeammate && !context.nearTeammate) sanityDelta -= SANITY_ISOLATION_DECAY;
-            if (player.isLightOn && player.canUseFlashlight()) sanityDelta += SANITY_LIGHT_REGEN;
+            if (context.isInDarkness()) sanityDelta -= SANITY_DARKNESS_DECAY;
+            if (context.hasTeammate() && !context.isNearTeammate()) sanityDelta -= SANITY_ISOLATION_DECAY;
+            if (player.isLightOn() && player.canUseFlashlight()) sanityDelta += SANITY_LIGHT_REGEN;
         }
         player.setSanity(player.getSanity() + sanityDelta * delta);
         return buildOutcome(player, rs, delta, true);
