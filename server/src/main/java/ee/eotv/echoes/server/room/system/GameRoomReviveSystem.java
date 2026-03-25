@@ -1,6 +1,7 @@
 package ee.eotv.echoes.server.room;
 
 import ee.eotv.echoes.entities.Enemy;
+import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.world.LevelManager;
@@ -38,6 +39,9 @@ final class GameRoomReviveSystem {
                   float hostTimer, float guestTimer) {
         boolean hasGuest = guestPlayer != null;
         for (Enemy enemy : levelManager.getEnemies()) {
+            if (!isDangerousEnemy(enemy)) {
+                continue;
+            }
             if (!hostPlayer.isDowned() && enemy.getPosition().dst(hostPlayer.getPosition()) < 0.85f) {
                 hostPlayer.setDowned(true);
                 enemy.forceReturnToPatrol();
@@ -57,6 +61,12 @@ final class GameRoomReviveSystem {
         float nextHostTimer = updateReviveTimer(hostPlayer, guestPlayer, guestRevive, hostTimer, delta);
         float nextGuestTimer = updateReviveTimer(guestPlayer, hostPlayer, hostRevive, guestTimer, delta);
         return new Timers(nextHostTimer, nextGuestTimer);
+    }
+
+    private boolean isDangerousEnemy(Enemy enemy) {
+        return enemy != null
+            && enemy.isActive()
+            && (!(enemy instanceof LabEnemy) || !((LabEnemy) enemy).isStunned());
     }
 
     private float updateReviveTimer(Player target, Player helper, boolean isReviving, float timer, float delta) {

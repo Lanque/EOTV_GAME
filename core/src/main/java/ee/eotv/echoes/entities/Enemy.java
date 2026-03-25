@@ -409,12 +409,16 @@ public class Enemy {
             if (fixture.getBody() == body
                 || "PLAYER".equals(userData)
                 || "ENEMY".equals(userData)
-                || "LAB_ENEMY".equals(userData)) {
+                || isLabEnemyBody(userData)) {
                 return -1f;
             }
             blocked[0] = true;
             return 0f;
         }, body.getPosition(), target);
         return !blocked[0];
+    }
+
+    private boolean isLabEnemyBody(Object userData) {
+        return userData instanceof String && ((String) userData).startsWith("LAB_ENEMY");
     }
 }

@@ -419,7 +419,8 @@ public class GameRoom {
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) continue;
             enemy.update(guestPlayerEntity, delta);
-            if (!guestPlayerEntity.isDowned() && enemy.getPosition().dst(guestPlayerEntity.getPosition()) < 0.85f) {
+            if (isDangerousEnemy(enemy) && !guestPlayerEntity.isDowned()
+                && enemy.getPosition().dst(guestPlayerEntity.getPosition()) < 0.85f) {
                 guestPlayerEntity.setDowned(true);
                 enemy.forceReturnToPatrol();
             }
@@ -524,6 +525,12 @@ public class GameRoom {
 
         // Nobody can currently be chased (both downed / solo downed).
         return null;
+    }
+
+    private boolean isDangerousEnemy(Enemy enemy) {
+        return enemy != null
+            && enemy.isActive()
+            && (!(enemy instanceof LabEnemy) || !((LabEnemy) enemy).isStunned());
     }
 
     private NetMessages.InputState copyInput(NetMessages.InputState input, int playerId) {

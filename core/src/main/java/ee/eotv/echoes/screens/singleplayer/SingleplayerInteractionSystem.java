@@ -87,12 +87,13 @@ final class SingleplayerInteractionSystem {
     }
 
     InteractionTargets resolveTargets(boolean holdRepair) {
-        Lever leverTarget = (!player.isDowned() && holdRepair) ? findLeverTarget() : null;
-        Generator repairTarget = (!player.isDowned() && holdRepair && leverTarget == null) ? findRepairTarget() : null;
+        LabEnemy antidoteTarget = (!player.isDowned() && holdRepair) ? findStunnedLabEnemy() : null;
         AntidoteStation stationTarget =
-            (!player.isDowned() && holdRepair && leverTarget == null && repairTarget == null) ? findAntidoteStationTarget() : null;
-        LabEnemy antidoteTarget = (!player.isDowned() && holdRepair && leverTarget == null && repairTarget == null && stationTarget == null)
-            ? findStunnedLabEnemy() : null;
+            (!player.isDowned() && holdRepair && antidoteTarget == null) ? findAntidoteStationTarget() : null;
+        Lever leverTarget = (!player.isDowned() && holdRepair && antidoteTarget == null && stationTarget == null) ? findLeverTarget() : null;
+        Generator repairTarget =
+            (!player.isDowned() && holdRepair && antidoteTarget == null && stationTarget == null && leverTarget == null)
+                ? findRepairTarget() : null;
         return new InteractionTargets(leverTarget, repairTarget, stationTarget, antidoteTarget);
     }
 

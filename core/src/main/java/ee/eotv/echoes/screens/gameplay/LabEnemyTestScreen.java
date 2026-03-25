@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.physics.box2d.World;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
@@ -29,9 +30,13 @@ final class LabEnemyTestScreen implements Screen {
     private final FitViewport viewport;
     private final ShapeRenderer shapeRenderer;
     private final BitmapFont font;
+    private final Matrix4 uiProjection = new Matrix4();
     private final World world;
     private final Player player;
     private final LabEnemy enemy;
+    private final float originalDrawWidth;
+    private final float originalDrawHeight;
+    private final float originalDrawOffsetY;
 
     private float enemyBaseX = 10f;
     private float enemyBaseY = 5.1f;
@@ -46,6 +51,9 @@ final class LabEnemyTestScreen implements Screen {
         this.shapeRenderer = new ShapeRenderer();
         this.font = new BitmapFont();
         this.world = new World(com.badlogic.gdx.math.Vector2.Zero, true);
+        this.originalDrawWidth = LabEnemy.getDrawWidth();
+        this.originalDrawHeight = LabEnemy.getDrawHeight();
+        this.originalDrawOffsetY = LabEnemy.getDrawOffsetY();
         this.player = new Player(world, null, 6f, 5f);
         this.enemy = new LabEnemy(world, enemyBaseX, enemyBaseY);
         camera.position.set(10f, 5.625f, 0f);
@@ -65,6 +73,7 @@ final class LabEnemyTestScreen implements Screen {
         Gdx.gl.glClearColor(0.06f, 0.06f, 0.08f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
+        viewport.apply();
         camera.update();
         renderBackdrop();
 
@@ -72,12 +81,21 @@ final class LabEnemyTestScreen implements Screen {
         game.getBatch().begin();
         player.render(game.getBatch());
         enemy.render(game.getBatch());
-        font.draw(game.getBatch(), "Lab Enemy Size Test", 0.8f, 10.6f);
+        game.getBatch().end();
+
+        uiProjection.setToOrtho2D(0f, 0f, viewport.getScreenWidth(), viewport.getScreenHeight());
+        game.getBatch().setProjectionMatrix(uiProjection);
+        game.getBatch().begin();
+        font.draw(game.getBatch(), "Lab Enemy Size Test", 24f, viewport.getScreenHeight() - 24f);
         font.draw(game.getBatch(), String.format("Width: %.2f   Height: %.2f   OffsetY: %.2f",
-            LabEnemy.getDrawWidth(), LabEnemy.getDrawHeight(), LabEnemy.getDrawOffsetY()), 0.8f, 9.9f);
-        font.draw(game.getBatch(), "Left/Right = width   Up/Down = height   Q/A = offset", 0.8f, 9.2f);
-        font.draw(game.getBatch(), "Space = pause move   R = reset defaults   Esc = back", 0.8f, 8.5f);
-        font.draw(game.getBatch(), "Player is left reference. Enemy moves on the right.", 0.8f, 7.8f);
+            LabEnemy.getDrawWidth(), LabEnemy.getDrawHeight(), LabEnemy.getDrawOffsetY()),
+            24f, viewport.getScreenHeight() - 52f);
+        font.draw(game.getBatch(), "Left/Right = width   Up/Down = height   Q/A = offset",
+            24f, viewport.getScreenHeight() - 80f);
+        font.draw(game.getBatch(), "Space = pause move   R = reset defaults   Esc = back",
+            24f, viewport.getScreenHeight() - 108f);
+        font.draw(game.getBatch(), "Player is left reference. Enemy moves on the right.",
+            24f, viewport.getScreenHeight() - 136f);
         game.getBatch().end();
     }
 
@@ -151,14 +169,22 @@ final class LabEnemyTestScreen implements Screen {
 
     @Override public void pause() { }
     @Override public void resume() { }
-    @Override public void hide() { }
+    @Override
+    public void hide() {
+        restoreOriginalTuning();
+    }
 
     @Override
     public void dispose() {
+        restoreOriginalTuning();
         shapeRenderer.dispose();
         font.dispose();
         player.dispose();
         enemy.dispose();
         world.dispose();
+    }
+
+    private void restoreOriginalTuning() {
+        LabEnemy.setDrawTuning(originalDrawWidth, originalDrawHeight, originalDrawOffsetY);
     }
 }

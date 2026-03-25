@@ -27,7 +27,7 @@ public class LabEnemy extends Enemy {
     // See väldib värelemist seismisel
     private boolean facingRight = true;
 
-    private static final int   FRAME_W = 88;
+    private static final int   FRAME_W = 64;
     private static final int   FRAME_H = 64;
     private static final float DEFAULT_DRAW_W  = 1.95f;
     private static final float DEFAULT_DRAW_H  = 1.52f;
@@ -39,6 +39,8 @@ public class LabEnemy extends Enemy {
     // Aeglasem animatsioon — 0.1f oli liiga kiire
     private static final float WALK_FRAME_DURATION    = 0.18f;
     private static final float STUNNED_FRAME_DURATION = 0.45f;
+    private static final int WALK_ROW = 1;
+    private static final int STUNNED_ROW = 4;
 
     // Minimaalne kiirus suuna muutmiseks — väldib värelemist
     private static final float FLIP_THRESHOLD = 0.15f;
@@ -52,14 +54,14 @@ public class LabEnemy extends Enemy {
 
             TextureRegion[] walkFrames = new TextureRegion[8];
             for (int i = 0; i < 8; i++) {
-                walkFrames[i] = new TextureRegion(labTexture, i * FRAME_W, 0, FRAME_W, FRAME_H);
+                walkFrames[i] = new TextureRegion(labTexture, i * FRAME_W, WALK_ROW * FRAME_H, FRAME_W, FRAME_H);
             }
             walkAnimation = new Animation<>(WALK_FRAME_DURATION, walkFrames);
-            idleFrame = new TextureRegion(labTexture, 0, 0, FRAME_W, FRAME_H);
+            idleFrame = new TextureRegion(labTexture, 0, WALK_ROW * FRAME_H, FRAME_W, FRAME_H);
 
             TextureRegion[] stunnedFrames = new TextureRegion[2];
             for (int i = 0; i < 2; i++) {
-                stunnedFrames[i] = new TextureRegion(labTexture, (i + 1) * FRAME_W, 4 * FRAME_H, FRAME_W, FRAME_H);
+                stunnedFrames[i] = new TextureRegion(labTexture, (i + 1) * FRAME_W, STUNNED_ROW * FRAME_H, FRAME_W, FRAME_H);
             }
             stunnedAnimation = new Animation<>(STUNNED_FRAME_DURATION, stunnedFrames);
             stunnedFrame = stunnedFrames[0];
@@ -72,6 +74,7 @@ public class LabEnemy extends Enemy {
     public void stun() {
         if (dead) return;
         stunned = true;
+        body.setUserData("LAB_ENEMY_STUNNED");
         stunTimer = STUN_DURATION;
         stateTime = 0f;
         forceReturnToPatrol();
@@ -87,6 +90,7 @@ public class LabEnemy extends Enemy {
             this.stunned = value;
             stateTime = 0f;
         }
+        body.setUserData(value ? "LAB_ENEMY_STUNNED" : "LAB_ENEMY");
         if (value) body.setLinearVelocity(0, 0);
     }
 
@@ -96,6 +100,7 @@ public class LabEnemy extends Enemy {
     public void applyAntidote() {
         if (!stunned || dead) return;
         dead = true;
+        body.setUserData("LAB_ENEMY_DEAD");
         setActive(false);
     }
 
@@ -111,6 +116,7 @@ public class LabEnemy extends Enemy {
             body.setLinearVelocity(0, 0);
             if (stunTimer <= 0f) {
                 stunned = false;
+                body.setUserData("LAB_ENEMY");
                 stateTime = 0f;
             }
             return;
@@ -148,13 +154,13 @@ public class LabEnemy extends Enemy {
             else if (vx > FLIP_THRESHOLD) facingRight = true;
         }
 
-        // Rakenda flip — goblin sprite on vaikimisi paremale suunatud
-        if (!facingRight && !frame.isFlipX()) frame.flip(true, false);
-        else if (facingRight && frame.isFlipX()) frame.flip(true, false);
-
         float drawX = body.getPosition().x - drawWidth / 2f;
         float drawY = body.getPosition().y - drawHeight / 2f + drawOffsetY;
-        batch.draw(frame, drawX, drawY, drawWidth, drawHeight);
+        if (facingRight) {
+            batch.draw(frame, drawX, drawY, drawWidth, drawHeight);
+        } else {
+            batch.draw(frame, drawX + drawWidth, drawY, -drawWidth, drawHeight);
+        }
     }
 
     // -------------------------------------------------------------------------
