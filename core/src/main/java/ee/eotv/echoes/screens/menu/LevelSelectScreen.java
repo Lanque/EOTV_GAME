@@ -21,7 +21,7 @@ import ee.eotv.echoes.world.GameLevelRegistry;
  * Simple singleplayer floor picker for directly testing generated levels.
  */
 public class LevelSelectScreen implements Screen {
-    private static final int MAX_SELECTABLE_LEVEL = 2;
+    private static final int MAX_SELECTABLE_LEVEL = 3;
     private final Main game;
     private final SoundManager soundManager;
     private final Stage stage;
@@ -65,6 +65,16 @@ public class LevelSelectScreen implements Screen {
             });
             table.add(button).width(260f).height(54f).pad(8f).row();
         }
+
+        TextButton labEnemyTestButton = new TextButton("LAB ENEMY TEST", skin);
+        labEnemyTestButton.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                soundManager.playClick();
+                game.setScreen(new LabEnemyTestScreen(game, soundManager));
+            }
+        });
+        table.add(labEnemyTestButton).width(260f).height(54f).pad(8f).row();
 
         TextButton backButton = new TextButton("BACK", skin);
         backButton.addListener(new ClickListener() {

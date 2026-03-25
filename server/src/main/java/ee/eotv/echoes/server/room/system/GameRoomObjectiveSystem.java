@@ -7,10 +7,12 @@ import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.world.GameLevelRegistry;
 import ee.eotv.echoes.world.LevelManager;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 
 final class GameRoomObjectiveSystem {
@@ -82,6 +84,7 @@ final class GameRoomObjectiveSystem {
     void updateGenerators(float delta, Generator hostTarget, Generator guestTarget) {
         for (Generator generator : levelManager.getGenerators()) {
             if (generator.isRepaired()) {
+                lockLinkedPressurePlates(generator);
                 continue;
             }
             boolean repairing = generator == hostTarget || generator == guestTarget;
@@ -89,6 +92,7 @@ final class GameRoomObjectiveSystem {
                 float next = generator.getRepairProgress() + delta;
                 if (next >= generatorRepairTime) {
                     generator.setRepaired(true);
+                    lockLinkedPressurePlates(generator);
                 } else {
                     generator.setRepairProgress(next);
                 }
@@ -100,6 +104,30 @@ final class GameRoomObjectiveSystem {
         levelManager.checkObjectiveCompletion();
         if (levelManager.isExitUnlocked()) {
             clearEnemiesInSafeZone();
+        }
+    }
+
+    void updatePressurePlates(Player hostPlayer, Player guestPlayer) {
+        if (levelManager.getPressurePlates().isEmpty()) {
+            return;
+        }
+        ArrayList<com.badlogic.gdx.math.Vector2> playerPositions = new ArrayList<>();
+        if (hostPlayer != null) {
+            playerPositions.add(hostPlayer.getPosition());
+        }
+        if (guestPlayer != null) {
+            playerPositions.add(guestPlayer.getPosition());
+        }
+
+        for (PressurePlate plate : levelManager.getPressurePlates()) {
+            boolean changed = plate.update(playerPositions);
+            if (plate.isLockedOpen()) {
+                setPlateDoorOpen(plate, true);
+                continue;
+            }
+            if (changed) {
+                setPlateDoorOpen(plate, plate.isPressed());
+            }
         }
     }
 
@@ -181,7 +209,9 @@ final class GameRoomObjectiveSystem {
             return false;
         }
 
-        collector.collectItem(item);
+        if (!collector.collectItem(item)) {
+            return false;
+        }
         eventSink.sendSound(NetMessages.SoundType.COLLECT, collector.getPosition().x, collector.getPosition().y);
         itemTracker.queueRemoval(item);
         item.collect();
@@ -208,5 +238,32 @@ final class GameRoomObjectiveSystem {
         door.open();
         eventSink.sendSound(NetMessages.SoundType.DOOR, player.getPosition().x, player.getPosition().y);
         return true;
+    }
+
+    private void lockLinkedPressurePlates(Generator generator) {
+        if (generator.getPairingId() <= 0) {
+            return;
+        }
+        for (PressurePlate plate : levelManager.getPressurePlates()) {
+            if (plate.getPairingId() == generator.getPairingId() && !plate.isLockedOpen()) {
+                plate.lockOpen();
+                setPlateDoorOpen(plate, true);
+            }
+        }
+    }
+
+    private void setPlateDoorOpen(PressurePlate plate, boolean open) {
+        for (Door door : levelManager.getPlateDoors()) {
+            if (door.getPairingId() != plate.getPairingId()) {
+                continue;
+            }
+            if (open && !door.isOpen()) {
+                door.open();
+                eventSink.sendSound(NetMessages.SoundType.DOOR, door.getCenter().x, door.getCenter().y);
+            } else if (!open && door.isOpen()) {
+                door.close();
+                eventSink.sendSound(NetMessages.SoundType.DOOR, door.getCenter().x, door.getCenter().y);
+            }
+        }
     }
 }

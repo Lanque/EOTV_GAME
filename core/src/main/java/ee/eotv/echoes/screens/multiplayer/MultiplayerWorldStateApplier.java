@@ -5,8 +5,10 @@ import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
+import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.NetworkClient;
@@ -46,6 +48,7 @@ public class MultiplayerWorldStateApplier {
         applyGenerators(levelManager);
         applyLevers(levelManager);
         applySoundPlates(levelManager);
+        applyPressurePlates(levelManager);
         if (currentState.exitUnlocked != levelManager.isExitUnlocked()) {
             levelManager.setExitUnlocked(currentState.exitUnlocked);
         }
@@ -124,7 +127,9 @@ public class MultiplayerWorldStateApplier {
                 role,
                 currentLocalState.downed,
                 currentLocalState.flashlightCharge,
-                currentLocalState.infiniteFlashlight
+                currentLocalState.infiniteFlashlight,
+                currentLocalState.hasSlingshot,
+                currentLocalState.hasAntidote
             );
             return;
         }
@@ -146,7 +151,9 @@ public class MultiplayerWorldStateApplier {
             role,
             currentLocalState.downed,
             currentLocalState.flashlightCharge,
-            currentLocalState.infiniteFlashlight
+            currentLocalState.infiniteFlashlight,
+            currentLocalState.hasSlingshot,
+            currentLocalState.hasAntidote
         );
     }
 
@@ -182,7 +189,9 @@ public class MultiplayerWorldStateApplier {
             role,
             currentPlayerState.downed,
             currentPlayerState.flashlightCharge,
-            currentPlayerState.infiniteFlashlight
+            currentPlayerState.infiniteFlashlight,
+            currentPlayerState.hasSlingshot,
+            currentPlayerState.hasAntidote
         );
     }
 
@@ -212,6 +221,9 @@ public class MultiplayerWorldStateApplier {
             }
             Enemy enemy = levelManager.getEnemies().get(currentEnemyState.index);
             enemy.setNetworkState(x, y, vx, vy, currentEnemyState.facingRight, currentEnemyState.active);
+            if (enemy instanceof LabEnemy && currentEnemyState.isLabEnemy) {
+                ((LabEnemy) enemy).setNetworkStunned(currentEnemyState.stunned);
+            }
         }
     }
 
@@ -294,6 +306,33 @@ public class MultiplayerWorldStateApplier {
             }
             SoundPlate plate = levelManager.getSoundPlates().get(soundPlateState.index);
             plate.setActivated(soundPlateState.activated);
+        }
+    }
+
+    private void applyPressurePlates(LevelManager levelManager) {
+        if (currentState.pressurePlates == null) {
+            return;
+        }
+        for (NetMessages.PressurePlateState plateState : currentState.pressurePlates) {
+            if (plateState == null || plateState.index < 0 || plateState.index >= levelManager.getPressurePlates().size()) {
+                continue;
+            }
+            PressurePlate plate = levelManager.getPressurePlates().get(plateState.index);
+            if (plateState.lockedOpen && !plate.isLockedOpen()) {
+                plate.lockOpen();
+            }
+            for (Door door : levelManager.getPlateDoors()) {
+                if (door.getPairingId() != plate.getPairingId()) {
+                    continue;
+                }
+                if (plateState.pressed || plateState.lockedOpen) {
+                    if (!door.isOpen()) {
+                        door.open();
+                    }
+                } else if (door.isOpen()) {
+                    door.close();
+                }
+            }
         }
     }
 

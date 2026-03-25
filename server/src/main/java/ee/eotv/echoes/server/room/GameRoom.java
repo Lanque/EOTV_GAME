@@ -2,8 +2,10 @@ package ee.eotv.echoes.server.room;
 
 import com.badlogic.gdx.graphics.Color;
 import com.esotericsoftware.kryonet.Connection;
+import ee.eotv.echoes.entities.AntidoteStation;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.managers.SanitySystem;
@@ -30,6 +32,9 @@ public class GameRoom {
     private static final float GENERATOR_REPAIR_TIME = 10f;
     private static final float GENERATOR_REPAIR_RANGE = 1.2f;
     private static final float LEVER_PULL_TIME = 0.75f;
+    private static final float ANTIDOTE_CRAFT_TIME = 10f;
+    private static final float ANTIDOTE_APPLY_RANGE = 1.2f;
+    private static final float ANTIDOTE_APPLY_TIME = 5f;
     private static final float LEVER_INTERACT_RANGE = 1.25f;
     // Small offset so the two players do not spawn on top of each other.
     private static final float SPAWN_OFFSET_X = 1.5f;
@@ -53,6 +58,7 @@ public class GameRoom {
     private final Map<Integer, Boolean> pendingToggleLight = new ConcurrentHashMap<>();
     private final Map<Integer, Integer> debugGeneratorTeleportIndex = new ConcurrentHashMap<>();
     private final Map<Integer, Integer> debugLeverTeleportIndex = new ConcurrentHashMap<>();
+    private final Map<Integer, Float> antidoteTimers = new ConcurrentHashMap<>();
     private final Queue<NetMessages.ThrowStone> throwQueue = new ConcurrentLinkedQueue<>();
     private final SanitySystem sanitySystem = new SanitySystem();
     private final GameRoomInteractionResolver interactionResolver =
@@ -249,6 +255,7 @@ public class GameRoom {
             }
         }
         players.remove(playerId);
+        antidoteTimers.remove(playerId);
         latestInputs.remove(playerId);
         pendingToggleLight.remove(playerId);
         if (playerId == GUEST_ID) {
@@ -385,7 +392,10 @@ public class GameRoom {
         sanitySupport.updateSanityForPlayers(delta, hostPlayerEntity, guestPlayerEntity, this::triggerSanityScream);
         objectiveSystem.updateLevers(delta, interactionTargets.getHostLever(), interactionTargets.getGuestLever());
         objectiveSystem.updateGenerators(delta, interactionTargets.getHostGenerator(), interactionTargets.getGuestGenerator());
+        objectiveSystem.updatePressurePlates(hostPlayerEntity, guestPlayerEntity);
         objectiveSystem.updateCollectiblesAndDoors(hostPlayerEntity, guestPlayerEntity);
+        updateAntidoteStations(delta, hostInput, guestInput);
+        updateAntidoteApplication(delta, hostInput, guestInput);
         GameRoomObjectiveSystem.Outcome roomOutcome =
             objectiveSystem.evaluateEndState(hostPlayerEntity, guestPlayerEntity, currentLevelIndex, gameOver, victory);
         gameOver = roomOutcome.isGameOver();
@@ -409,7 +419,8 @@ public class GameRoom {
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) continue;
             enemy.update(guestPlayerEntity, delta);
-            if (!guestPlayerEntity.isDowned() && enemy.getPosition().dst(guestPlayerEntity.getPosition()) < 0.85f) {
+            if (isDangerousEnemy(enemy) && !guestPlayerEntity.isDowned()
+                && enemy.getPosition().dst(guestPlayerEntity.getPosition()) < 0.85f) {
                 guestPlayerEntity.setDowned(true);
                 enemy.forceReturnToPatrol();
             }
@@ -420,7 +431,10 @@ public class GameRoom {
         sanitySupport.updateSanityForPlayers(delta, guestPlayerEntity, null, this::triggerSanityScream);
         objectiveSystem.updateLevers(delta, null, interactionTargets.getGuestLever());
         objectiveSystem.updateGenerators(delta, null, interactionTargets.getGuestGenerator());
+        objectiveSystem.updatePressurePlates(guestPlayerEntity, null);
         objectiveSystem.updateCollectiblesAndDoors(guestPlayerEntity, null);
+        updateAntidoteStations(delta, null, guestInput);
+        updateAntidoteApplication(delta, null, guestInput);
 
         gameOver = guestPlayerEntity.isDowned();
         victory = false;
@@ -513,6 +527,12 @@ public class GameRoom {
         return null;
     }
 
+    private boolean isDangerousEnemy(Enemy enemy) {
+        return enemy != null
+            && enemy.isActive()
+            && (!(enemy instanceof LabEnemy) || !((LabEnemy) enemy).isStunned());
+    }
+
     private NetMessages.InputState copyInput(NetMessages.InputState input, int playerId) {
         NetMessages.InputState copy = new NetMessages.InputState();
         copy.playerId = playerId;
@@ -603,6 +623,7 @@ public class GameRoom {
         victory = false;
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
+        antidoteTimers.clear();
         pendingToggleLight.clear();
         latestInputs.clear();
         throwQueue.clear();
@@ -619,5 +640,96 @@ public class GameRoom {
             snapshot.apply(player);
         }
         return player;
+    }
+
+    private void updateAntidoteStations(float delta, NetMessages.InputState hostInput, NetMessages.InputState guestInput) {
+        boolean hostHoldInteract = hostInput != null && hostInput.revive;
+        boolean guestHoldInteract = guestInput != null && guestInput.revive;
+
+        for (AntidoteStation station : levelManager.getAntidoteStations()) {
+            if (!station.isAvailable()) {
+                continue;
+            }
+
+            Player crafter = null;
+            if (hostHoldInteract && canCraftAntidote(hostPlayerEntity, station)) {
+                crafter = hostPlayerEntity;
+            } else if (guestHoldInteract && canCraftAntidote(guestPlayerEntity, station)) {
+                crafter = guestPlayerEntity;
+            }
+
+            if (crafter == null) {
+                station.setProgress(0f);
+                continue;
+            }
+
+            float next = station.getProgress() + delta;
+            if (next >= ANTIDOTE_CRAFT_TIME) {
+                crafter.hasAntidote = true;
+                station.markUsed();
+                sendSoundEvent(NetMessages.SoundType.COLLECT, crafter.getPosition().x, crafter.getPosition().y);
+            } else {
+                station.setProgress(next);
+            }
+        }
+    }
+
+    private boolean canCraftAntidote(Player player, AntidoteStation station) {
+        return player != null
+            && !player.isDowned()
+            && !player.hasAntidote
+            && (player.getRole() == Player.Role.FLASHLIGHT || player.getRole() == Player.Role.ALL)
+            && player.getPosition().dst(station.getPosition()) <= ANTIDOTE_APPLY_RANGE;
+    }
+
+    private void updateAntidoteApplication(float delta, NetMessages.InputState hostInput, NetMessages.InputState guestInput) {
+        boolean hostHoldInteract = hostInput != null && hostInput.revive;
+        boolean guestHoldInteract = guestInput != null && guestInput.revive;
+        updateAntidoteForPlayer(HOST_ID, hostPlayerEntity, hostHoldInteract, delta);
+        updateAntidoteForPlayer(GUEST_ID, guestPlayerEntity, guestHoldInteract, delta);
+    }
+
+    private void updateAntidoteForPlayer(int playerId, Player player, boolean holdingInteract, float delta) {
+        if (player == null || player.isDowned() || !player.hasAntidote) {
+            antidoteTimers.remove(playerId);
+            return;
+        }
+        if (player.getRole() != Player.Role.FLASHLIGHT && player.getRole() != Player.Role.ALL) {
+            antidoteTimers.remove(playerId);
+            return;
+        }
+
+        LabEnemy target = null;
+        float bestDistance = ANTIDOTE_APPLY_RANGE;
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!(enemy instanceof LabEnemy) || !enemy.isActive()) {
+                continue;
+            }
+            LabEnemy labEnemy = (LabEnemy) enemy;
+            if (!labEnemy.isStunned()) {
+                continue;
+            }
+            float distance = player.getPosition().dst(labEnemy.getPosition());
+            if (distance <= bestDistance) {
+                bestDistance = distance;
+                target = labEnemy;
+            }
+        }
+
+        if (target == null || !holdingInteract) {
+            antidoteTimers.remove(playerId);
+            return;
+        }
+
+        float timer = antidoteTimers.getOrDefault(playerId, 0f) + delta;
+        if (timer >= ANTIDOTE_APPLY_TIME) {
+            player.hasAntidote = false;
+            target.applyAntidote();
+            antidoteTimers.remove(playerId);
+            levelManager.checkObjectiveCompletion();
+            sendSoundEvent(NetMessages.SoundType.COLLECT, player.getPosition().x, player.getPosition().y);
+        } else {
+            antidoteTimers.put(playerId, timer);
+        }
     }
 }

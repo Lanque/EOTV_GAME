@@ -21,6 +21,7 @@ import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Lever;
+import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.world.LevelManager;
 import ee.eotv.echoes.ui.Hud;
@@ -106,6 +107,9 @@ public class GameScreen implements Screen {
             levelManager.registerSoundPlatePulse(x, y, radius);
             soundManager.playHitAt(x, y, player.getPosition().x, player.getPosition().y, 0.8f, 20f);
             worldRenderer.spawnStoneImpactParticles(x, y, enemyHit);
+            if (enemyHit) {
+                stunLabEnemyNear(x, y);
+            }
         });
         stoneManager.setThrowListener((x, y, dirX, dirY, power) -> {
             soundManager.playThrowAt(x, y, player.getPosition().x, player.getPosition().y, 0.9f, 18f);
@@ -257,8 +261,16 @@ public class GameScreen implements Screen {
             delta,
             allowMouseActions
                 ? interactionTargets
-                : new SingleplayerInteractionSystem.InteractionTargets(null, null)
+                : new SingleplayerInteractionSystem.InteractionTargets(null, null, null, null)
         );
+    }
+
+    private void stunLabEnemyNear(float x, float y) {
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (enemy instanceof LabEnemy && enemy.isActive() && enemy.getPosition().dst(x, y) <= 1.0f) {
+                ((LabEnemy) enemy).stun();
+            }
+        }
     }
 
     private void updateEnemies(float delta) {

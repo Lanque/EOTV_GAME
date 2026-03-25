@@ -145,8 +145,12 @@ public class MultiplayerMenuScreen implements Screen {
 
         client = new NetworkClient();
         try {
+            int requestedLobbyId = parseRequestedLobbyId(false);
             client.connect(ipField.getText());
-            client.createLobby(selectedRole);
+            client.createLobby(selectedRole, requestedLobbyId);
+        } catch (NumberFormatException e) {
+            statusLabel.setText("Invalid lobby ID.");
+            isWaiting = false;
         } catch (IOException e) {
             statusLabel.setText("Failed to create lobby: " + e.getMessage());
             isWaiting = false;
@@ -160,7 +164,7 @@ public class MultiplayerMenuScreen implements Screen {
         statusLabel.setText("Connecting...");
         client = new NetworkClient();
         try {
-            int lobbyId = Integer.parseInt(lobbyField.getText().trim());
+            int lobbyId = parseRequestedLobbyId(true);
             client.connect(ipField.getText());
             client.joinLobby(lobbyId, selectedRole);
         } catch (NumberFormatException e) {
@@ -177,6 +181,21 @@ public class MultiplayerMenuScreen implements Screen {
         Color inactive = Color.LIGHT_GRAY;
         flashlightBtn.getLabel().setColor(selectedRole == Player.Role.FLASHLIGHT ? active : inactive);
         stonesBtn.getLabel().setColor(selectedRole == Player.Role.STONES ? active : inactive);
+    }
+
+    private int parseRequestedLobbyId(boolean required) {
+        String raw = lobbyField.getText() == null ? "" : lobbyField.getText().trim();
+        if (raw.isEmpty()) {
+            if (required) {
+                throw new NumberFormatException("Lobby ID required");
+            }
+            return 0;
+        }
+        int lobbyId = Integer.parseInt(raw);
+        if (lobbyId <= 0) {
+            throw new NumberFormatException("Lobby ID must be positive");
+        }
+        return lobbyId;
     }
 
     private Skin createBasicSkin() {
