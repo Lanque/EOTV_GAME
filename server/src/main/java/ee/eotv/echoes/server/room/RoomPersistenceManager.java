@@ -66,6 +66,8 @@ final class RoomPersistenceManager {
         public boolean downed;
         public float flashlightCharge;
         public boolean infiniteFlashlight;
+        public boolean hasSlingshot;
+        public boolean hasAntidote;
     }
 
     static final class WorldSnapshot {
@@ -76,6 +78,11 @@ final class RoomPersistenceManager {
         public boolean[] leverActivatedStates;
         public float[] leverProgressStates;
         public boolean[] soundPlateActivatedStates;
+        public boolean[] enemyActiveStates;
+        public boolean[] pressurePlatePressedStates;
+        public boolean[] pressurePlateLockedStates;
+        public boolean[] antidoteStationUsedStates;
+        public float[] antidoteStationProgressStates;
         public boolean exitUnlocked;
     }
 
@@ -88,5 +95,6 @@ final class RoomPersistenceManager {
         public boolean facingRight;
         public boolean active;
         public boolean chasing;
+        public boolean stunned;
     }
 }

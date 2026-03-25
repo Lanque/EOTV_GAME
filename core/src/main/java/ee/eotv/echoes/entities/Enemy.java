@@ -52,6 +52,7 @@ public class Enemy {
     private float forcedChaseTimer = 0f;
     private float alertTimer = 0f;
     private float alertDuration = 7.0f;
+    private Player forcedChaseTarget = null;
 
     private Texture texture;
     private Animation<TextureRegion> walkAnimation;
@@ -126,6 +127,16 @@ public class Enemy {
 
     public void triggerAggro(float durationSeconds) {
         forcedChaseTimer = Math.max(forcedChaseTimer, durationSeconds);
+        forcedChaseTarget = null;
+        alertTimer = Math.max(alertTimer, alertDuration + durationSeconds);
+        if (state == State.PATROL) {
+            state = State.INVESTIGATE;
+        }
+    }
+
+    public void triggerAggroOn(Player target, float durationSeconds) {
+        forcedChaseTarget = target;
+        forcedChaseTimer = Math.max(forcedChaseTimer, durationSeconds);
         alertTimer = Math.max(alertTimer, alertDuration + durationSeconds);
         if (state == State.PATROL) {
             state = State.INVESTIGATE;
@@ -133,11 +144,15 @@ public class Enemy {
     }
 
     public void update(Player player, float delta) {
+        update(player, null, delta);
+    }
+
+    public void update(Player primaryPlayer, Player secondaryPlayer, float delta) {
         if (!active) {
             return;
         }
 
-        updateState(player, delta);
+        updateState(primaryPlayer, secondaryPlayer, delta);
 
         Vector2 myPos = body.getPosition();
         float distToTarget = myPos.dst(targetPos);
@@ -198,6 +213,8 @@ public class Enemy {
         state = State.PATROL;
         patrolWaitTimer = 0f;
         investigateAnchorReached = false;
+        forcedChaseTimer = 0f;
+        forcedChaseTarget = null;
         if (patrolPoints.size > 0) {
             targetPos.set(patrolPoints.get(patrolIndex));
         } else {
@@ -282,26 +299,26 @@ public class Enemy {
         targetPos.set(spawnPos);
     }
 
-    private void updateState(Player player, float delta) {
+    private void updateState(Player primaryPlayer, Player secondaryPlayer, float delta) {
         Vector2 myPos = body.getPosition();
-        Vector2 playerPos = player.getPosition();
-        float distToPlayer = myPos.dst(playerPos);
-        boolean canSeePlayer = !player.isDowned() && distToPlayer <= getCurrentViewRange() && hasLineOfSight(playerPos);
-        boolean playerNearInvestigateTarget = playerPos.dst2(investigateTarget)
-            <= investigateCaptureRadius * investigateCaptureRadius;
-
         if (alertTimer > 0f) {
             alertTimer -= delta;
         }
         if (forcedChaseTimer > 0f) {
             forcedChaseTimer -= delta;
+            if (forcedChaseTimer <= 0f) {
+                forcedChaseTimer = 0f;
+                forcedChaseTarget = null;
+            }
         }
 
-        if (canSeePlayer && shouldStartChase(distToPlayer, playerNearInvestigateTarget)) {
+        Player chaseTarget = selectChaseTarget(primaryPlayer, secondaryPlayer, myPos);
+        if (chaseTarget != null) {
+            Vector2 chaseTargetPos = chaseTarget.getPosition();
             state = State.CHASE;
-            lastSeenPos.set(playerPos);
+            lastSeenPos.set(chaseTargetPos);
             chaseMemoryTimer = chaseMemoryDuration;
-            targetPos.set(playerPos);
+            targetPos.set(chaseTargetPos);
             return;
         }
 
@@ -327,6 +344,46 @@ public class Enemy {
         } else {
             targetPos.set(spawnPos);
         }
+    }
+
+    private Player selectChaseTarget(Player primaryPlayer, Player secondaryPlayer, Vector2 myPos) {
+        Player bestTarget = null;
+        float bestDistanceSquared = Float.MAX_VALUE;
+
+        bestTarget = chooseBetterChaseTarget(bestTarget, primaryPlayer, myPos, bestDistanceSquared);
+        if (bestTarget != null) {
+            bestDistanceSquared = myPos.dst2(bestTarget.getPosition());
+        }
+
+        Player secondaryTarget = chooseBetterChaseTarget(bestTarget, secondaryPlayer, myPos, bestDistanceSquared);
+        return secondaryTarget != null ? secondaryTarget : bestTarget;
+    }
+
+    private Player chooseBetterChaseTarget(Player currentBest, Player candidate, Vector2 myPos, float currentBestDistanceSquared) {
+        if (candidate == null || candidate.isDowned()) {
+            return currentBest;
+        }
+        if (forcedChaseTarget != null && candidate != forcedChaseTarget) {
+            return currentBest;
+        }
+
+        Vector2 playerPos = candidate.getPosition();
+        float distToPlayer = myPos.dst(playerPos);
+        if (distToPlayer > getCurrentViewRange() || !hasLineOfSight(playerPos)) {
+            return currentBest;
+        }
+
+        boolean playerNearInvestigateTarget = playerPos.dst2(investigateTarget)
+            <= investigateCaptureRadius * investigateCaptureRadius;
+        if (!shouldStartChase(distToPlayer, playerNearInvestigateTarget)) {
+            return currentBest;
+        }
+
+        float distanceSquared = distToPlayer * distToPlayer;
+        if (currentBest == null || distanceSquared < currentBestDistanceSquared) {
+            return candidate;
+        }
+        return currentBest;
     }
 
     private boolean isAlerted() {

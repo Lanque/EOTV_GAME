@@ -8,6 +8,7 @@ import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
@@ -418,9 +419,7 @@ public class GameRoom {
 
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) continue;
-            Player target = getBestTargetForEnemy(enemy);
-            if (target != null) enemy.update(target, delta);
-            else enemy.forceReturnToPatrol();
+            enemy.update(hostPlayerEntity, guestPlayerEntity, delta);
         }
 
         GameRoomReviveSystem.Timers timers = reviveSystem.update(
@@ -536,7 +535,18 @@ public class GameRoom {
         levelManager.registerSoundPlatePulse(x, y, radius);
         sendSoundEvent(NetMessages.SoundType.SANITY_SCREAM, x, y);
         sendEchoEvent(x, y, radius, new Color(1f, 0.2f, 0.2f, 0.95f));
-        levelManager.alertEnemies(x, y, radius * 1.1f, 5.0f);
+        float alertRadius = radius * 1.1f;
+        float radiusSquared = alertRadius * alertRadius;
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (enemy == null || !enemy.isActive()) {
+                continue;
+            }
+            if (enemy.getPosition().dst2(x, y) > radiusSquared) {
+                continue;
+            }
+            enemy.investigate(x, y);
+            enemy.triggerAggroOn(source, 5.0f);
+        }
     }
 
     private void sendWorldState() {
@@ -552,25 +562,6 @@ public class GameRoom {
             victory
         );
         eventHub().broadcastUDP(state);
-    }
-
-    private Player getBestTargetForEnemy(Enemy enemy) {
-        if (enemy == null || hostPlayerEntity == null) return null;
-
-        boolean hasGuest = guestPlayerEntity != null;
-        boolean hostAvailable = !hostPlayerEntity.isDowned();
-        boolean guestAvailable = hasGuest && !guestPlayerEntity.isDowned();
-
-        if (hostAvailable && guestAvailable) {
-            float distHost2 = enemy.getPosition().dst2(hostPlayerEntity.getPosition());
-            float distGuest2 = enemy.getPosition().dst2(guestPlayerEntity.getPosition());
-            return distHost2 <= distGuest2 ? hostPlayerEntity : guestPlayerEntity;
-        }
-        if (hostAvailable) return hostPlayerEntity;
-        if (guestAvailable) return guestPlayerEntity;
-
-        // Nobody can currently be chased (both downed / solo downed).
-        return null;
     }
 
     private boolean isDangerousEnemy(Enemy enemy) {
@@ -707,6 +698,8 @@ public class GameRoom {
         snapshot.downed = player.isDowned();
         snapshot.flashlightCharge = player.getFlashlightCharge();
         snapshot.infiniteFlashlight = player.isInfiniteFlashlight();
+        snapshot.hasSlingshot = player.hasSlingshot;
+        snapshot.hasAntidote = player.hasAntidote;
         return snapshot;
     }
 
@@ -738,6 +731,24 @@ public class GameRoom {
         for (int i = 0; i < levelManager.getSoundPlates().size(); i++) {
             snapshot.soundPlateActivatedStates[i] = levelManager.getSoundPlates().get(i).isActivated();
         }
+        snapshot.enemyActiveStates = new boolean[levelManager.getEnemies().size()];
+        for (int i = 0; i < levelManager.getEnemies().size(); i++) {
+            snapshot.enemyActiveStates[i] = levelManager.getEnemies().get(i).isActive();
+        }
+        snapshot.pressurePlatePressedStates = new boolean[levelManager.getPressurePlates().size()];
+        snapshot.pressurePlateLockedStates = new boolean[levelManager.getPressurePlates().size()];
+        for (int i = 0; i < levelManager.getPressurePlates().size(); i++) {
+            PressurePlate pressurePlate = levelManager.getPressurePlates().get(i);
+            snapshot.pressurePlatePressedStates[i] = pressurePlate.isPressed();
+            snapshot.pressurePlateLockedStates[i] = pressurePlate.isLockedOpen();
+        }
+        snapshot.antidoteStationUsedStates = new boolean[levelManager.getAntidoteStations().size()];
+        snapshot.antidoteStationProgressStates = new float[levelManager.getAntidoteStations().size()];
+        for (int i = 0; i < levelManager.getAntidoteStations().size(); i++) {
+            AntidoteStation antidoteStation = levelManager.getAntidoteStations().get(i);
+            snapshot.antidoteStationUsedStates[i] = antidoteStation.isUsed();
+            snapshot.antidoteStationProgressStates[i] = antidoteStation.getProgress();
+        }
         snapshot.exitUnlocked = levelManager.isExitUnlocked();
         return snapshot;
     }
@@ -756,6 +767,7 @@ public class GameRoom {
             snapshot.facingRight = enemy.getVelocity().x >= 0f;
             snapshot.active = enemy.isActive();
             snapshot.chasing = enemy.isChasing();
+            snapshot.stunned = enemy instanceof LabEnemy && ((LabEnemy) enemy).isStunned();
             snapshots[i] = snapshot;
         }
         return snapshots;
@@ -787,6 +799,11 @@ public class GameRoom {
                 snapshot.world.leverActivatedStates,
                 snapshot.world.leverProgressStates,
                 snapshot.world.soundPlateActivatedStates,
+                snapshot.world.enemyActiveStates,
+                snapshot.world.pressurePlatePressedStates,
+                snapshot.world.pressurePlateLockedStates,
+                snapshot.world.antidoteStationUsedStates,
+                snapshot.world.antidoteStationProgressStates,
                 snapshot.world.exitUnlocked
             );
         }
@@ -854,7 +871,9 @@ public class GameRoom {
             player.getRole(),
             snapshot.downed,
             snapshot.flashlightCharge,
-            snapshot.infiniteFlashlight
+            snapshot.infiniteFlashlight,
+            snapshot.hasSlingshot,
+            snapshot.hasAntidote
         );
     }
 
@@ -875,6 +894,10 @@ public class GameRoom {
                 snapshot.active,
                 snapshot.chasing
             );
+            Enemy restoredEnemy = levelManager.getEnemies().get(snapshot.index);
+            if (restoredEnemy instanceof LabEnemy) {
+                ((LabEnemy) restoredEnemy).setNetworkStunned(snapshot.active && snapshot.stunned);
+            }
         }
     }
 
