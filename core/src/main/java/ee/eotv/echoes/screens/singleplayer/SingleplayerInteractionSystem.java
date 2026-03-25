@@ -164,11 +164,7 @@ final class SingleplayerInteractionSystem {
                     soundManager.playDoorAt(lever.getPosition().x, lever.getPosition().y,
                         player.getPosition().x, player.getPosition().y, 0.85f, 16f);
                     levelManager.addEcho(lever.getPosition().x, lever.getPosition().y, 12f, new Color(0.95f, 0.8f, 0.35f, 0.9f));
-                    for (Enemy enemy : levelManager.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(lever.getPosition().x, lever.getPosition().y);
-                        }
-                    }
+                    levelManager.alertEnemies(lever.getPosition().x, lever.getPosition().y, 12f);
                 } else {
                     lever.setProgress(next);
                 }

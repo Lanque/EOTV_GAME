@@ -5,6 +5,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.physics.box2d.Body;
 import com.badlogic.gdx.physics.box2d.BodyDef;
@@ -25,23 +26,32 @@ public class Enemy {
     private float patrolWaitTimer = 0f;
 
     private final Vector2 investigateTarget = new Vector2();
+    private final Vector2 investigateAnchor = new Vector2();
     private float investigateTimer = 0f;
+    private float investigateRetargetTimer = 0f;
+    private boolean investigateAnchorReached = false;
 
     private final Vector2 lastSeenPos = new Vector2();
     private float chaseMemoryTimer = 0f;
 
     private float patrolSpeed = 2.2f;
-    private float investigateSpeed = 3.1f;
-    private float chaseSpeed = 4.2f;
-    private float viewRange = 12f;
-    private float alertViewRange = 14f;
+    private float investigateSpeed = 4.1f;
+    private float chaseSpeed = 4.4f;
+    private float viewRange = 11f;
+    private float alertViewRange = 15.5f;
+    private float contactChaseRange = 1.35f;
+    private float investigateCaptureRadius = 3.4f;
+    private float investigateSearchRadius = 4.6f;
+    private float investigateRetargetMin = 0.22f;
+    private float investigateRetargetMax = 0.55f;
+    private float investigatePeakDuration = 2.8f;
     private float arriveDistance = 0.45f;
     private float patrolWaitDuration = 1.1f;
-    private float investigateDuration = 6.0f;
-    private float chaseMemoryDuration = 2.6f;
+    private float investigateDuration = 8.0f;
+    private float chaseMemoryDuration = 3.2f;
     private float forcedChaseTimer = 0f;
     private float alertTimer = 0f;
-    private float alertDuration = 5.0f;
+    private float alertDuration = 7.0f;
 
     private Texture texture;
     private Animation<TextureRegion> walkAnimation;
@@ -103,15 +113,23 @@ public class Enemy {
     }
 
     public void investigate(float x, float y) {
+        investigateAnchor.set(x, y);
         investigateTarget.set(x, y);
         investigateTimer = Math.max(investigateTimer, investigateDuration);
+        investigateRetargetTimer = 0f;
+        investigateAnchorReached = false;
         alertTimer = Math.max(alertTimer, alertDuration);
-        state = State.INVESTIGATE;
+        if (state != State.CHASE) {
+            state = State.INVESTIGATE;
+        }
     }
 
     public void triggerAggro(float durationSeconds) {
         forcedChaseTimer = Math.max(forcedChaseTimer, durationSeconds);
-        state = State.CHASE;
+        alertTimer = Math.max(alertTimer, alertDuration + durationSeconds);
+        if (state == State.PATROL) {
+            state = State.INVESTIGATE;
+        }
     }
 
     public void update(Player player, float delta) {
@@ -179,6 +197,7 @@ public class Enemy {
     public void forceReturnToPatrol() {
         state = State.PATROL;
         patrolWaitTimer = 0f;
+        investigateAnchorReached = false;
         if (patrolPoints.size > 0) {
             targetPos.set(patrolPoints.get(patrolIndex));
         } else {
@@ -246,6 +265,8 @@ public class Enemy {
         Vector2 playerPos = player.getPosition();
         float distToPlayer = myPos.dst(playerPos);
         boolean canSeePlayer = !player.isDowned() && distToPlayer <= getCurrentViewRange() && hasLineOfSight(playerPos);
+        boolean playerNearInvestigateTarget = playerPos.dst2(investigateTarget)
+            <= investigateCaptureRadius * investigateCaptureRadius;
 
         if (alertTimer > 0f) {
             alertTimer -= delta;
@@ -254,7 +275,7 @@ public class Enemy {
             forcedChaseTimer -= delta;
         }
 
-        if (canSeePlayer || forcedChaseTimer > 0f) {
+        if (canSeePlayer && shouldStartChase(distToPlayer, playerNearInvestigateTarget)) {
             state = State.CHASE;
             lastSeenPos.set(playerPos);
             chaseMemoryTimer = chaseMemoryDuration;
@@ -266,7 +287,7 @@ public class Enemy {
             chaseMemoryTimer -= delta;
             if (chaseMemoryTimer > 0f) {
                 targetPos.set(lastSeenPos);
-            } else if (investigateTimer > 0f) {
+            } else if (investigateTimer > 0f || alertTimer > 0f) {
                 state = State.INVESTIGATE;
                 targetPos.set(investigateTarget);
             } else {
@@ -274,8 +295,9 @@ public class Enemy {
             }
         } else if (state == State.INVESTIGATE) {
             investigateTimer -= delta;
+            updateInvestigateSearch(myPos, delta);
             targetPos.set(investigateTarget);
-            if (investigateTimer <= 0f && myPos.dst(investigateTarget) <= arriveDistance) {
+            if (investigateTimer <= 0f && alertTimer <= 0f && myPos.dst(investigateTarget) <= arriveDistance) {
                 forceReturnToPatrol();
             }
         } else if (patrolPoints.size > 0) {
@@ -283,6 +305,20 @@ public class Enemy {
         } else {
             targetPos.set(spawnPos);
         }
+    }
+
+    private boolean isAlerted() {
+        return state != State.PATROL || alertTimer > 0f || forcedChaseTimer > 0f;
+    }
+
+    private boolean shouldStartChase(float distToPlayer, boolean playerNearInvestigateTarget) {
+        if (distToPlayer <= contactChaseRange) {
+            return true;
+        }
+        if (forcedChaseTimer > 0f) {
+            return true;
+        }
+        return isAlerted() && playerNearInvestigateTarget;
     }
 
     private float getCurrentViewRange() {
@@ -306,8 +342,8 @@ public class Enemy {
                 updatePatrolWait(delta);
                 break;
             case INVESTIGATE:
-                investigateTimer -= delta;
-                if (investigateTimer <= 0f) {
+                retargetInvestigatePoint();
+                if (investigateTimer <= 0f && alertTimer <= 0f) {
                     forceReturnToPatrol();
                 }
                 break;
@@ -327,6 +363,43 @@ public class Enemy {
         patrolWaitTimer = 0f;
         patrolIndex = (patrolIndex + 1) % patrolPoints.size;
         targetPos.set(patrolPoints.get(patrolIndex));
+    }
+
+    private void updateInvestigateSearch(Vector2 myPos, float delta) {
+        if (!investigateAnchorReached) {
+            investigateTarget.set(investigateAnchor);
+            if (myPos.dst2(investigateAnchor) <= (arriveDistance * arriveDistance)) {
+                investigateAnchorReached = true;
+                investigateRetargetTimer = 0f;
+            }
+            return;
+        }
+
+        investigateRetargetTimer -= delta;
+        boolean reachedSearchPoint = myPos.dst2(investigateTarget) <= (arriveDistance * arriveDistance);
+        if (investigateRetargetTimer <= 0f || reachedSearchPoint) {
+            retargetInvestigatePoint();
+        }
+    }
+
+    private void retargetInvestigatePoint() {
+        float searchProgress = 1f - MathUtils.clamp(investigateTimer / investigateDuration, 0f, 1f);
+        float frenzyWeight = MathUtils.clamp(
+            1f - Math.max(0f, searchProgress - (investigatePeakDuration / investigateDuration)),
+            0.25f,
+            1f
+        );
+        float angle = MathUtils.random(0f, MathUtils.PI2);
+        float maxRadius = MathUtils.lerp(investigateSearchRadius, investigateSearchRadius * 0.45f, searchProgress);
+        float minRadius = Math.max(0.6f, maxRadius * 0.25f);
+        float distance = MathUtils.random(minRadius, maxRadius);
+        investigateTarget.set(
+            investigateAnchor.x + MathUtils.cos(angle) * distance,
+            investigateAnchor.y + MathUtils.sin(angle) * distance
+        );
+        float minRetarget = MathUtils.lerp(investigateRetargetMin, investigateRetargetMin * 2.2f, searchProgress);
+        float maxRetarget = MathUtils.lerp(investigateRetargetMax, investigateRetargetMax * 2.4f, searchProgress);
+        investigateRetargetTimer = MathUtils.random(minRetarget, maxRetarget) / frenzyWeight;
     }
 
     private boolean hasLineOfSight(Vector2 target) {

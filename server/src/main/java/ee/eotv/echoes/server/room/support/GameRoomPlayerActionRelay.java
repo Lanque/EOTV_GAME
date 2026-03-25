@@ -1,4 +1,4 @@
-package ee.eotv.echoes.server;
+package ee.eotv.echoes.server.room;
 
 import com.badlogic.gdx.graphics.Color;
 import ee.eotv.echoes.entities.Enemy;
@@ -27,12 +27,7 @@ final class GameRoomPlayerActionRelay {
                 eventSink.sendSound(NetMessages.SoundType.STEP, player.getPosition().x, player.getPosition().y);
                 sendEchoForStep(player);
                 if (player.isRunning()) {
-                    for (Enemy enemy : levelManager.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(player.getPosition().x, player.getPosition().y);
-                            enemy.triggerAggro(0.6f);
-                        }
-                    }
+                    levelManager.alertEnemies(player.getPosition().x, player.getPosition().y, 14f);
                 }
             }
 
@@ -49,12 +44,7 @@ final class GameRoomPlayerActionRelay {
                 levelManager.registerSoundPlatePulse(x, y, 15f);
                 eventSink.sendSound(NetMessages.SoundType.DYNAMO, x, y);
                 eventSink.sendEcho(x, y, 15f, new Color(0.95f, 0.9f, 0.35f, 0.9f));
-                for (Enemy enemy : levelManager.getEnemies()) {
-                    if (enemy.isActive()) {
-                        enemy.investigate(x, y);
-                        enemy.triggerAggro(1.6f);
-                    }
-                }
+                levelManager.alertEnemies(x, y, 15f);
             }
         };
     }
@@ -64,10 +54,6 @@ final class GameRoomPlayerActionRelay {
         Color color = player.isRunning()
             ? new Color(0.55f, 0.75f, 1f, 0.95f)
             : new Color(0.45f, 0.58f, 0.9f, 0.85f);
-        if (player.isLightOn() && player.canUseFlashlight()) {
-            radius *= 0.6f;
-            color.a *= 0.55f;
-        }
         eventSink.sendEcho(player.getPosition().x, player.getPosition().y, radius, color);
     }
 }

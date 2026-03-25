@@ -10,6 +10,7 @@ import com.esotericsoftware.kryonet.Server;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.Network;
+import ee.eotv.echoes.server.room.GameRoom;
 import ee.eotv.echoes.util.GameLog;
 
 import java.io.IOException;

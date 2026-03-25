@@ -1,4 +1,4 @@
-package ee.eotv.echoes.server;
+package ee.eotv.echoes.server.room;
 
 import com.badlogic.gdx.graphics.Color;
 import com.esotericsoftware.kryonet.Connection;

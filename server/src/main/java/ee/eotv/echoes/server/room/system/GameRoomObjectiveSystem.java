@@ -1,4 +1,4 @@
-package ee.eotv.echoes.server;
+package ee.eotv.echoes.server.room;
 
 import com.badlogic.gdx.graphics.Color;
 import ee.eotv.echoes.entities.Door;
@@ -68,11 +68,7 @@ final class GameRoomObjectiveSystem {
                     float y = lever.getPosition().y;
                     eventSink.sendSound(NetMessages.SoundType.DOOR, x, y);
                     eventSink.sendEcho(x, y, 12f, new Color(0.95f, 0.8f, 0.35f, 0.9f));
-                    for (Enemy enemy : levelManager.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(x, y);
-                        }
-                    }
+                    levelManager.alertEnemies(x, y, 12f);
                 } else {
                     lever.setProgress(next);
                 }

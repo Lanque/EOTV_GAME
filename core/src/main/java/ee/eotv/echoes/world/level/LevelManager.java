@@ -260,6 +260,30 @@ public class LevelManager {
         soundPlates.add(new SoundPlate(x, y, width, height));
     }
 
+    public void alertEnemies(float x, float y, float radius) {
+        alertEnemies(x, y, radius, 0f);
+    }
+
+    public void alertEnemies(float x, float y, float radius, float aggroDuration) {
+        if (radius <= 0f) {
+            return;
+        }
+
+        float radiusSquared = radius * radius;
+        for (Enemy enemy : enemies) {
+            if (enemy == null || !enemy.isActive()) {
+                continue;
+            }
+            if (enemy.getPosition().dst2(x, y) > radiusSquared) {
+                continue;
+            }
+            enemy.investigate(x, y);
+            if (aggroDuration > 0f) {
+                enemy.triggerAggro(aggroDuration);
+            }
+        }
+    }
+
     public void applyPersistenceState(boolean[] itemActiveStates,
                                       boolean[] doorOpenStates,
                                       boolean[] generatorRepairedStates,

@@ -317,10 +317,6 @@ public class Player {
                 Color echoColor = isRunning ?
                     new Color(0.5f, 0.7f, 1f, 0.65f) :
                     new Color(0.4f, 0.5f, 0.8f, 0.6f);
-                if (isLightOn && canUseFlashlight()) {
-                    echoRadius *= 0.6f;
-                    echoColor.a *= 0.55f;
-                }
 
                 if (levelManager != null) {
                     levelManager.addEcho(body.getPosition().x, body.getPosition().y, echoRadius, echoColor);
@@ -331,12 +327,7 @@ public class Player {
                     soundManager.playStep();
                 }
                 if (isRunning && levelManager != null && actionListener == null) {
-                    for (Enemy enemy : levelManager.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(body.getPosition().x, body.getPosition().y);
-                            enemy.triggerAggro(0.6f);
-                        }
-                    }
+                    levelManager.alertEnemies(body.getPosition().x, body.getPosition().y, 14f);
                 }
                 stepTimer = 0;
             }
@@ -686,12 +677,7 @@ public class Player {
             float radius = 15f;
             levelManager.addEcho(x, y, radius, new Color(0.95f, 0.9f, 0.35f, 0.9f));
             levelManager.registerSoundPlatePulse(x, y, radius);
-            for (Enemy enemy : levelManager.getEnemies()) {
-                if (enemy.isActive()) {
-                    enemy.investigate(x, y);
-                    enemy.triggerAggro(1.6f);
-                }
-            }
+            levelManager.alertEnemies(x, y, radius);
         }
     }
 

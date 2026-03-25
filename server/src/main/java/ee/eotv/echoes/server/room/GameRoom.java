@@ -1,4 +1,4 @@
-package ee.eotv.echoes.server;
+package ee.eotv.echoes.server.room;
 
 import com.badlogic.gdx.graphics.Color;
 import com.esotericsoftware.kryonet.Connection;
@@ -476,12 +476,7 @@ public class GameRoom {
         levelManager.registerSoundPlatePulse(x, y, radius);
         sendSoundEvent(NetMessages.SoundType.SANITY_SCREAM, x, y);
         sendEchoEvent(x, y, radius, new Color(1f, 0.2f, 0.2f, 0.95f));
-        for (Enemy enemy : levelManager.getEnemies()) {
-            if (enemy.isActive() && enemy.getPosition().dst(x, y) <= radius * 1.1f) {
-                enemy.investigate(x, y);
-                enemy.triggerAggro(4.5f);
-            }
-        }
+        levelManager.alertEnemies(x, y, radius * 1.1f, 5.0f);
     }
 
     private void sendWorldState() {

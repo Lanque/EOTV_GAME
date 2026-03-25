@@ -1,4 +1,4 @@
-package ee.eotv.echoes.server;
+package ee.eotv.echoes.server.room;
 
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;

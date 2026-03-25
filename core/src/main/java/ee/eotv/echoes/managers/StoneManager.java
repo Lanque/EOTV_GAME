@@ -223,11 +223,7 @@ public class StoneManager {
                 boolean enemyHit = didImpactHitEnemy(echoX, echoY);
 
                 if (levelManager != null) {
-                    for (ee.eotv.echoes.entities.Enemy enemy : levelManager.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(echoX, echoY);
-                        }
-                    }
+                    levelManager.alertEnemies(echoX, echoY, 11f);
                 }
                 if (impactListener != null) {
                     impactListener.onStoneImpact(echoX, echoY, 11f, echoColor, enemyHit);

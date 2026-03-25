@@ -70,12 +70,7 @@ final class SingleplayerSanityEffectsSystem {
         soundManager.playHitAt(x, y, x, y, 0.35f, 22f);
         worldRenderer.spawnSanityScreamEffect(x, y);
         levelManager.addEcho(x, y, radius, new Color(1f, 0.2f, 0.2f, 0.95f));
-        for (Enemy enemy : levelManager.getEnemies()) {
-            if (enemy.isActive()) {
-                enemy.investigate(x, y);
-                enemy.triggerAggro(4.0f);
-            }
-        }
+        levelManager.alertEnemies(x, y, radius, 5.0f);
     }
 
     private void spawnSanityPhantomRush(float targetX, float targetY) {
