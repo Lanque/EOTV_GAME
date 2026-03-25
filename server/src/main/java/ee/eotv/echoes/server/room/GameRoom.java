@@ -151,7 +151,7 @@ public class GameRoom {
      * Adds a second player to the room if possible.
      * Returns {@code true} when the player was accepted.
      */
-    public boolean join(Connection guest, Player.Role role) {
+    public synchronized boolean join(Connection guest, Player.Role role) {
         if (canPromoteJoinerToHost()) {
             promoteJoinerToHost(guest, role);
             return true;
@@ -232,7 +232,7 @@ public class GameRoom {
     /**
      * Handles a player disconnect and updates room occupancy state.
      */
-    public void handleDisconnect(int connectionId) {
+    public synchronized void handleDisconnect(int connectionId) {
         Integer playerId = connectionToPlayerId.remove(connectionId);
         if (playerId == null) {
             return;
@@ -272,7 +272,7 @@ public class GameRoom {
     /**
      * Returns {@code true} if the room has no connected players.
      */
-    public boolean isEmpty() {
+    public synchronized boolean isEmpty() {
         return connectionToPlayerId.isEmpty();
     }
 
@@ -300,7 +300,7 @@ public class GameRoom {
     /**
      * Stores latest input for a connected player.
      */
-    public void handleInput(int connectionId, NetMessages.InputState input) {
+    public synchronized void handleInput(int connectionId, NetMessages.InputState input) {
         Integer playerId = connectionToPlayerId.get(connectionId);
         if (playerId == null) {
             return;
@@ -314,7 +314,7 @@ public class GameRoom {
     /**
      * Queues a throw request for processing on the simulation tick.
      */
-    public void handleThrow(int connectionId, NetMessages.ThrowStone throwStone) {
+    public synchronized void handleThrow(int connectionId, NetMessages.ThrowStone throwStone) {
         Integer playerId = connectionToPlayerId.get(connectionId);
         if (playerId == null || throwStone == null) {
             return;
@@ -329,7 +329,7 @@ public class GameRoom {
         throwQueue.add(throwStone);
     }
 
-    public void handleDebugCommand(int connectionId, NetMessages.DebugCommand debugCommand) {
+    public synchronized void handleDebugCommand(int connectionId, NetMessages.DebugCommand debugCommand) {
         Integer playerId = connectionToPlayerId.get(connectionId);
         if (playerId == null || debugCommand == null || debugCommand.action == null) {
             return;
@@ -342,7 +342,7 @@ public class GameRoom {
         debugController.handle(playerId, player, guestPlayerEntity, debugCommand.action);
     }
 
-    public void handleSaveRequest(int connectionId) {
+    public synchronized void handleSaveRequest(int connectionId) {
         if (!connectionToPlayerId.containsKey(connectionId)) {
             return;
         }
@@ -361,7 +361,7 @@ public class GameRoom {
         eventHub().broadcastTCP(response);
     }
 
-    public void handleLoadRequest(int connectionId) {
+    public synchronized void handleLoadRequest(int connectionId) {
         if (!connectionToPlayerId.containsKey(connectionId)) {
             return;
         }
@@ -390,7 +390,7 @@ public class GameRoom {
     /**
      * Advances simulation by one server tick.
      */
-    public void update(float delta) {
+    public synchronized void update(float delta) {
         if (!gameStarted) {
             return;
         }
