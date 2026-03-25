@@ -27,6 +27,7 @@ public class NetworkClient {
         lobbyResponse = null;
         startGame = null;
         latestWorldState = null;
+        persistenceResponses.clear();
         echoEvents.clear();
         stoneFlightEvents.clear();
         soundEvents.clear();

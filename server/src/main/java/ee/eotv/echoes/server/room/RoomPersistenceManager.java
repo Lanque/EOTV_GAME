@@ -1,6 +1,7 @@
 package ee.eotv.echoes.server.room;
 
 import com.badlogic.gdx.utils.Json;
+import ee.eotv.echoes.entities.Player;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -10,7 +11,7 @@ import java.nio.file.Paths;
 
 final class RoomPersistenceManager {
     private static final Json JSON = new Json();
-    private static final int SAVE_VERSION = 1;
+    private static final int SAVE_VERSION = 2;
     private static final Path SAVE_DIRECTORY = Paths.get("server-saves");
 
     RoomSnapshot load(int roomId) throws IOException {
@@ -20,8 +21,11 @@ final class RoomPersistenceManager {
         }
         String raw = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
         RoomSnapshot snapshot = JSON.fromJson(RoomSnapshot.class, raw);
-        if (snapshot == null || snapshot.version != SAVE_VERSION) {
-            return null;
+        if (snapshot == null) {
+            throw new IOException("Room save is unreadable.");
+        }
+        if (snapshot.version != SAVE_VERSION) {
+            throw new IOException("Room save is from an incompatible version.");
         }
         return snapshot;
     }
@@ -55,6 +59,7 @@ final class RoomPersistenceManager {
         public float y;
         public float vx;
         public float vy;
+        public Player.Role role;
         public boolean lightOn;
         public boolean running;
         public boolean moving;

@@ -346,6 +346,11 @@ public class GameRoom {
         if (!connectionToPlayerId.containsKey(connectionId)) {
             return;
         }
+        if (!isHostRequester(connectionId)) {
+            sendPersistenceResponse(connectionId, NetMessages.PersistenceAction.SAVE, false,
+                "Only the host can save the room.");
+            return;
+        }
 
         NetMessages.RoomPersistenceResponse response = new NetMessages.RoomPersistenceResponse();
         response.action = NetMessages.PersistenceAction.SAVE;
@@ -365,6 +370,11 @@ public class GameRoom {
         if (!connectionToPlayerId.containsKey(connectionId)) {
             return;
         }
+        if (!isHostRequester(connectionId)) {
+            sendPersistenceResponse(connectionId, NetMessages.PersistenceAction.LOAD, false,
+                "Only the host can load the room.");
+            return;
+        }
 
         NetMessages.RoomPersistenceResponse response = new NetMessages.RoomPersistenceResponse();
         response.action = NetMessages.PersistenceAction.LOAD;
@@ -382,7 +392,9 @@ public class GameRoom {
         } catch (Exception e) {
             GameLog.error(LOG_SOURCE, "Failed to load room " + id + ".", e);
             response.success = false;
-            response.message = "Load failed.";
+            response.message = e.getMessage() == null || e.getMessage().trim().isEmpty()
+                ? "Load failed."
+                : e.getMessage();
         }
         eventHub().broadcastTCP(response);
     }
@@ -687,6 +699,7 @@ public class GameRoom {
         snapshot.y = player.getPosition().y;
         snapshot.vx = player.getVelocity().x;
         snapshot.vy = player.getVelocity().y;
+        snapshot.role = player.getRole();
         snapshot.lightOn = player.isLightOn();
         snapshot.running = player.isRunning();
         snapshot.moving = player.isMoving();
@@ -788,6 +801,8 @@ public class GameRoom {
         }
 
         currentLevelIndex = GameLevelRegistry.clampLevelIndex(snapshot.currentLevelIndex);
+        hostRole = snapshot.hostPlayer != null && snapshot.hostPlayer.role != null ? snapshot.hostPlayer.role : hostRole;
+        guestRole = snapshot.guestPlayer != null && snapshot.guestPlayer.role != null ? snapshot.guestPlayer.role : guestRole;
         levelManager = levelCoordinator.createLevelManager(currentLevelIndex);
         stoneManager = createStoneManager(levelManager);
         if (snapshot.world != null) {
@@ -845,6 +860,7 @@ public class GameRoom {
         victory = snapshot.victory;
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
+        antidoteTimers.clear();
         pendingToggleLight.clear();
         latestInputs.clear();
         throwQueue.clear();
@@ -854,6 +870,9 @@ public class GameRoom {
     private void applyPlayerSnapshot(Player player, RoomPersistenceManager.PlayerSnapshot snapshot) {
         if (player == null || snapshot == null) {
             return;
+        }
+        if (snapshot.role != null) {
+            player.setRole(snapshot.role);
         }
         player.setNetworkState(
             snapshot.x,
@@ -875,6 +894,33 @@ public class GameRoom {
             snapshot.hasSlingshot,
             snapshot.hasAntidote
         );
+    }
+
+    private boolean isHostRequester(int connectionId) {
+        Integer playerId = connectionToPlayerId.get(connectionId);
+        return playerId != null && playerId == HOST_ID;
+    }
+
+    private void sendPersistenceResponse(int connectionId, NetMessages.PersistenceAction action,
+                                         boolean success, String message) {
+        NetMessages.RoomPersistenceResponse response = new NetMessages.RoomPersistenceResponse();
+        response.action = action;
+        response.success = success;
+        response.message = message;
+        Connection target = getConnectionForId(connectionId);
+        if (target != null) {
+            target.sendTCP(response);
+        }
+    }
+
+    private Connection getConnectionForId(int connectionId) {
+        if (hostConnection != null && hostConnection.getID() == connectionId) {
+            return hostConnection;
+        }
+        if (guestConnection != null && guestConnection.getID() == connectionId) {
+            return guestConnection;
+        }
+        return null;
     }
 
     private void restoreEnemies(RoomPersistenceManager.EnemySnapshot[] snapshots) {
