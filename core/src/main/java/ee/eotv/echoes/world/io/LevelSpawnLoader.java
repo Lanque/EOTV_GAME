@@ -169,8 +169,11 @@ final class LevelSpawnLoader {
                 break;
 
             case "plate_door":
-                levelManager.addPlateDoorMarker(centerX, centerY, pairingId);
-                GameLog.debug(LOG_SOURCE, "Registered plate door marker at (" + centerX + ", " + centerY + ").");
+                Door plateDoor = new Door(levelManager.getWorld(), x, y, width, height);
+                plateDoor.setPairingId(pairingId);
+                levelManager.addDoor(plateDoor);
+                levelManager.getPlateDoors().add(plateDoor);
+                GameLog.debug(LOG_SOURCE, "Spawned plate door at (" + centerX + ", " + centerY + ").");
                 break;
 
             case "safezone":
