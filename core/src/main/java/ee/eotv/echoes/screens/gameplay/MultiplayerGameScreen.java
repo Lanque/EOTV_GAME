@@ -125,6 +125,20 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
             }
 
             @Override
+            public void onSave() {
+                if (client != null) {
+                    client.sendSaveRoomRequest();
+                }
+            }
+
+            @Override
+            public void onLoad() {
+                if (client != null) {
+                    client.sendLoadRoomRequest();
+                }
+            }
+
+            @Override
             public void onRestart() {
                 if (client != null) client.stop();
                 game.setScreen(new MultiplayerMenuScreen(game));
@@ -178,6 +192,7 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
     }
 
     private void updateActiveGameplay(float delta) {
+        processPersistenceResponses();
         boolean allowInput = !missionBrief.isVisible() && !missionBrief.isInputBlocked();
         if (!isGameOver && !isVictory && !isPaused) {
             if (!developerMenu.isVisible()) {
@@ -188,6 +203,18 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
         if ((isGameOver || isVictory) && developerMenu.isVisible()) {
             developerMenu.setVisible(false);
             refreshInputProcessor();
+        }
+    }
+
+    private void processPersistenceResponses() {
+        if (client == null) {
+            return;
+        }
+        NetMessages.RoomPersistenceResponse response;
+        while ((response = client.getPersistenceResponses().poll()) != null) {
+            if (menuOverlay != null) {
+                menuOverlay.setPersistenceStatus(response.message, response.success);
+            }
         }
     }
 

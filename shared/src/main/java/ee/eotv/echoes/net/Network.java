@@ -17,6 +17,9 @@ public class Network {
         kryo.register(NetMessages.InputState.class);
         kryo.register(NetMessages.ThrowStone.class);
         kryo.register(NetMessages.DebugCommand.class);
+        kryo.register(NetMessages.SaveRoomRequest.class);
+        kryo.register(NetMessages.LoadRoomRequest.class);
+        kryo.register(NetMessages.RoomPersistenceResponse.class);
         kryo.register(NetMessages.WorldState.class);
         kryo.register(NetMessages.PlayerState.class);
         kryo.register(NetMessages.PlayerState[].class);
@@ -43,6 +46,7 @@ public class Network {
         kryo.register(NetMessages.Role.class);
         kryo.register(NetMessages.ItemType.class);
         kryo.register(NetMessages.DebugAction.class);
+        kryo.register(NetMessages.PersistenceAction.class);
         kryo.register(String.class);
     }
 }

@@ -15,6 +15,7 @@ public class NetworkClient {
     private volatile NetMessages.LobbyJoinedResponse lobbyResponse;
     private volatile NetMessages.StartGame startGame;
     private volatile NetMessages.WorldState latestWorldState;
+    private final Queue<NetMessages.RoomPersistenceResponse> persistenceResponses = new ConcurrentLinkedQueue<>();
     private final Queue<NetMessages.EchoEvent> echoEvents = new ConcurrentLinkedQueue<>();
     private final Queue<NetMessages.StoneFlightEvent> stoneFlightEvents = new ConcurrentLinkedQueue<>();
     private final Queue<NetMessages.SoundEvent> soundEvents = new ConcurrentLinkedQueue<>();
@@ -26,6 +27,7 @@ public class NetworkClient {
         lobbyResponse = null;
         startGame = null;
         latestWorldState = null;
+        persistenceResponses.clear();
         echoEvents.clear();
         stoneFlightEvents.clear();
         soundEvents.clear();
@@ -42,6 +44,8 @@ public class NetworkClient {
                     startGame = (NetMessages.StartGame) object;
                 } else if (object instanceof NetMessages.WorldState) {
                     latestWorldState = (NetMessages.WorldState) object;
+                } else if (object instanceof NetMessages.RoomPersistenceResponse) {
+                    persistenceResponses.add((NetMessages.RoomPersistenceResponse) object);
                 } else if (object instanceof NetMessages.EchoEvent) {
                     echoEvents.add((NetMessages.EchoEvent) object);
                 } else if (object instanceof NetMessages.StoneFlightEvent) {
@@ -86,6 +90,10 @@ public class NetworkClient {
         return soundEvents;
     }
 
+    public Queue<NetMessages.RoomPersistenceResponse> getPersistenceResponses() {
+        return persistenceResponses;
+    }
+
     public boolean isDisconnected() {
         return disconnected;
     }
@@ -118,6 +126,14 @@ public class NetworkClient {
 
     public void sendDebugCommand(NetMessages.DebugCommand debugCommand) {
         client.sendTCP(debugCommand);
+    }
+
+    public void sendSaveRoomRequest() {
+        client.sendTCP(new NetMessages.SaveRoomRequest());
+    }
+
+    public void sendLoadRoomRequest() {
+        client.sendTCP(new NetMessages.LoadRoomRequest());
     }
 
     public void stop() {

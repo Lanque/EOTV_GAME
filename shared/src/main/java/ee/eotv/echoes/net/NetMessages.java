@@ -44,6 +44,11 @@ public class NetMessages {
         UNLOCK_EXIT
     }
 
+    public enum PersistenceAction {
+        SAVE,
+        LOAD
+    }
+
     public static class JoinRequest {
         public Role role;
     }
@@ -102,6 +107,18 @@ public class NetMessages {
 
     public static class DebugCommand {
         public DebugAction action;
+    }
+
+    public static class SaveRoomRequest {
+    }
+
+    public static class LoadRoomRequest {
+    }
+
+    public static class RoomPersistenceResponse {
+        public PersistenceAction action;
+        public boolean success;
+        public String message;
     }
 
     public static class WorldState {
