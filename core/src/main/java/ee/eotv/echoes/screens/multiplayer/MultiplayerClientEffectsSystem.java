@@ -1,0 +1,593 @@
+package ee.eotv.echoes.screens;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
+import ee.eotv.echoes.entities.Enemy;
+import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.LabEnemy;
+import ee.eotv.echoes.entities.Lever;
+import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.gameplay.GameplayRules;
+import ee.eotv.echoes.managers.KeybindManager;
+import ee.eotv.echoes.managers.SanitySystem;
+import ee.eotv.echoes.managers.SoundManager;
+import ee.eotv.echoes.managers.StoneManager;
+import ee.eotv.echoes.net.NetMessages;
+import ee.eotv.echoes.net.NetworkClient;
+import ee.eotv.echoes.ui.Hud;
+import ee.eotv.echoes.ui.InteractionPromptOverlay;
+import ee.eotv.echoes.ui.WorldRenderer;
+import ee.eotv.echoes.world.LevelManager;
+
+import java.util.Queue;
+
+final class MultiplayerClientEffectsSystem {
+    interface Callbacks {
+        void onDisconnected();
+        void onLevelRebuild(int levelIndex);
+        void setMatchState(boolean gameOver, boolean victory);
+    }
+
+    private static final float REVIVE_TIME_REQUIRED = 2.5f;
+    private static final float LEVER_PULL_TIME = 0.75f;
+    private static final float GENERATOR_REPAIR_TIME = 10f;
+    private static final float ANTIDOTE_APPLY_TIME = 5f;
+    private static final float ANTIDOTE_RANGE = 1.2f;
+    private static final float INTERP_DELAY_SEC = 0.03f;
+    private static final float MAX_POWER = 2.0f;
+
+    private final NetworkClient client;
+    private final int localPlayerId;
+    private final int remotePlayerId;
+    private final float reviveRange;
+    private final float generatorRepairRange;
+    private final float leverInteractRange;
+    private final MultiplayerWorldStateApplier worldStateApplier;
+    private final SanitySystem sanitySystem;
+    private final Hud.SanityHint sanityHint;
+
+    private float currentPower = 0f;
+    private boolean isCharging = false;
+    private boolean pendingLocalToggle = false;
+    private float lastLocalAimAngle = 0f;
+    private float reviveDisplayTimer = 0f;
+    private float antidoteHoldTimer = 0f;
+    private int currentLevelIndex;
+
+    MultiplayerClientEffectsSystem(NetworkClient client, int localPlayerId, int remotePlayerId, float reviveRange,
+                                   float generatorRepairRange, float leverInteractRange,
+                                   MultiplayerWorldStateApplier worldStateApplier, SanitySystem sanitySystem,
+                                   Hud.SanityHint sanityHint, int initialLevelIndex) {
+        this.client = client;
+        this.localPlayerId = localPlayerId;
+        this.remotePlayerId = remotePlayerId;
+        this.reviveRange = reviveRange;
+        this.generatorRepairRange = generatorRepairRange;
+        this.leverInteractRange = leverInteractRange;
+        this.worldStateApplier = worldStateApplier;
+        this.sanitySystem = sanitySystem;
+        this.sanityHint = sanityHint;
+        this.currentLevelIndex = initialLevelIndex;
+    }
+
+    int getCurrentLevelIndex() {
+        return currentLevelIndex;
+    }
+
+    void configureTrajectory(StoneManager trajectoryManager) {
+        trajectoryManager.setMaxPower(MAX_POWER);
+    }
+
+    void updateTrajectoryPreview(Player localPlayer, StoneManager trajectoryManager) {
+        boolean showTrajectory = localPlayer != null && localPlayer.canThrowStones();
+        if (showTrajectory) {
+            trajectoryManager.setChargeState(currentPower, isCharging);
+        } else {
+            trajectoryManager.resetCharge();
+        }
+    }
+
+    void updateClient(float delta, boolean allowInput, boolean overlayOpen, LevelManager levelManager,
+                      Player localPlayer, Player remotePlayer, WorldRenderer worldRenderer,
+                      SoundManager soundManager, OrthographicCamera camera, Callbacks callbacks) {
+        if (client != null && client.isDisconnected()) {
+            callbacks.onDisconnected();
+            return;
+        }
+
+        if (allowInput) {
+            handleClientInput(overlayOpen, localPlayer, remotePlayer, levelManager, worldRenderer, camera);
+        } else {
+            isCharging = false;
+            currentPower = 0f;
+        }
+
+        if (!applyWorldState(levelManager, localPlayer, remotePlayer, callbacks)) {
+            return;
+        }
+
+        applyLocalVisuals(localPlayer);
+        levelManager.updateClient(delta);
+        handleEchoEvents(levelManager);
+        handleStoneFlightEvents(worldRenderer);
+        handleSoundEvents(localPlayer, remotePlayer, levelManager, worldRenderer, soundManager);
+        updateSanityEffects(delta, localPlayer, remotePlayer, levelManager, worldRenderer, soundManager);
+
+        if (allowInput && !overlayOpen) {
+            updateReviveDisplayTimer(delta, localPlayer, remotePlayer, KeybindManager.isPressed(KeybindManager.Action.INTERACT));
+            updateAntidoteHoldTimer(delta, localPlayer, KeybindManager.isPressed(KeybindManager.Action.INTERACT));
+        } else {
+            reviveDisplayTimer = 0f;
+            antidoteHoldTimer = 0f;
+        }
+    }
+
+    void renderRevivePrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
+                            boolean developerMenuVisible, Player localPlayer, Player remotePlayer) {
+        if (paused || gameOver || victory || developerMenuVisible || localPlayer == null || remotePlayer == null) {
+            return;
+        }
+
+        boolean canRevive = !localPlayer.isDowned()
+            && remotePlayer.isDowned()
+            && localPlayer.getPosition().dst(remotePlayer.getPosition()) <= reviveRange;
+        if (!canRevive) {
+            return;
+        }
+
+        float progress = Math.min(reviveDisplayTimer / REVIVE_TIME_REQUIRED, 1f);
+        overlay.renderPrompt("Hold E to revive", progress, true,
+            new Color(0.8f, 0.2f, 0.2f, 0.9f), 0.095f, 0.05f);
+    }
+
+    void renderGeneratorPrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
+                               boolean developerMenuVisible, Player localPlayer, Player remotePlayer,
+                               LevelManager levelManager) {
+        if (paused || gameOver || victory || developerMenuVisible || localPlayer == null || localPlayer.isDowned()) {
+            return;
+        }
+
+        boolean isHoldingRepair = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
+        boolean isReviving = isAttemptingRevive(localPlayer, remotePlayer, isHoldingRepair);
+        if (isReviving) {
+            return;
+        }
+
+        if (findStunnedLabEnemy(localPlayer, levelManager) != null) {
+            return;
+        }
+
+        Lever leverTarget = findLeverTarget(localPlayer, levelManager);
+        if (leverTarget != null && !leverTarget.isActivated()) {
+            String text = isHoldingRepair ? "Pulling lever..." : "Hold E to pull lever";
+            float progress = Math.min(leverTarget.getProgress() / LEVER_PULL_TIME, 1f);
+            if (!isHoldingRepair && progress <= 0f) {
+                return;
+            }
+            overlay.renderPrompt(text, progress, true, new Color(0.9f, 0.72f, 0.24f, 0.95f));
+            return;
+        }
+
+        Generator target = findRepairTarget(localPlayer, levelManager);
+        if (target == null || target.isRepaired()) {
+            return;
+        }
+
+        String text = isHoldingRepair ? "Repairing generator..." : "Hold E to repair";
+        float progress = Math.min(target.getRepairProgress() / GENERATOR_REPAIR_TIME, 1f);
+        if (!isHoldingRepair && progress <= 0f) {
+            return;
+        }
+        overlay.renderPrompt(text, progress, true, new Color(0.2f, 0.8f, 0.3f, 0.9f));
+    }
+
+    void renderAntidotePrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
+                              boolean developerMenuVisible, Player localPlayer, LevelManager levelManager) {
+        if (paused || gameOver || victory || developerMenuVisible || localPlayer == null || localPlayer.isDowned()) {
+            return;
+        }
+        LabEnemy target = findStunnedLabEnemy(localPlayer, levelManager);
+        if (target == null) {
+            return;
+        }
+        boolean holdingInteract = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
+        float progress = Math.min(antidoteHoldTimer / ANTIDOTE_APPLY_TIME, 1f);
+        if (!holdingInteract && progress <= 0f) {
+            overlay.renderPrompt("Hold E to apply antidote", 0f, true, new Color(0.35f, 0.95f, 0.45f, 0.95f));
+            return;
+        }
+        overlay.renderPrompt("Applying antidote...", progress, true, new Color(0.35f, 0.95f, 0.45f, 0.95f));
+    }
+
+    float computeChaseMusicIntensity(LevelManager levelManager, Player localPlayer, Player remotePlayer) {
+        NetMessages.WorldState currentState = worldStateApplier.getCurrentState();
+        if (localPlayer == null || levelManager == null || currentState == null || currentState.enemies == null) {
+            return 0f;
+        }
+
+        float listenerX = localPlayer.getPosition().x;
+        float listenerY = localPlayer.getPosition().y;
+        float teammateX = remotePlayer != null ? remotePlayer.getPosition().x : listenerX;
+        float teammateY = remotePlayer != null ? remotePlayer.getPosition().y : listenerY;
+        float maxIntensity = 0f;
+        final float chaseDistance = 7f;
+        final float targetBias = 1.5f;
+
+        for (NetMessages.EnemyState enemyState : currentState.enemies) {
+            if (enemyState == null || !enemyState.active) {
+                continue;
+            }
+            if (enemyState.index < 0 || enemyState.index >= levelManager.getEnemies().size()) {
+                continue;
+            }
+
+            float dx = enemyState.x - listenerX;
+            float dy = enemyState.y - listenerY;
+            float distToLocal = (float) Math.sqrt(dx * dx + dy * dy);
+            if (!enemyState.chasing || distToLocal > chaseDistance) {
+                continue;
+            }
+
+            Enemy localEnemy = levelManager.getEnemies().get(enemyState.index);
+            if (!localEnemy.hasLineOfSightTo(localPlayer.getPosition())) {
+                continue;
+            }
+
+            float tx = enemyState.x - teammateX;
+            float ty = enemyState.y - teammateY;
+            float distToTeammate = (float) Math.sqrt(tx * tx + ty * ty);
+            boolean likelyChasingLocal = remotePlayer == null || distToLocal <= distToTeammate + targetBias;
+            if (!likelyChasingLocal) {
+                continue;
+            }
+
+            float chaseProximity = MathUtils.clamp(1f - (distToLocal / chaseDistance), 0f, 1f);
+            float intensity = 0.65f + chaseProximity * 0.35f;
+            maxIntensity = Math.max(maxIntensity, intensity);
+        }
+
+        return MathUtils.clamp(maxIntensity, 0f, 1f);
+    }
+
+    private void handleClientInput(boolean overlayOpen, Player localPlayer, Player remotePlayer, LevelManager levelManager,
+                                   WorldRenderer worldRenderer, OrthographicCamera camera) {
+        if (client == null || localPlayer == null) {
+            return;
+        }
+
+        NetMessages.InputState input = new NetMessages.InputState();
+        input.playerId = localPlayerId;
+        input.up = KeybindManager.isPressed(KeybindManager.Action.MOVE_UP);
+        input.down = KeybindManager.isPressed(KeybindManager.Action.MOVE_DOWN);
+        input.left = KeybindManager.isPressed(KeybindManager.Action.MOVE_LEFT);
+        input.right = KeybindManager.isPressed(KeybindManager.Action.MOVE_RIGHT);
+        input.run = KeybindManager.isPressed(KeybindManager.Action.RUN);
+        input.toggleLight = KeybindManager.isJustPressed(KeybindManager.Action.TOGGLE_FLASHLIGHT);
+        input.crank = KeybindManager.isPressed(KeybindManager.Action.CRANK_FLASHLIGHT);
+        input.revive = !overlayOpen && KeybindManager.isPressed(KeybindManager.Action.INTERACT);
+
+        Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
+        camera.unproject(mouse);
+        float angleRad = (float) Math.atan2(mouse.y - localPlayer.getPosition().y, mouse.x - localPlayer.getPosition().x);
+        input.aimAngle = (float) Math.toDegrees(angleRad);
+        lastLocalAimAngle = input.aimAngle;
+        client.sendInput(input);
+        applyPredictedLocalMovement(input, localPlayer);
+
+        boolean isHoldingRepair = input.revive;
+        boolean isReviving = isAttemptingRevive(localPlayer, remotePlayer, isHoldingRepair);
+        boolean isUsingLever = !isReviving && !localPlayer.isDowned() && isHoldingRepair
+            && findLeverTarget(localPlayer, levelManager) != null;
+        boolean isRepairing = !isUsingLever && !isReviving && !localPlayer.isDowned() && isHoldingRepair
+            && findRepairTarget(localPlayer, levelManager) != null;
+
+        if (input.toggleLight) {
+            pendingLocalToggle = true;
+        }
+
+        if (!overlayOpen && localPlayer.canThrowStones() && !isRepairing) {
+            if (Gdx.input.isButtonPressed(Input.Buttons.LEFT) && localPlayer.getAmmo() > 0) {
+                isCharging = true;
+                currentPower = Math.min(currentPower + 2.4f * Gdx.graphics.getDeltaTime(), MAX_POWER);
+            } else if (isCharging) {
+                NetMessages.ThrowStone throwStone = new NetMessages.ThrowStone();
+                throwStone.playerId = localPlayerId;
+                throwStone.targetX = mouse.x;
+                throwStone.targetY = mouse.y;
+                throwStone.power = currentPower;
+                client.sendThrow(throwStone);
+                Vector2 dir = new Vector2(mouse.x - localPlayer.getPosition().x, mouse.y - localPlayer.getPosition().y).nor();
+                worldRenderer.spawnStoneThrowParticles(localPlayer.getPosition().x, localPlayer.getPosition().y, dir.x, dir.y);
+                currentPower = 0f;
+                isCharging = false;
+            }
+        } else {
+            currentPower = 0f;
+            isCharging = false;
+        }
+    }
+
+    private boolean applyWorldState(LevelManager levelManager, Player localPlayer, Player remotePlayer, Callbacks callbacks) {
+        MultiplayerWorldStateApplier.Result result = worldStateApplier.applyLatestState(
+            client,
+            levelManager,
+            localPlayer,
+            remotePlayer,
+            localPlayerId,
+            remotePlayerId,
+            currentLevelIndex,
+            INTERP_DELAY_SEC
+        );
+        if (!result.hasState()) {
+            return true;
+        }
+        if (result.isLevelChanged()) {
+            currentLevelIndex = result.getLevelIndex();
+            callbacks.onLevelRebuild(result.getLevelIndex());
+            worldStateApplier.resetAfterLevelRebuild();
+            return false;
+        }
+        callbacks.setMatchState(result.isGameOver(), result.isVictory());
+        return true;
+    }
+
+    private void applyLocalVisuals(Player localPlayer) {
+        if (localPlayer == null) {
+            return;
+        }
+        localPlayer.setAimAngle(lastLocalAimAngle);
+        if (pendingLocalToggle && !localPlayer.isDowned() && localPlayer.canUseFlashlight()) {
+            localPlayer.setLightOn(!localPlayer.isLightOn());
+        }
+        pendingLocalToggle = false;
+    }
+
+    private void applyPredictedLocalMovement(NetMessages.InputState input, Player localPlayer) {
+        if (localPlayer == null || input == null) {
+            return;
+        }
+        Player.PlayerInput predicted = new Player.PlayerInput()
+            .setUp(input.up)
+            .setDown(input.down)
+            .setLeft(input.left)
+            .setRight(input.right)
+            .setWantsToRun(input.run)
+            .setToggleLight(false)
+            .setCrankFlashlight(input.crank)
+            .setAimAngle(input.aimAngle);
+        localPlayer.updateFromInput(Gdx.graphics.getDeltaTime(), predicted, null, null);
+    }
+
+    private void handleEchoEvents(LevelManager levelManager) {
+        Queue<NetMessages.EchoEvent> echoes = client.getEchoEvents();
+        NetMessages.EchoEvent event;
+        while ((event = echoes.poll()) != null) {
+            Color color = new Color(event.r, event.g, event.b, event.a);
+            if (event.isStoneImpact) {
+                levelManager.addStoneEcho(event.x, event.y, event.radius, color);
+            } else {
+                levelManager.addEcho(event.x, event.y, event.radius, color);
+            }
+        }
+    }
+
+    private void handleSoundEvents(Player localPlayer, Player remotePlayer, LevelManager levelManager,
+                                   WorldRenderer worldRenderer, SoundManager soundManager) {
+        Queue<NetMessages.SoundEvent> sounds = client.getSoundEvents();
+        NetMessages.SoundEvent event;
+        while ((event = sounds.poll()) != null) {
+            if (event.type == NetMessages.SoundType.THROW) {
+                Vector2 dir = estimateThrowDirection(event.x, event.y, localPlayer, remotePlayer);
+                worldRenderer.spawnStoneThrowParticles(event.x, event.y, dir.x, dir.y);
+            }
+            if (event.type == NetMessages.SoundType.HIT) {
+                boolean localImpact = localPlayer != null && localPlayer.getPosition().dst(event.x, event.y) <= 9f;
+                worldRenderer.spawnStoneImpactParticles(event.x, event.y, isEnemyImpact(event.x, event.y, levelManager), localImpact);
+            }
+            if (event.type == NetMessages.SoundType.SANITY_SCREAM) {
+                worldRenderer.spawnSanityScreamEffect(event.x, event.y);
+            }
+            playSoundWithDistance(event.type, event.x, event.y, localPlayer, soundManager);
+        }
+    }
+
+    private void handleStoneFlightEvents(WorldRenderer worldRenderer) {
+        Queue<NetMessages.StoneFlightEvent> flights = client.getStoneFlightEvents();
+        NetMessages.StoneFlightEvent event;
+        while ((event = flights.poll()) != null) {
+            worldRenderer.spawnStoneFlightTrail(event.x, event.y, event.vx, event.vy);
+        }
+    }
+
+    private Vector2 estimateThrowDirection(float x, float y, Player localPlayer, Player remotePlayer) {
+        Player source = localPlayer;
+        if (localPlayer != null && remotePlayer != null
+            && remotePlayer.getPosition().dst(x, y) < localPlayer.getPosition().dst(x, y)) {
+            source = remotePlayer;
+        }
+        if (source == null) {
+            return new Vector2(1f, 0f);
+        }
+        float angleRad = source.getAimAngle() * MathUtils.degreesToRadians;
+        return new Vector2(MathUtils.cos(angleRad), MathUtils.sin(angleRad));
+    }
+
+    private boolean isEnemyImpact(float x, float y, LevelManager levelManager) {
+        final float hitRadius = 0.8f;
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!enemy.isActive()) {
+                continue;
+            }
+            if (enemy.getPosition().dst(x, y) <= hitRadius) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void playSoundWithDistance(NetMessages.SoundType type, float x, float y, Player localPlayer, SoundManager soundManager) {
+        if (localPlayer == null) {
+            return;
+        }
+        float listenerX = localPlayer.getPosition().x;
+        float listenerY = localPlayer.getPosition().y;
+        float maxDist = getMaxDistance(type);
+
+        switch (type) {
+            case STEP:
+                soundManager.playStepAt(x, y, listenerX, listenerY, 0.4f, maxDist);
+                break;
+            case THROW:
+                soundManager.playThrowAt(x, y, listenerX, listenerY, 0.9f, maxDist);
+                break;
+            case HIT:
+                soundManager.playHitAt(x, y, listenerX, listenerY, 0.8f, maxDist);
+                break;
+            case COLLECT:
+                soundManager.playCollectAt(x, y, listenerX, listenerY, 0.7f, maxDist);
+                break;
+            case DOOR:
+                soundManager.playDoorAt(x, y, listenerX, listenerY, 1.0f, maxDist);
+                break;
+            case LIGHT_ON:
+                soundManager.playLightOnAt(x, y, listenerX, listenerY, 0.7f, maxDist);
+                break;
+            case LIGHT_OFF:
+                soundManager.playLightOffAt(x, y, listenerX, listenerY, 0.7f, maxDist);
+                break;
+            case DYNAMO:
+                soundManager.playDynamoAt(x, y, listenerX, listenerY, 0.85f, maxDist);
+                break;
+            case SANITY_SCREAM:
+                soundManager.playHitAt(x, y, listenerX, listenerY, 0.45f, maxDist);
+                break;
+        }
+    }
+
+    private float getMaxDistance(NetMessages.SoundType type) {
+        switch (type) {
+            case STEP:
+                return 10f;
+            case LIGHT_ON:
+            case LIGHT_OFF:
+                return 12f;
+            case DYNAMO:
+                return 18f;
+            case COLLECT:
+                return 9f;
+            case DOOR:
+                return 16f;
+            case THROW:
+                return 18f;
+            case HIT:
+                return 20f;
+            case SANITY_SCREAM:
+                return 22f;
+            default:
+                return 10f;
+        }
+    }
+
+    private void updateReviveDisplayTimer(float delta, Player localPlayer, Player remotePlayer, boolean isHoldingRevive) {
+        boolean canRevive = localPlayer != null
+            && remotePlayer != null
+            && !localPlayer.isDowned()
+            && remotePlayer.isDowned()
+            && localPlayer.getPosition().dst(remotePlayer.getPosition()) <= reviveRange;
+        if (canRevive && isHoldingRevive) {
+            reviveDisplayTimer = Math.min(reviveDisplayTimer + delta, REVIVE_TIME_REQUIRED);
+        } else {
+            reviveDisplayTimer = 0f;
+        }
+    }
+
+    private void updateAntidoteHoldTimer(float delta, Player localPlayer, boolean isHoldingInteract) {
+        if (localPlayer == null || !isHoldingInteract) {
+            antidoteHoldTimer = 0f;
+            return;
+        }
+        antidoteHoldTimer = Math.min(ANTIDOTE_APPLY_TIME, antidoteHoldTimer + delta);
+    }
+
+    private boolean isAttemptingRevive(Player helper, Player target, boolean isHolding) {
+        return GameplayRules.isAttemptingRevive(helper, target, isHolding, reviveRange);
+    }
+
+    private Generator findRepairTarget(Player player, LevelManager levelManager) {
+        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), generatorRepairRange);
+    }
+
+    private Lever findLeverTarget(Player player, LevelManager levelManager) {
+        return GameplayRules.findLeverTarget(player, levelManager.getLevers(), leverInteractRange);
+    }
+
+    private LabEnemy findStunnedLabEnemy(Player player, LevelManager levelManager) {
+        if (player == null || !player.hasAntidote) {
+            return null;
+        }
+        if (player.getRole() != Player.Role.FLASHLIGHT && player.getRole() != Player.Role.ALL) {
+            return null;
+        }
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!(enemy instanceof LabEnemy) || !enemy.isActive()) {
+                continue;
+            }
+            LabEnemy labEnemy = (LabEnemy) enemy;
+            if (labEnemy.isStunned() && player.getPosition().dst(labEnemy.getPosition()) <= ANTIDOTE_RANGE) {
+                return labEnemy;
+            }
+        }
+        return null;
+    }
+
+    private void updateSanityEffects(float delta, Player localPlayer, Player remotePlayer, LevelManager levelManager,
+                                     WorldRenderer worldRenderer, SoundManager soundManager) {
+        if (localPlayer == null) {
+            return;
+        }
+
+        SanitySystem.Outcome outcome = sanitySystem.updateEffectsOnly(localPlayer, delta);
+        boolean nearTeammate = remotePlayer == null || localPlayer.getPosition().dst(remotePlayer.getPosition()) <= 8f;
+        boolean teammateLightOn = nearTeammate && remotePlayer != null && remotePlayer.isLightOn();
+        boolean teamLightBonus = nearTeammate && (localPlayer.isLightOn() || teammateLightOn);
+        sanityHint.setState(
+            !(localPlayer.isLightOn() || teammateLightOn),
+            !nearTeammate,
+            nearTeammate,
+            teamLightBonus,
+            levelManager.isInSafeZone(localPlayer.getPosition().x, localPlayer.getPosition().y)
+        );
+
+        if (outcome.shouldPlayHallucinationStep()) {
+            int pick = MathUtils.random(0, 2);
+            if (pick == 0) {
+                soundManager.playStep(0.18f);
+            } else if (pick == 1) {
+                soundManager.playDoor(0.15f);
+            } else {
+                soundManager.playLightOff(0.2f);
+            }
+            if (MathUtils.randomBoolean(0.25f)) {
+                float fx = localPlayer.getPosition().x + MathUtils.random(-5f, 5f);
+                float fy = localPlayer.getPosition().y + MathUtils.random(-5f, 5f);
+                worldRenderer.spawnStoneImpactParticles(fx, fy, false, false);
+            }
+        }
+        if (outcome.shouldTriggerPhantomRush()) {
+            spawnSanityPhantomRush(localPlayer.getPosition().x, localPlayer.getPosition().y, worldRenderer);
+        }
+    }
+
+    private void spawnSanityPhantomRush(float targetX, float targetY, WorldRenderer worldRenderer) {
+        float angle = MathUtils.random(0f, MathUtils.PI2);
+        float dist = MathUtils.random(6f, 10f);
+        float fromX = targetX + MathUtils.cos(angle) * dist;
+        float fromY = targetY + MathUtils.sin(angle) * dist;
+        worldRenderer.spawnHallucinationRunner(fromX, fromY, targetX, targetY);
+    }
+}

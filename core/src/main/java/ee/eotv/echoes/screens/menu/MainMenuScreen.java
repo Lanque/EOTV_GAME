@@ -10,6 +10,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
@@ -68,6 +69,8 @@ public class MainMenuScreen implements Screen {
         });
 
         TextButton loadGameBtn = new TextButton("LOAD GAME", skin);
+        Label.LabelStyle saveInfoStyle = new Label.LabelStyle(skin.getFont("default"), new Color(0.82f, 0.88f, 0.95f, 1f));
+        final Label saveInfoLabel = new Label(SaveManager.getSaveSummary(), saveInfoStyle);
         loadGameBtn.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
@@ -78,6 +81,31 @@ public class MainMenuScreen implements Screen {
                 }
             }
         });
+        if (!SaveManager.hasSave()) {
+            loadGameBtn.setDisabled(true);
+            loadGameBtn.setTouchable(Touchable.disabled);
+        }
+
+        final TextButton clearSaveBtn = new TextButton("DELETE SAVE", skin);
+        clearSaveBtn.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                if (!SaveManager.hasSave()) {
+                    return;
+                }
+                soundManager.playClick();
+                SaveManager.clearSave();
+                saveInfoLabel.setText(SaveManager.getSaveSummary());
+                loadGameBtn.setDisabled(true);
+                loadGameBtn.setTouchable(Touchable.disabled);
+                clearSaveBtn.setDisabled(true);
+                clearSaveBtn.setTouchable(Touchable.disabled);
+            }
+        });
+        if (!SaveManager.hasSave()) {
+            clearSaveBtn.setDisabled(true);
+            clearSaveBtn.setTouchable(Touchable.disabled);
+        }
 
         TextButton levelSelectBtn = new TextButton("LEVEL SELECT", skin);
         levelSelectBtn.addListener(new ClickListener() {
@@ -110,6 +138,8 @@ public class MainMenuScreen implements Screen {
         table.add(titleLabel).padBottom(50).row();
         table.add(newGameBtn).width(200).height(50).pad(10).row();
         table.add(loadGameBtn).width(200).height(50).pad(10).row();
+        table.add(saveInfoLabel).padBottom(6).row();
+        table.add(clearSaveBtn).width(200).height(50).pad(10).row();
         table.add(levelSelectBtn).width(200).height(50).pad(10).row();
         table.add(multiplayerBtn).width(200).height(50).pad(10).row();
         table.add(settingsBtn).width(200).height(50).pad(10).row();

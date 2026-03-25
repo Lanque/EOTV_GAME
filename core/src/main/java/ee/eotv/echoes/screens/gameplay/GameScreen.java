@@ -1,0 +1,555 @@
+package ee.eotv.echoes.screens;
+
+import com.badlogic.gdx.Screen;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.utils.viewport.FitViewport;
+import ee.eotv.echoes.Main;
+import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.Enemy;
+import ee.eotv.echoes.entities.Item;
+import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.Lever;
+import ee.eotv.echoes.entities.LabEnemy;
+import ee.eotv.echoes.managers.StoneManager;
+import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.ui.Hud;
+import ee.eotv.echoes.ui.DeveloperMenuOverlay;
+import ee.eotv.echoes.ui.InteractionPromptOverlay;
+import ee.eotv.echoes.ui.MissionBriefOverlay;
+import ee.eotv.echoes.ui.MissionBriefPages;
+import ee.eotv.echoes.ui.UiFontFactory;
+import ee.eotv.echoes.ui.UiSkinFactory;
+import ee.eotv.echoes.ui.WorldRenderer;
+import ee.eotv.echoes.managers.SoundManager;
+import ee.eotv.echoes.managers.SaveManager;
+import ee.eotv.echoes.managers.KeybindManager;
+import ee.eotv.echoes.managers.SanitySystem;
+import ee.eotv.echoes.world.GameLevelRegistry;
+
+import java.util.Iterator;
+public class GameScreen implements Screen {
+
+    private final Main game;
+    private final int levelIndex;
+
+    private LevelManager levelManager;
+    private WorldRenderer worldRenderer;
+    private Player player;
+
+    private StoneManager stoneManager;
+    private OrthographicCamera camera;
+    private Hud hud;
+    private SoundManager soundManager;
+    private BitmapFont overlayFont;
+    private ShapeRenderer overlayRenderer;
+    private MissionBriefOverlay missionBrief;
+    private InteractionPromptOverlay interactionPromptOverlay;
+    private float generatorRepairTime = 10f;
+    private float generatorRepairRange = 1.2f;
+    private float leverPullTime = 0.75f;
+    private float leverInteractRange = 1.25f;
+
+    private boolean isPaused = false;
+    private boolean debugDisableLighting = false;
+    private boolean isVictory = false;
+    private boolean isGameOverState = false;
+
+    private Stage stage;
+    private Table menuTable;
+    private Table victoryTable;
+    private Table gameOverTable;
+    private Skin skin;
+    private DeveloperMenuOverlay developerMenu;
+    private int debugGeneratorTeleportIndex = 0;
+    private int debugLeverTeleportIndex = 0;
+    private final SanitySystem sanitySystem = new SanitySystem();
+    private final Hud.SanityHint sanityHint = new Hud.SanityHint();
+    private static final int INTRO_PAGE_COUNT = 3;
+    private boolean objectiveAutosaveTriggered = false;
+    private SingleplayerInteractionSystem interactionSystem;
+    private SingleplayerSanityEffectsSystem sanityEffectsSystem;
+    private SingleplayerMenuOverlay menuOverlay;
+
+    public GameScreen(Main game, boolean loadFromSave) {
+        this(game, loadFromSave, GameLevelRegistry.getFirstLevelIndex());
+    }
+
+    public GameScreen(Main game, boolean loadFromSave, int levelIndex) {
+        this.game = game;
+        this.levelIndex = GameLevelRegistry.clampLevelIndex(levelIndex);
+
+        camera = new OrthographicCamera();
+        camera.setToOrtho(false, 40, 30);
+
+        levelManager = new LevelManager(GameLevelRegistry.getAssetPath(this.levelIndex));
+
+        worldRenderer = new WorldRenderer(game.getBatch(), levelManager);
+
+        Vector2 spawnPos = levelManager.getPlayerSpawnPosition();
+        player = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnPos.x, spawnPos.y);
+
+        soundManager = new SoundManager();
+        soundManager.startGameplayMusic();
+        stoneManager = new StoneManager(levelManager.getWorld(), levelManager, soundManager);
+        stoneManager.setImpactListener((x, y, radius, color, enemyHit) -> {
+            levelManager.registerSoundPlatePulse(x, y, radius);
+            soundManager.playHitAt(x, y, player.getPosition().x, player.getPosition().y, 0.8f, 20f);
+            worldRenderer.spawnStoneImpactParticles(x, y, enemyHit);
+            if (enemyHit) {
+                stunLabEnemyNear(x, y);
+            }
+        });
+        stoneManager.setThrowListener((x, y, dirX, dirY, power) -> {
+            soundManager.playThrowAt(x, y, player.getPosition().x, player.getPosition().y, 0.9f, 18f);
+            worldRenderer.spawnStoneThrowParticles(x, y, dirX, dirY);
+        });
+        stoneManager.setFlightListener((x, y, vx, vy) -> worldRenderer.spawnStoneFlightTrail(x, y, vx, vy));
+
+        hud = new Hud();
+        overlayFont = UiFontFactory.createUiFont(22);
+        overlayRenderer = new ShapeRenderer();
+        missionBrief = new MissionBriefOverlay(INTRO_PAGE_COUNT, 45f);
+
+        stage = new Stage(new FitViewport(1280, 720));
+        skin = createBasicSkin();
+        interactionPromptOverlay = new InteractionPromptOverlay(stage, game.getBatch(), overlayFont, overlayRenderer);
+
+        menuOverlay = new SingleplayerMenuOverlay(stage, skin, new SingleplayerMenuOverlay.Actions() {
+            @Override
+            public void onResume() {
+                soundManager.playClick();
+                togglePause();
+            }
+
+            @Override
+            public void onSave() {
+                soundManager.playClick();
+                saveProgress();
+            }
+
+            @Override
+            public void onLoad() {
+                if (SaveManager.hasSave()) {
+                    soundManager.playClick();
+                    game.setScreen(new GameScreen(game, true, SaveManager.getSavedLevelIndex()));
+                }
+            }
+
+            @Override
+            public void onDeleteSave() {
+                soundManager.playClick();
+                SaveManager.clearSave();
+            }
+
+            @Override
+            public void onSettings() {
+                soundManager.playClick();
+                game.setScreen(new SettingsScreen(game, soundManager, GameScreen.this));
+            }
+
+            @Override
+            public void onExitToMenu() {
+                soundManager.playClick();
+                soundManager.stopMenuMusic();
+                game.setScreen(new MainMenuScreen(game));
+            }
+
+            @Override
+            public void onRestartLevel() {
+                soundManager.playClick();
+                game.setScreen(new GameScreen(game, false, levelIndex));
+            }
+        });
+        menuTable = menuOverlay.getPauseTable();
+        victoryTable = menuOverlay.getVictoryTable();
+        gameOverTable = menuOverlay.getGameOverTable();
+        developerMenu = new DeveloperMenuOverlay(stage, skin, this::handleDeveloperAction);
+        interactionSystem = new SingleplayerInteractionSystem(
+            levelManager,
+            player,
+            soundManager,
+            this::handleExitReached,
+            generatorRepairTime,
+            generatorRepairRange,
+            leverPullTime,
+            leverInteractRange
+        );
+        sanityEffectsSystem = new SingleplayerSanityEffectsSystem(
+            sanitySystem,
+            sanityHint,
+            levelManager,
+            player,
+            soundManager,
+            worldRenderer
+        );
+
+        if (loadFromSave && SaveManager.hasSave()) {
+            SaveManager.loadGame(player, levelManager);
+            missionBrief.hideNow();
+            objectiveAutosaveTriggered = levelManager.areAllObjectivesCompleted();
+        }
+    }
+
+    @Override
+    public void render(float delta) {
+        missionBrief.update(delta, KeybindManager.isJustPressed(KeybindManager.Action.INTERACT));
+        handleGlobalShortcuts();
+        if (shouldUpdateGameplay()) {
+            updateGameplay(delta);
+        }
+        hideDeveloperMenuOnEndState();
+        renderGameplayFrame(delta);
+    }
+
+    private void handleGlobalShortcuts() {
+        if (!missionBrief.isVisible() && !missionBrief.isInputBlocked()
+            && !isVictory && !isGameOverState
+            && KeybindManager.isJustPressed(KeybindManager.Action.PAUSE)) {
+            togglePause();
+        }
+        if (!missionBrief.isVisible() && !missionBrief.isInputBlocked()
+            && !isVictory && !isGameOverState && Gdx.input.isKeyJustPressed(Input.Keys.F10)) {
+            toggleDeveloperMenu();
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.L)) {
+            debugDisableLighting = !debugDisableLighting;
+            levelManager.setLightingEnabled(!debugDisableLighting);
+        }
+    }
+
+    private boolean shouldUpdateGameplay() {
+        return !isPaused && !isVictory && !isGameOverState
+            && !missionBrief.isVisible() && !missionBrief.isInputBlocked();
+    }
+
+    private void updateGameplay(float delta) {
+        if (levelManager.getContactListener().isGameOver()) {
+            isGameOverState = true;
+            gameOverTable.setVisible(true);
+            Gdx.input.setInputProcessor(stage);
+            return;
+        }
+
+        boolean allowMouseActions = !developerMenu.isVisible();
+        boolean holdRepair = allowMouseActions && KeybindManager.isPressed(KeybindManager.Action.INTERACT);
+        SingleplayerInteractionSystem.InteractionTargets interactionTargets = interactionSystem.resolveTargets(holdRepair);
+        player.setFrozen(interactionTargets.hasBlockingInteraction());
+
+        player.update(delta, levelManager, camera, soundManager);
+        sanityEffectsSystem.update(delta);
+        if (allowMouseActions && interactionTargets.getRepairTarget() == null) {
+            stoneManager.handleInput(player, camera);
+        }
+        levelManager.update(delta);
+
+        levelManager.checkObjectiveCompletion();
+        maybeAutosaveObjectiveCompletion();
+        stoneManager.update(delta);
+        interactionSystem.updateWorld(
+            delta,
+            allowMouseActions
+                ? interactionTargets
+                : new SingleplayerInteractionSystem.InteractionTargets(null, null, null, null)
+        );
+    }
+
+    private void stunLabEnemyNear(float x, float y) {
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (enemy instanceof LabEnemy && enemy.isActive() && enemy.getPosition().dst(x, y) <= 1.0f) {
+                ((LabEnemy) enemy).stun();
+            }
+        }
+    }
+
+    private void updateEnemies(float delta) {
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!enemy.isActive()) continue;
+            enemy.update(player, delta);
+        }
+    }
+
+    private void updateCollectibles() {
+        Iterator<Item> itemIter = levelManager.getItems().iterator();
+        while (itemIter.hasNext()) {
+            Item item = itemIter.next();
+            if (!item.isActive()) {
+                continue;
+            }
+            if (player.getPosition().dst(item.getPosition()) < 0.8f) {
+                player.collectItem(item);
+                soundManager.playCollectAt(item.getPosition().x, item.getPosition().y,
+                    player.getPosition().x, player.getPosition().y, 0.7f, 9f);
+                item.collect();
+            }
+        }
+    }
+
+    private void updateDoors() {
+        for (ee.eotv.echoes.entities.Door door : levelManager.getDoors()) {
+            if (!door.isOpen() && player.getPosition().dst(door.getCenter()) < 1.5f && player.hasKeycard()) {
+                door.open();
+                soundManager.playDoorAt(door.getCenter().x, door.getCenter().y,
+                    player.getPosition().x, player.getPosition().y, 1.0f, 16f);
+            }
+        }
+    }
+
+    private void handleExitOverlap() {
+        if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null
+            && levelManager.getExitZone().overlapsPlayer(player)) {
+            levelManager.getExitZone().constrainPlayer(player);
+            handleExitReached();
+        }
+    }
+
+    private void hideDeveloperMenuOnEndState() {
+        if ((isVictory || isGameOverState) && developerMenu.isVisible()) {
+            developerMenu.setVisible(false);
+            refreshInputProcessor();
+        }
+    }
+
+    private void renderGameplayFrame(float delta) {
+        float chaseIntensity = (!isPaused && !isVictory && !isGameOverState
+            && !missionBrief.isVisible() && !missionBrief.isInputBlocked())
+            ? computeChaseMusicIntensity()
+            : 0f;
+        soundManager.setGameplayMusicPaused(isPaused || developerMenu.isVisible() || isVictory || isGameOverState);
+        soundManager.updateGameplayMusic(delta, chaseIntensity);
+
+        worldRenderer.render(camera, player, null, stoneManager, true);
+
+        hud.render(player, camera, sanityHint);
+        if (!missionBrief.isVisible()) {
+            renderGeneratorPrompt();
+        }
+        missionBrief.render(game.getBatch(), MissionBriefPages.forSingleplayer(missionBrief.getPage()));
+
+        if (isPaused || developerMenu.isVisible() || isVictory || isGameOverState) {
+            menuOverlay.renderBlockingMenu(delta, isPaused, developerMenu.isVisible(), isVictory, isGameOverState);
+        }
+    }
+
+    private void togglePause() {
+        if (isVictory || isGameOverState) return;
+        isPaused = !isPaused;
+        menuTable.setVisible(isPaused);
+        refreshInputProcessor();
+    }
+
+    private Skin createBasicSkin() {
+        return UiSkinFactory.createOverlaySkin(18, false);
+    }
+
+    private void renderGeneratorPrompt() {
+        interactionSystem.renderInteractionPrompt(
+            interactionPromptOverlay,
+            isPaused,
+            isVictory,
+            isGameOverState,
+            developerMenu.isVisible(),
+            KeybindManager.isPressed(KeybindManager.Action.INTERACT)
+        );
+    }
+
+    private void updateSanityEffects(float delta) {
+        sanityEffectsSystem.update(delta);
+    }
+
+    private float computeChaseMusicIntensity() {
+        if (player == null || levelManager == null) return 0f;
+        float maxIntensity = 0f;
+        final float chaseDistance = 7f;
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (enemy == null || !enemy.isActive()) continue;
+            float dist = enemy.getPosition().dst(player.getPosition());
+            if (!enemy.isChasing() || dist > chaseDistance) continue;
+            if (!enemy.hasLineOfSightTo(player.getPosition())) continue;
+            float chaseProximity = MathUtils.clamp(1f - (dist / chaseDistance), 0f, 1f);
+            float intensity = 0.65f + chaseProximity * 0.35f;
+            maxIntensity = Math.max(maxIntensity, intensity);
+        }
+        return MathUtils.clamp(maxIntensity, 0f, 1f);
+    }
+
+    private void spawnSanityPhantomRush(float targetX, float targetY) {
+        float angle = MathUtils.random(0f, MathUtils.PI2);
+        float dist = MathUtils.random(6f, 10f);
+        float fromX = targetX + MathUtils.cos(angle) * dist;
+        float fromY = targetY + MathUtils.sin(angle) * dist;
+        worldRenderer.spawnHallucinationRunner(fromX, fromY, targetX, targetY);
+    }
+
+    private void handleExitReached() {
+        if (GameLevelRegistry.hasNextLevel(levelIndex)) {
+            GameScreen nextScreen = new GameScreen(game, false, levelIndex + 1);
+            nextScreen.applyCarryoverFrom(player);
+            nextScreen.saveProgress();
+            game.setScreen(nextScreen);
+            return;
+        }
+        isVictory = true;
+        victoryTable.setVisible(true);
+        Gdx.input.setInputProcessor(stage);
+    }
+
+    private void applyCarryoverFrom(Player previousPlayer) {
+        if (previousPlayer == null || player == null) {
+            return;
+        }
+        player.setAmmo(previousPlayer.getAmmo());
+        player.setHasKeycard(previousPlayer.hasKeycard());
+        player.setStamina(previousPlayer.getStamina());
+        player.setSanity(previousPlayer.getSanity());
+        player.setFlashlightCharge(previousPlayer.getFlashlightCharge());
+        player.setLightOn(previousPlayer.isLightOn());
+        player.setInfiniteFlashlight(previousPlayer.isInfiniteFlashlight());
+    }
+
+    private void saveProgress() {
+        SaveManager.saveGame(player, levelIndex, levelManager);
+    }
+
+    private void maybeAutosaveObjectiveCompletion() {
+        boolean objectivesCompleted = levelManager.areAllObjectivesCompleted();
+        if (!objectiveAutosaveTriggered && objectivesCompleted) {
+            saveProgress();
+            objectiveAutosaveTriggered = true;
+        } else if (!objectivesCompleted) {
+            objectiveAutosaveTriggered = false;
+        }
+    }
+
+
+    @Override public void resize(int width, int height) { stage.getViewport().update(width, height, true); }
+    @Override
+    public void show() {
+        refreshInputProcessor();
+    }
+    @Override public void pause() {}
+    @Override public void resume() {}
+    @Override public void hide() {}
+
+    @Override
+    public void dispose() {
+        if (worldRenderer != null) worldRenderer.dispose();
+        if (player != null) player.dispose();
+        if (levelManager != null) levelManager.dispose();
+        if (hud != null) hud.dispose();
+        if (soundManager != null) soundManager.dispose();
+        if (stage != null) stage.dispose();
+        if (skin != null) skin.dispose();
+        if (overlayFont != null) overlayFont.dispose();
+        if (missionBrief != null) missionBrief.dispose();
+        if (overlayRenderer != null) overlayRenderer.dispose();
+    }
+
+    private void toggleDeveloperMenu() {
+        developerMenu.setVisible(!developerMenu.isVisible());
+        refreshInputProcessor();
+    }
+
+    private void refreshInputProcessor() {
+        if (isPaused || developerMenu.isVisible() || isVictory || isGameOverState) {
+            Gdx.input.setInputProcessor(stage);
+        } else {
+            Gdx.input.setInputProcessor(null);
+        }
+    }
+
+    private void handleDeveloperAction(DeveloperMenuOverlay.Action action) {
+        switch (action) {
+            case SANITY_MINUS_25:
+                player.setSanity(player.getSanity() - 25f);
+                break;
+            case SANITY_PLUS_25:
+                player.setSanity(player.getSanity() + 25f);
+                break;
+            case SANITY_ZERO:
+                player.setSanity(0f);
+                break;
+            case SANITY_FULL:
+                player.setSanity(player.getMaxSanity());
+                break;
+            case TELEPORT_GENERATOR:
+                teleportPlayerNearGenerator();
+                break;
+            case TELEPORT_LEVER:
+                teleportPlayerNearLever();
+                break;
+            case TELEPORT_EXIT:
+                teleportPlayerNearExit();
+                break;
+            case ADD_STONES:
+                player.addAmmo(3);
+                break;
+            case TOGGLE_KEYCARD:
+                player.setHasKeycard(!player.hasKeycard());
+                break;
+            case REFILL_FLASHLIGHT:
+                player.setFlashlightCharge(100f);
+                player.setLightOn(true);
+                break;
+            case TOGGLE_INFINITE_DYNAMO:
+                player.setInfiniteFlashlight(!player.isInfiniteFlashlight());
+                break;
+            case REVIVE_SELF:
+                player.setDowned(false);
+                break;
+            case REPAIR_ALL_GENERATORS:
+                levelManager.repairAllGenerators();
+                break;
+            case ACTIVATE_ALL_LEVERS:
+                levelManager.activateAllLevers();
+                break;
+            case ACTIVATE_ALL_SOUND_PLATES:
+                levelManager.activateAllSoundPlates();
+                break;
+            case UNLOCK_EXIT:
+                levelManager.setExitUnlocked(true);
+                break;
+        }
+    }
+
+    private void teleportPlayerNearGenerator() {
+        if (levelManager.getGenerators().isEmpty()) {
+            return;
+        }
+        Generator generator = levelManager.getGenerators().get(debugGeneratorTeleportIndex % levelManager.getGenerators().size());
+        debugGeneratorTeleportIndex++;
+        teleportNear(generator.getPosition().x, generator.getPosition().y);
+    }
+
+    private void teleportPlayerNearLever() {
+        if (levelManager.getLevers().isEmpty()) {
+            return;
+        }
+        Lever lever = levelManager.getLevers().get(debugLeverTeleportIndex % levelManager.getLevers().size());
+        debugLeverTeleportIndex++;
+        teleportNear(lever.getPosition().x, lever.getPosition().y);
+    }
+
+    private void teleportPlayerNearExit() {
+        if (levelManager.getExitZone() == null) {
+            return;
+        }
+        Rectangle bounds = levelManager.getExitZone().getBounds();
+        teleportNear(bounds.x, bounds.y + bounds.height * 0.5f);
+    }
+
+    private void teleportNear(float targetX, float targetY) {
+        player.setPosition(targetX - 1.35f, targetY);
+    }
+}

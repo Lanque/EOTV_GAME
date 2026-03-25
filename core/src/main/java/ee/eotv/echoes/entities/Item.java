@@ -136,4 +136,5 @@ public class Item {
     public Type getType() { return type; }
     public boolean isActive() { return active; }
     public void collect() { this.active = false; }
+    public void setActive(boolean value) { this.active = value; }
 }

@@ -221,7 +221,7 @@ cd /path/to/project
 ## Authors
 
 - Gregor Aab
-- Alex-Christian Jõgiste
+- Alex-Christian Jogiste
 - Egert Kelder
 
 ## Connecting the Client to the TalTech Server
@@ -241,3 +241,4 @@ Connection summary:
 - UDP port: `8089`
 - The dedicated server is already running continuously on the TalTech machine
 - This project contains both the client and the server in the same repository, so there is no separate repository link to add
+

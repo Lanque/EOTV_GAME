@@ -367,12 +367,7 @@ public class Player {
                     sm.playStep();
                 }
                 if (isRunning && lm != null && actionListener == null) {
-                    for (Enemy enemy : lm.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(body.getPosition().x, body.getPosition().y);
-                            enemy.triggerAggro(0.6f);
-                        }
-                    }
+                    lm.alertEnemies(body.getPosition().x, body.getPosition().y, 14f);
                 }
                 stepTimer = 0;
             }
@@ -429,6 +424,17 @@ public class Player {
         hasAntidote  = hasAntidoteValue;  // [NEW]
     }
 
+    public void setNetworkState(float x, float y, float vx, float vy, boolean lightOn, boolean running,
+                                boolean moving, float staminaValue, float sanityValue, int ammoValue,
+                                boolean hasKeycardValue, float aimAngle, Role roleValue, boolean downed,
+                                float flashlightChargeValue, boolean infiniteFlashlightValue) {
+        setNetworkState(
+            x, y, vx, vy, lightOn, running, moving, staminaValue, sanityValue, ammoValue,
+            hasKeycardValue, aimAngle, roleValue, downed, flashlightChargeValue, infiniteFlashlightValue,
+            hasSlingshot, hasAntidote
+        );
+    }
+
     public void syncNetworkStateNonPos(boolean lightOn, boolean running, boolean moving, float staminaValue,
                                        float sanityValue, int ammoValue, boolean hasKeycardValue, float aimAngle,
                                        Role roleValue, boolean downed, float flashlightChargeValue,
@@ -448,6 +454,16 @@ public class Player {
         if (roleValue != null) role = roleValue;
         hasSlingshot = hasSlingshotValue; // [NEW]
         hasAntidote  = hasAntidoteValue;  // [NEW]
+    }
+
+    public void syncNetworkStateNonPos(boolean lightOn, boolean running, boolean moving, float staminaValue,
+                                       float sanityValue, int ammoValue, boolean hasKeycardValue, float aimAngle,
+                                       Role roleValue, boolean downed, float flashlightChargeValue,
+                                       boolean infiniteFlashlightValue) {
+        syncNetworkStateNonPos(
+            lightOn, running, moving, staminaValue, sanityValue, ammoValue, hasKeycardValue, aimAngle,
+            roleValue, downed, flashlightChargeValue, infiniteFlashlightValue, hasSlingshot, hasAntidote
+        );
     }
 
     public Role getRole() { return role; }
@@ -482,6 +498,18 @@ public class Player {
 
     public boolean canUseFlashlight() { return canUseFlashlight(role); }
     public boolean canThrowStones() { return !isDowned && (role == Role.ALL || role == Role.STONES); }
+    public boolean isRunning() { return isRunning; }
+    public boolean isMoving() { return isMoving; }
+    public boolean isLightOn() { return isLightOn; }
+    public float getMaxStamina() { return maxStamina; }
+    public float getStamina() { return stamina; }
+    public void setStamina(float value) { stamina = Math.max(0f, Math.min(maxStamina, value)); }
+    public float getMaxSanity() { return maxSanity; }
+    public int getAmmo() { return ammo; }
+    public void setAmmo(int ammoValue) { ammo = Math.max(0, ammoValue); }
+    public void addAmmo(int amount) { ammo = Math.max(0, ammo + amount); }
+    public boolean hasKeycard() { return hasKeycard; }
+    public void setHasKeycard(boolean value) { hasKeycard = value; }
 
     public float getSanity() { return sanity; }
     public void setSanity(float value) { sanity = Math.max(0f, Math.min(maxSanity, value)); }
@@ -526,6 +554,15 @@ public class Player {
         public boolean toggleLight;
         public boolean crankFlashlight;
         public float aimAngle;
+
+        public PlayerInput setUp(boolean value) { up = value; return this; }
+        public PlayerInput setDown(boolean value) { down = value; return this; }
+        public PlayerInput setLeft(boolean value) { left = value; return this; }
+        public PlayerInput setRight(boolean value) { right = value; return this; }
+        public PlayerInput setWantsToRun(boolean value) { wantsToRun = value; return this; }
+        public PlayerInput setToggleLight(boolean value) { toggleLight = value; return this; }
+        public PlayerInput setCrankFlashlight(boolean value) { crankFlashlight = value; return this; }
+        public PlayerInput setAimAngle(float value) { aimAngle = value; return this; }
     }
 
     public void dispose() {
@@ -573,12 +610,7 @@ public class Player {
             float radius = 15f;
             lm.addEcho(x, y, radius, new Color(0.95f, 0.9f, 0.35f, 0.9f));
             lm.registerSoundPlatePulse(x, y, radius);
-            for (Enemy enemy : lm.getEnemies()) {
-                if (enemy.isActive()) {
-                    enemy.investigate(x, y);
-                    enemy.triggerAggro(1.6f);
-                }
-            }
+            lm.alertEnemies(x, y, radius);
         }
     }
 

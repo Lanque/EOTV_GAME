@@ -10,6 +10,8 @@ import com.esotericsoftware.kryonet.Server;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.Network;
+import ee.eotv.echoes.server.room.GameRoom;
+import ee.eotv.echoes.util.GameLog;
 
 import java.io.IOException;
 import java.net.BindException;
@@ -38,17 +40,16 @@ public class DedicatedServer extends ApplicationAdapter {
         try {
             server.bind(Network.TCP_PORT, Network.UDP_PORT);
             server.start();
-            System.out.println("Dedicated Server started on port " + Network.TCP_PORT);
+            GameLog.info("DedicatedServer", "Dedicated server started on port " + Network.TCP_PORT + ".");
         } catch (BindException e) {
-            System.err.println("Server start failed: port " + Network.TCP_PORT + " is already in use. Another server instance is likely running.");
-            e.printStackTrace();
+            GameLog.error("DedicatedServer", "Server start failed because port " + Network.TCP_PORT + " is already in use.", e);
             if (server != null) {
                 server.stop();
             }
             Gdx.app.exit();
             return;
         } catch (IOException e) {
-            e.printStackTrace();
+            GameLog.error("DedicatedServer", "Server start failed.", e);
             if (server != null) {
                 server.stop();
             }
@@ -92,12 +93,12 @@ public class DedicatedServer extends ApplicationAdapter {
     private void handleCreateLobby(Connection connection, NetMessages.CreateLobbyRequest req) {
         Player.Role preferredRole = req.preferredRole == null ? null : Player.fromNetRole(req.preferredRole);
         GameRoom room = new GameRoom(nextRoomId++, connection, preferredRole);
-        rooms.put(room.id, room);
-        playerToRoomMap.put(connection.getID(), room.id);
+            rooms.put(room.getId(), room);
+            playerToRoomMap.put(connection.getID(), room.getId());
 
         NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
         response.success = true;
-        response.lobbyId = room.id;
+            response.lobbyId = room.getId();
         response.isHost = true;
         // Send immediate success response so client does not timeout while waiting.
         connection.sendTCP(response);
@@ -118,7 +119,7 @@ public class DedicatedServer extends ApplicationAdapter {
         Player.Role joinRole = req.preferredRole == null ? null : Player.fromNetRole(req.preferredRole);
         boolean success = room.join(connection, joinRole);
         if (success) {
-            playerToRoomMap.put(connection.getID(), room.id);
+                        playerToRoomMap.put(connection.getID(), room.getId());
         }
     }
 

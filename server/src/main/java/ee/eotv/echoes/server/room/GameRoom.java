@@ -1,0 +1,726 @@
+package ee.eotv.echoes.server.room;
+
+import com.badlogic.gdx.graphics.Color;
+import com.esotericsoftware.kryonet.Connection;
+import ee.eotv.echoes.entities.AntidoteStation;
+import ee.eotv.echoes.entities.Enemy;
+import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.LabEnemy;
+import ee.eotv.echoes.entities.Lever;
+import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.managers.SanitySystem;
+import ee.eotv.echoes.managers.StoneManager;
+import ee.eotv.echoes.net.NetMessages;
+import ee.eotv.echoes.util.GameLog;
+
+import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import ee.eotv.echoes.world.GameLevelRegistry;
+import ee.eotv.echoes.world.LevelManager;
+
+/**
+ * Authoritative server-side game simulation for one multiplayer room.
+ */
+public class GameRoom {
+    private static final String LOG_SOURCE = "GameRoom";
+    private static final int HOST_ID = 1;
+    private static final int GUEST_ID = 2;
+    private static final float REVIVE_TIME_REQUIRED = 2.5f;
+    private static final float REVIVE_RANGE = 1.8f;
+    private static final float GENERATOR_REPAIR_TIME = 10f;
+    private static final float GENERATOR_REPAIR_RANGE = 1.2f;
+    private static final float LEVER_PULL_TIME = 0.75f;
+    private static final float ANTIDOTE_CRAFT_TIME = 10f;
+    private static final float ANTIDOTE_APPLY_RANGE = 1.2f;
+    private static final float ANTIDOTE_APPLY_TIME = 5f;
+    private static final float LEVER_INTERACT_RANGE = 1.25f;
+    // Small offset so the two players do not spawn on top of each other.
+    private static final float SPAWN_OFFSET_X = 1.5f;
+
+    private final int id;
+    private Connection hostConnection;
+    private Connection guestConnection;
+
+    private final Map<Integer, Integer> connectionToPlayerId = new ConcurrentHashMap<>();
+    private Player.Role hostRole;
+    private Player.Role guestRole;
+
+    private LevelManager levelManager;
+    private StoneManager stoneManager;
+
+    private final Map<Integer, Player> players = new ConcurrentHashMap<>();
+    private Player hostPlayerEntity;
+    private Player guestPlayerEntity;
+
+    private final Map<Integer, NetMessages.InputState> latestInputs = new ConcurrentHashMap<>();
+    private final Map<Integer, Boolean> pendingToggleLight = new ConcurrentHashMap<>();
+    private final Map<Integer, Integer> debugGeneratorTeleportIndex = new ConcurrentHashMap<>();
+    private final Map<Integer, Integer> debugLeverTeleportIndex = new ConcurrentHashMap<>();
+    private final Map<Integer, Float> antidoteTimers = new ConcurrentHashMap<>();
+    private final Queue<NetMessages.ThrowStone> throwQueue = new ConcurrentLinkedQueue<>();
+    private final SanitySystem sanitySystem = new SanitySystem();
+    private final GameRoomInteractionResolver interactionResolver =
+        new GameRoomInteractionResolver(REVIVE_RANGE, GENERATOR_REPAIR_RANGE, LEVER_INTERACT_RANGE);
+    private final GameRoomReviveSystem reviveSystem = new GameRoomReviveSystem(REVIVE_TIME_REQUIRED, REVIVE_RANGE);
+    private RoomItemTracker itemTracker;
+    private final RoomStateAssembler stateAssembler = new RoomStateAssembler();
+    private final GameRoomLevelCoordinator levelCoordinator;
+    private final GameRoomDebugController debugController;
+    private GameRoomObjectiveSystem objectiveSystem;
+    private GameRoomSanitySystemSupport sanitySupport;
+    private int currentLevelIndex = GameLevelRegistry.getFirstLevelIndex();
+
+    private boolean gameStarted = false;
+    private boolean gameOver = false;
+    private boolean victory = false;
+    private long tick = 0;
+
+    private float reviveTimerHost = 0f;
+    private float reviveTimerGuest = 0f;
+
+    /**
+     * Creates a room with a host player.
+     */
+    public GameRoom(int id, Connection host, Player.Role role) {
+        this.id = id;
+        this.hostConnection = host;
+        this.hostRole = role;
+        this.connectionToPlayerId.put(host.getID(), HOST_ID);
+        this.levelCoordinator = new GameRoomLevelCoordinator(this::buildPlayer, this::createStoneManager);
+        this.debugController = new GameRoomDebugController(
+            () -> levelManager,
+            debugGeneratorTeleportIndex,
+            debugLeverTeleportIndex,
+            (player, targetX, targetY, offsetY) -> player.setPosition(targetX, targetY + offsetY)
+        );
+
+        this.levelManager = levelCoordinator.createLevelManager(currentLevelIndex);
+        this.stoneManager = createStoneManager(levelManager);
+
+        // Use map spawn position instead of hardcoded coordinates.
+        float spawnX = levelManager.getPlayerSpawnX();
+        float spawnY = levelManager.getPlayerSpawnY();
+        GameLog.debug(LOG_SOURCE, "Host player spawning at (" + spawnX + ", " + spawnY + ").");
+
+        this.hostPlayerEntity = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnX, spawnY);
+        this.hostPlayerEntity.setActionListener(createActionListener(levelManager));
+        this.players.put(HOST_ID, hostPlayerEntity);
+        this.itemTracker = new RoomItemTracker(levelManager.getItems());
+        rebuildRoomSystems();
+    }
+
+    public int getId() {
+        return id;
+    }
+
+    private GameRoomEventHub eventHub() {
+        return new GameRoomEventHub(hostConnection, guestConnection);
+    }
+
+    private void rebuildRoomSystems() {
+        objectiveSystem = new GameRoomObjectiveSystem(
+            levelManager,
+            itemTracker,
+            new GameRoomObjectiveSystem.EventSink() {
+                @Override
+                public void sendSound(NetMessages.SoundType type, float x, float y) {
+                    eventHub().sendSound(type, x, y);
+                }
+
+                @Override
+                public void sendEcho(float x, float y, float radius, Color color) {
+                    eventHub().sendEcho(x, y, radius, color);
+                }
+
+                @Override
+                public void loadNextLevel() {
+                    GameRoom.this.loadNextLevel();
+                }
+            },
+            LEVER_PULL_TIME,
+            GENERATOR_REPAIR_TIME
+        );
+        sanitySupport = new GameRoomSanitySystemSupport(id, sanitySystem, levelManager);
+    }
+
+    /**
+     * Adds a second player to the room if possible.
+     * Returns {@code true} when the player was accepted.
+     */
+    public boolean join(Connection guest, Player.Role role) {
+        if (canPromoteJoinerToHost()) {
+            promoteJoinerToHost(guest, role);
+            return true;
+        }
+        if (guestConnection != null) {
+            sendJoinFailure(guest, "Lobby full.");
+            return false;
+        }
+        if (role != null && role == hostRole) {
+            sendJoinFailure(guest, "Role already taken.");
+            return false;
+        }
+        attachGuest(guest, role);
+        sendLobbyJoined(guest, false);
+        startGame();
+        return true;
+    }
+
+    private boolean canPromoteJoinerToHost() {
+        return hostConnection == null && guestConnection != null && hostPlayerEntity == null && guestPlayerEntity != null;
+    }
+
+    private void promoteJoinerToHost(Connection guest, Player.Role role) {
+        hostConnection = guest;
+        connectionToPlayerId.put(guest.getID(), HOST_ID);
+        hostRole = role == null ? Player.Role.ALL : role;
+
+        float spawnX = levelManager.getPlayerSpawnX();
+        float spawnY = levelManager.getPlayerSpawnY();
+        hostPlayerEntity = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnX, spawnY);
+        hostPlayerEntity.setActionListener(createActionListener(levelManager));
+        hostPlayerEntity.setRole(hostRole);
+        players.put(HOST_ID, hostPlayerEntity);
+
+        sendLobbyJoined(guest, true);
+        sendStartGame(guest, HOST_ID, hostRole);
+        gameStarted = true;
+    }
+
+    private void attachGuest(Connection guest, Player.Role role) {
+        guestConnection = guest;
+        connectionToPlayerId.put(guest.getID(), GUEST_ID);
+        guestRole = resolveGuestRole(role);
+
+        float spawnX = levelManager.getPlayerSpawnX();
+        float spawnY = levelManager.getPlayerSpawnY();
+        GameLog.debug(LOG_SOURCE, "Guest player spawning at (" + (spawnX + SPAWN_OFFSET_X) + ", " + spawnY + ").");
+
+        guestPlayerEntity = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnX + SPAWN_OFFSET_X, spawnY);
+        guestPlayerEntity.setActionListener(createActionListener(levelManager));
+        players.put(GUEST_ID, guestPlayerEntity);
+    }
+
+    private Player.Role resolveGuestRole(Player.Role role) {
+        if (role != null && role != hostRole) {
+            return role;
+        }
+        return hostRole == Player.Role.FLASHLIGHT ? Player.Role.STONES : Player.Role.FLASHLIGHT;
+    }
+
+    private void sendJoinFailure(Connection guest, String message) {
+        NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
+        response.success = false;
+        response.lobbyId = id;
+        response.isHost = false;
+        response.message = message;
+        guest.sendTCP(response);
+    }
+
+    private void sendLobbyJoined(Connection target, boolean isHost) {
+        NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
+        response.success = true;
+        response.lobbyId = id;
+        response.isHost = isHost;
+        target.sendTCP(response);
+    }
+
+    /**
+     * Handles a player disconnect and updates room occupancy state.
+     */
+    public void handleDisconnect(int connectionId) {
+        Integer playerId = connectionToPlayerId.remove(connectionId);
+        if (playerId == null) {
+            return;
+        }
+        if (playerId == GUEST_ID) {
+            guestConnection = null;
+            guestPlayerEntity = null;
+            guestRole = null;
+            if (hostPlayerEntity != null) {
+                hostPlayerEntity.setRole(Player.Role.ALL);
+            }
+        }
+        if (playerId == HOST_ID) {
+            hostConnection = null;
+            hostPlayerEntity = null;
+            hostRole = null;
+            gameStarted = guestPlayerEntity != null;
+            gameOver = false;
+            victory = false;
+            if (guestPlayerEntity != null) {
+                guestPlayerEntity.setRole(Player.Role.ALL);
+            }
+        }
+        players.remove(playerId);
+        latestInputs.remove(playerId);
+        pendingToggleLight.remove(playerId);
+        if (playerId == GUEST_ID) {
+            latestInputs.remove(GUEST_ID);
+            pendingToggleLight.remove(GUEST_ID);
+        }
+        if (hostPlayerEntity == null) {
+            throwQueue.clear();
+        }
+    }
+
+    /**
+     * Returns {@code true} if the room has no connected players.
+     */
+    public boolean isEmpty() {
+        return connectionToPlayerId.isEmpty();
+    }
+
+    private void startGame() {
+        if (hostPlayerEntity == null || guestPlayerEntity == null) {
+            return;
+        }
+        hostPlayerEntity.setRole(hostRole);
+        guestPlayerEntity.setRole(guestRole);
+        gameStarted = true;
+
+        sendStartGame(hostConnection, HOST_ID, hostRole);
+        sendStartGame(guestConnection, GUEST_ID, guestRole);
+
+        GameLog.info(LOG_SOURCE, "Room " + id + " game started.");
+    }
+
+    private void sendStartGame(Connection target, int playerId, Player.Role role) {
+        NetMessages.StartGame start = new NetMessages.StartGame();
+        start.playerId = playerId;
+        start.role = Player.toNetRole(role);
+        target.sendTCP(start);
+    }
+
+    /**
+     * Stores latest input for a connected player.
+     */
+    public void handleInput(int connectionId, NetMessages.InputState input) {
+        Integer playerId = connectionToPlayerId.get(connectionId);
+        if (playerId == null) {
+            return;
+        }
+        if (input != null && input.toggleLight) {
+            pendingToggleLight.put(playerId, true);
+        }
+        latestInputs.put(playerId, copyInput(input, playerId));
+    }
+
+    /**
+     * Queues a throw request for processing on the simulation tick.
+     */
+    public void handleThrow(int connectionId, NetMessages.ThrowStone throwStone) {
+        Integer playerId = connectionToPlayerId.get(connectionId);
+        if (playerId == null || throwStone == null) {
+            return;
+        }
+        if (Float.isNaN(throwStone.targetX) || Float.isNaN(throwStone.targetY) || Float.isNaN(throwStone.power)) {
+            return;
+        }
+        if (throwStone.power < 0f) {
+            throwStone.power = 0f;
+        }
+        throwStone.playerId = playerId;
+        throwQueue.add(throwStone);
+    }
+
+    public void handleDebugCommand(int connectionId, NetMessages.DebugCommand debugCommand) {
+        Integer playerId = connectionToPlayerId.get(connectionId);
+        if (playerId == null || debugCommand == null || debugCommand.action == null) {
+            return;
+        }
+        Player player = players.get(playerId);
+        if (player == null) {
+            return;
+        }
+
+        debugController.handle(playerId, player, guestPlayerEntity, debugCommand.action);
+    }
+
+    /**
+     * Advances simulation by one server tick.
+     */
+    public void update(float delta) {
+        if (!gameStarted) {
+            return;
+        }
+        if (hostPlayerEntity == null && guestPlayerEntity != null) {
+            updateSoloGuest(delta, latestInputs.get(GUEST_ID));
+            sendWorldState();
+            return;
+        }
+        if (hostPlayerEntity == null) {
+            return;
+        }
+
+        NetMessages.InputState hostInput = latestInputs.get(HOST_ID);
+        NetMessages.InputState guestInput = latestInputs.get(GUEST_ID);
+        boolean hasGuest = guestPlayerEntity != null;
+        GameRoomInteractionResolver.Targets interactionTargets =
+            interactionResolver.resolve(hostPlayerEntity, guestPlayerEntity, hostInput, guestInput, levelManager);
+
+        applyInput(hostPlayerEntity, hostInput, delta);
+        if (hasGuest) applyInput(guestPlayerEntity, guestInput, delta);
+
+        handleThrows(interactionTargets.getHostGenerator(), interactionTargets.getGuestGenerator());
+
+        levelManager.update(delta);
+        stoneManager.update(delta);
+
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!enemy.isActive()) continue;
+            Player target = getBestTargetForEnemy(enemy);
+            if (target != null) enemy.update(target, delta);
+            else enemy.forceReturnToPatrol();
+        }
+
+        GameRoomReviveSystem.Timers timers = reviveSystem.update(
+            delta,
+            levelManager,
+            hostPlayerEntity,
+            guestPlayerEntity,
+            hostInput,
+            guestInput,
+            reviveTimerHost,
+            reviveTimerGuest
+        );
+        reviveTimerHost = timers.getHostTimer();
+        reviveTimerGuest = timers.getGuestTimer();
+        sanitySupport.updateSanityForPlayers(delta, hostPlayerEntity, guestPlayerEntity, this::triggerSanityScream);
+        objectiveSystem.updateLevers(delta, interactionTargets.getHostLever(), interactionTargets.getGuestLever());
+        objectiveSystem.updateGenerators(delta, interactionTargets.getHostGenerator(), interactionTargets.getGuestGenerator());
+        objectiveSystem.updatePressurePlates(hostPlayerEntity, guestPlayerEntity);
+        objectiveSystem.updateCollectiblesAndDoors(hostPlayerEntity, guestPlayerEntity);
+        updateAntidoteStations(delta, hostInput, guestInput);
+        updateAntidoteApplication(delta, hostInput, guestInput);
+        GameRoomObjectiveSystem.Outcome roomOutcome =
+            objectiveSystem.evaluateEndState(hostPlayerEntity, guestPlayerEntity, currentLevelIndex, gameOver, victory);
+        gameOver = roomOutcome.isGameOver();
+        victory = roomOutcome.isVictory();
+        sanitySupport.sampleTelemetry(delta, hostPlayerEntity, guestPlayerEntity);
+
+        sendWorldState();
+    }
+
+    private void updateSoloGuest(float delta, NetMessages.InputState guestInput) {
+        if (guestPlayerEntity == null) return;
+
+        GameRoomInteractionResolver.Targets interactionTargets =
+            interactionResolver.resolveSolo(guestPlayerEntity, guestInput, levelManager);
+        applyInput(guestPlayerEntity, guestInput, delta);
+        handleThrows(null, interactionTargets.getGuestGenerator());
+
+        levelManager.update(delta);
+        stoneManager.update(delta);
+
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!enemy.isActive()) continue;
+            enemy.update(guestPlayerEntity, delta);
+            if (!guestPlayerEntity.isDowned() && enemy.getPosition().dst(guestPlayerEntity.getPosition()) < 0.85f) {
+                guestPlayerEntity.setDowned(true);
+                enemy.forceReturnToPatrol();
+            }
+        }
+
+        reviveTimerHost = 0f;
+        reviveTimerGuest = 0f;
+        sanitySupport.updateSanityForPlayers(delta, guestPlayerEntity, null, this::triggerSanityScream);
+        objectiveSystem.updateLevers(delta, null, interactionTargets.getGuestLever());
+        objectiveSystem.updateGenerators(delta, null, interactionTargets.getGuestGenerator());
+        objectiveSystem.updatePressurePlates(guestPlayerEntity, null);
+        objectiveSystem.updateCollectiblesAndDoors(guestPlayerEntity, null);
+        updateAntidoteStations(delta, null, guestInput);
+        updateAntidoteApplication(delta, null, guestInput);
+
+        gameOver = guestPlayerEntity.isDowned();
+        victory = false;
+        sanitySupport.sampleTelemetry(delta, hostPlayerEntity, guestPlayerEntity);
+        if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null
+            && levelManager.getExitZone().getBounds().contains(guestPlayerEntity.getPosition())) {
+            if (GameLevelRegistry.hasNextLevel(currentLevelIndex)) {
+                loadNextLevel();
+            } else {
+                victory = true;
+            }
+        }
+    }
+
+    private void applyInput(Player player, NetMessages.InputState input, float delta) {
+        if (player == null) {
+            return;
+        }
+        Player.PlayerInput converted = new Player.PlayerInput();
+        boolean togglePending = pendingToggleLight.remove(getPlayerId(player)) != null;
+        if (input != null) {
+            converted
+                .setUp(input.up)
+                .setDown(input.down)
+                .setLeft(input.left)
+                .setRight(input.right)
+                .setWantsToRun(input.run)
+                .setCrankFlashlight(input.crank)
+                .setAimAngle(input.aimAngle);
+        }
+        converted.setToggleLight(togglePending);
+        player.updateFromInput(delta, converted, null, levelManager);
+    }
+
+    private int getPlayerId(Player player) {
+        return player == hostPlayerEntity ? HOST_ID : GUEST_ID;
+    }
+
+    private void handleThrows(Generator hostTarget, Generator guestTarget) {
+        NetMessages.ThrowStone throwStone;
+        while ((throwStone = throwQueue.poll()) != null) {
+            if (throwStone.playerId == HOST_ID && hostTarget == null) {
+                stoneManager.throwStoneFromNetwork(hostPlayerEntity, throwStone.targetX, throwStone.targetY, throwStone.power);
+            } else if (throwStone.playerId == GUEST_ID && guestPlayerEntity != null && guestTarget == null) {
+                stoneManager.throwStoneFromNetwork(guestPlayerEntity, throwStone.targetX, throwStone.targetY, throwStone.power);
+            }
+        }
+    }
+
+    private void triggerSanityScream(Player source, float radius) {
+        float x = source.getPosition().x;
+        float y = source.getPosition().y;
+        levelManager.registerSoundPlatePulse(x, y, radius);
+        sendSoundEvent(NetMessages.SoundType.SANITY_SCREAM, x, y);
+        sendEchoEvent(x, y, radius, new Color(1f, 0.2f, 0.2f, 0.95f));
+        levelManager.alertEnemies(x, y, radius * 1.1f, 5.0f);
+    }
+
+    private void sendWorldState() {
+        long currentTick = tick++;
+        NetMessages.WorldState state = stateAssembler.assemble(
+            currentTick,
+            currentLevelIndex,
+            hostPlayerEntity,
+            guestPlayerEntity,
+            levelManager,
+            itemTracker,
+            gameOver,
+            victory
+        );
+        eventHub().broadcastUDP(state);
+    }
+
+    private Player getBestTargetForEnemy(Enemy enemy) {
+        if (enemy == null || hostPlayerEntity == null) return null;
+
+        boolean hasGuest = guestPlayerEntity != null;
+        boolean hostAvailable = !hostPlayerEntity.isDowned();
+        boolean guestAvailable = hasGuest && !guestPlayerEntity.isDowned();
+
+        if (hostAvailable && guestAvailable) {
+            float distHost2 = enemy.getPosition().dst2(hostPlayerEntity.getPosition());
+            float distGuest2 = enemy.getPosition().dst2(guestPlayerEntity.getPosition());
+            return distHost2 <= distGuest2 ? hostPlayerEntity : guestPlayerEntity;
+        }
+        if (hostAvailable) return hostPlayerEntity;
+        if (guestAvailable) return guestPlayerEntity;
+
+        // Nobody can currently be chased (both downed / solo downed).
+        return null;
+    }
+
+    private NetMessages.InputState copyInput(NetMessages.InputState input, int playerId) {
+        NetMessages.InputState copy = new NetMessages.InputState();
+        copy.playerId = playerId;
+        if (input == null) {
+            return copy;
+        }
+        copy.up = input.up;
+        copy.down = input.down;
+        copy.left = input.left;
+        copy.right = input.right;
+        copy.run = input.run;
+        copy.toggleLight = input.toggleLight;
+        copy.crank = input.crank;
+        copy.revive = input.revive;
+        copy.aimAngle = input.aimAngle;
+        return copy;
+    }
+
+    private Player.ActionListener createActionListener(LevelManager manager) {
+        return new GameRoomPlayerActionRelay(manager, new GameRoomPlayerActionRelay.EventSink() {
+            @Override
+            public void sendSound(NetMessages.SoundType type, float x, float y) {
+                sendSoundEvent(type, x, y);
+            }
+
+            @Override
+            public void sendEcho(float x, float y, float radius, Color color) {
+                sendEchoEvent(x, y, radius, color);
+            }
+        }).create();
+    }
+
+    private void sendStoneImpact(float x, float y, float radius, Color color, boolean enemyHit) {
+        levelManager.registerSoundPlatePulse(x, y, radius);
+        eventHub().sendStoneImpact(x, y, radius, color);
+    }
+
+    private void sendEchoEvent(float x, float y, float radius, Color color) {
+        eventHub().sendEcho(x, y, radius, color);
+    }
+
+    private void sendSoundEvent(NetMessages.SoundType type, float x, float y) {
+        eventHub().sendSound(type, x, y);
+    }
+
+    private void sendStoneFlight(float x, float y, float vx, float vy) {
+        eventHub().sendStoneFlight(x, y, vx, vy);
+    }
+
+    private StoneManager createStoneManager(LevelManager manager) {
+        StoneManager managerInstance = new StoneManager(manager.getWorld(), manager, null);
+        managerInstance.setMaxPower(2.0f);
+        managerInstance.setImpactListener(this::sendStoneImpact);
+        managerInstance.setThrowListener((x, y, dirX, dirY, power) -> sendSoundEvent(NetMessages.SoundType.THROW, x, y));
+        managerInstance.setFlightListener(this::sendStoneFlight);
+        return managerInstance;
+    }
+
+    private void loadNextLevel() {
+        GameRoomLevelCoordinator.LevelTransition transition = levelCoordinator.loadNextLevel(
+            currentLevelIndex,
+            levelManager,
+            hostPlayerEntity,
+            guestPlayerEntity,
+            hostRole,
+            guestRole
+        );
+        if (transition.isVictory()) {
+            victory = true;
+            return;
+        }
+
+        currentLevelIndex = transition.getCurrentLevelIndex();
+        levelManager = transition.getLevelManager();
+        stoneManager = transition.getStoneManager();
+        itemTracker = transition.getItemTracker();
+        rebuildRoomSystems();
+        players.clear();
+
+        hostPlayerEntity = transition.getHostPlayer();
+        players.put(HOST_ID, hostPlayerEntity);
+        guestPlayerEntity = transition.getGuestPlayer();
+        if (guestPlayerEntity != null) {
+            players.put(GUEST_ID, guestPlayerEntity);
+        }
+
+        gameOver = false;
+        victory = false;
+        reviveTimerHost = 0f;
+        reviveTimerGuest = 0f;
+        pendingToggleLight.clear();
+        latestInputs.clear();
+        throwQueue.clear();
+    }
+
+    private Player buildPlayer(LevelManager manager, float x, float y, Player.Role role,
+                               GameRoomLevelCoordinator.PlayerStateSnapshot snapshot) {
+        Player player = new Player(manager.getWorld(), manager.getRayHandler(), x, y);
+        player.setActionListener(createActionListener(manager));
+        if (role != null) {
+            player.setRole(role);
+        }
+        if (snapshot != null) {
+            snapshot.apply(player);
+        }
+        return player;
+    }
+
+    private void updateAntidoteStations(float delta, NetMessages.InputState hostInput, NetMessages.InputState guestInput) {
+        boolean hostHoldInteract = hostInput != null && hostInput.revive;
+        boolean guestHoldInteract = guestInput != null && guestInput.revive;
+
+        for (AntidoteStation station : levelManager.getAntidoteStations()) {
+            if (!station.isAvailable()) {
+                continue;
+            }
+
+            Player crafter = null;
+            if (hostHoldInteract && canCraftAntidote(hostPlayerEntity, station)) {
+                crafter = hostPlayerEntity;
+            } else if (guestHoldInteract && canCraftAntidote(guestPlayerEntity, station)) {
+                crafter = guestPlayerEntity;
+            }
+
+            if (crafter == null) {
+                station.setProgress(0f);
+                continue;
+            }
+
+            float next = station.getProgress() + delta;
+            if (next >= ANTIDOTE_CRAFT_TIME) {
+                crafter.hasAntidote = true;
+                station.markUsed();
+                sendSoundEvent(NetMessages.SoundType.COLLECT, crafter.getPosition().x, crafter.getPosition().y);
+            } else {
+                station.setProgress(next);
+            }
+        }
+    }
+
+    private boolean canCraftAntidote(Player player, AntidoteStation station) {
+        return player != null
+            && !player.isDowned()
+            && !player.hasAntidote
+            && (player.getRole() == Player.Role.FLASHLIGHT || player.getRole() == Player.Role.ALL)
+            && player.getPosition().dst(station.getPosition()) <= ANTIDOTE_APPLY_RANGE;
+    }
+
+    private void updateAntidoteApplication(float delta, NetMessages.InputState hostInput, NetMessages.InputState guestInput) {
+        boolean hostHoldInteract = hostInput != null && hostInput.revive;
+        boolean guestHoldInteract = guestInput != null && guestInput.revive;
+        updateAntidoteForPlayer(HOST_ID, hostPlayerEntity, hostHoldInteract, delta);
+        updateAntidoteForPlayer(GUEST_ID, guestPlayerEntity, guestHoldInteract, delta);
+    }
+
+    private void updateAntidoteForPlayer(int playerId, Player player, boolean holdingInteract, float delta) {
+        if (player == null || player.isDowned() || !player.hasAntidote) {
+            antidoteTimers.remove(playerId);
+            return;
+        }
+        if (player.getRole() != Player.Role.FLASHLIGHT && player.getRole() != Player.Role.ALL) {
+            antidoteTimers.remove(playerId);
+            return;
+        }
+
+        LabEnemy target = null;
+        float bestDistance = ANTIDOTE_APPLY_RANGE;
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!(enemy instanceof LabEnemy) || !enemy.isActive()) {
+                continue;
+            }
+            LabEnemy labEnemy = (LabEnemy) enemy;
+            if (!labEnemy.isStunned()) {
+                continue;
+            }
+            float distance = player.getPosition().dst(labEnemy.getPosition());
+            if (distance <= bestDistance) {
+                bestDistance = distance;
+                target = labEnemy;
+            }
+        }
+
+        if (target == null || !holdingInteract) {
+            antidoteTimers.remove(playerId);
+            return;
+        }
+
+        float timer = antidoteTimers.getOrDefault(playerId, 0f) + delta;
+        if (timer >= ANTIDOTE_APPLY_TIME) {
+            player.hasAntidote = false;
+            target.applyAntidote();
+            antidoteTimers.remove(playerId);
+            levelManager.checkObjectiveCompletion();
+            sendSoundEvent(NetMessages.SoundType.COLLECT, player.getPosition().x, player.getPosition().y);
+        } else {
+            antidoteTimers.put(playerId, timer);
+        }
+    }
+}

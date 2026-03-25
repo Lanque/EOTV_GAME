@@ -1,4 +1,4 @@
-package ee.eotv.echoes.server;
+package ee.eotv.echoes.server.room;
 
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
@@ -64,9 +64,9 @@ final class RoomStateAssembler {
             state.index = i;
             state.x = enemy.getPosition().x;
             state.y = enemy.getPosition().y;
-            state.vx = enemy.body.getLinearVelocity().x;
-            state.vy = enemy.body.getLinearVelocity().y;
-            state.facingRight = enemy.body.getLinearVelocity().x >= 0;
+            state.vx = enemy.getVelocity().x;
+            state.vy = enemy.getVelocity().y;
+            state.facingRight = enemy.getVelocity().x >= 0;
             state.active = enemy.isActive();
             state.chasing = enemy.isChasing();
             if (enemy instanceof ee.eotv.echoes.entities.LabEnemy) {
@@ -164,13 +164,13 @@ final class RoomStateAssembler {
         out.y = player.getPosition().y;
         out.vx = player.getVelocity().x;
         out.vy = player.getVelocity().y;
-        out.lightOn = player.isLightOn;
-        out.running = player.isRunning;
-        out.moving = player.isMoving;
-        out.stamina = player.stamina;
+        out.lightOn = player.isLightOn();
+        out.running = player.isRunning();
+        out.moving = player.isMoving();
+        out.stamina = player.getStamina();
         out.sanity = player.getSanity();
-        out.ammo = player.ammo;
-        out.hasKeycard = player.hasKeycard;
+        out.ammo = player.getAmmo();
+        out.hasKeycard = player.hasKeycard();
         out.aimAngle = player.getAimAngle();
         out.role = Player.toNetRole(player.getRole());
         out.downed = player.isDowned();

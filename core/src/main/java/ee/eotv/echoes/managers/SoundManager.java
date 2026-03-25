@@ -1,12 +1,17 @@
 package ee.eotv.echoes.managers;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.audio.Music; // Lisatud Music import
+import com.badlogic.gdx.audio.Music;
 import com.badlogic.gdx.audio.Sound;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.utils.Disposable;
+import ee.eotv.echoes.util.GameLog;
 
 public class SoundManager implements Disposable {
+    private static final String LOG_SOURCE = "SoundManager";
+    private static final float CHASE_BLEND_IN_SPEED = 1.8f;
+    private static final float CHASE_BLEND_OUT_SPEED = 0.9f;
+
     private Sound stepSound;
     private Sound throwSound;
     private Sound hitSound;
@@ -15,73 +20,55 @@ public class SoundManager implements Disposable {
     private Sound lightOnSound;
     private Sound lightOffSound;
     private Sound dynamoSound;
-    private Sound clickSound; // UUS: Click heli
+    private Sound clickSound;
 
-    private Music menuMusic;  // UUS: Menüü muusika (Music tüüpi)
+    private Music menuMusic;
     private Music gameplayAmbientMusic;
     private Music gameplayChaseMusic;
     private float gameplayChaseBlend = 0f;
     private boolean gameplayMusicActive = false;
     private boolean gameplayMusicPaused = false;
 
-    private static final float CHASE_BLEND_IN_SPEED = 1.8f;
-    private static final float CHASE_BLEND_OUT_SPEED = 0.9f;
-
     public SoundManager() {
-        // Üritame laadida helisid. Kui faile pole, püüame vea kinni.
         try {
-            if (Gdx.files.internal("sounds/step.wav").exists())
-                stepSound = Gdx.audio.newSound(Gdx.files.internal("sounds/step.wav"));
+            stepSound = loadSound("sounds/step.wav");
+            throwSound = loadSound("sounds/throw.wav");
+            hitSound = loadSound("sounds/hit.wav");
+            collectSound = loadSound("sounds/collect.wav");
+            doorSound = loadSound("sounds/door.wav");
+            lightOnSound = loadRequiredSound("sounds/light_on.wav");
+            lightOffSound = loadRequiredSound("sounds/light_off.wav");
+            dynamoSound = loadSound("sounds/dynamo.wav");
+            clickSound = loadSound("sounds/click.wav");
 
-            if (Gdx.files.internal("sounds/throw.wav").exists())
-                throwSound = Gdx.audio.newSound(Gdx.files.internal("sounds/throw.wav"));
-
-            if (Gdx.files.internal("sounds/hit.wav").exists())
-                hitSound = Gdx.audio.newSound(Gdx.files.internal("sounds/hit.wav"));
-
-            if (Gdx.files.internal("sounds/collect.wav").exists())
-                collectSound = Gdx.audio.newSound(Gdx.files.internal("sounds/collect.wav"));
-
-            if (Gdx.files.internal("sounds/door.wav").exists())
-                doorSound = Gdx.audio.newSound(Gdx.files.internal("sounds/door.wav"));
-
-            // --- Valguse helid ---
-            if (Gdx.files.internal("sounds/light_on.wav").exists()) {
-                lightOnSound = Gdx.audio.newSound(Gdx.files.internal("sounds/light_on.wav"));
-            } else {
-                System.out.println("ERROR: light_on.wav not found!");
-            }
-
-            if (Gdx.files.internal("sounds/light_off.wav").exists()) {
-                lightOffSound = Gdx.audio.newSound(Gdx.files.internal("sounds/light_off.wav"));
-                System.out.println("OK: light_off.wav loaded successfully.");
-            } else {
-                System.out.println("ERROR: light_off.wav not found in assets/sounds!");
-            }
-            if (Gdx.files.internal("sounds/dynamo.wav").exists()) {
-                dynamoSound = Gdx.audio.newSound(Gdx.files.internal("sounds/dynamo.wav"));
-            }
-
-            // --- UUS: Click heli ---
-            if (Gdx.files.internal("sounds/click.wav").exists()) {
-                clickSound = Gdx.audio.newSound(Gdx.files.internal("sounds/click.wav"));
-            }
-
-            // --- UUS: Menüü muusika ---
-            // Muusika laetakse newMusic käsuga
-            if (Gdx.files.internal("sounds/menu_music.wav").exists()) {
-                menuMusic = Gdx.audio.newMusic(Gdx.files.internal("sounds/menu_music.wav"));
-            }
-            if (Gdx.files.internal("sounds/gameplay_ambient.wav").exists()) {
-                gameplayAmbientMusic = Gdx.audio.newMusic(Gdx.files.internal("sounds/gameplay_ambient.wav"));
-            }
-            if (Gdx.files.internal("sounds/gameplay_chase.wav").exists()) {
-                gameplayChaseMusic = Gdx.audio.newMusic(Gdx.files.internal("sounds/gameplay_chase.wav"));
-            }
-
+            menuMusic = loadMusic("sounds/menu_music.wav");
+            gameplayAmbientMusic = loadMusic("sounds/gameplay_ambient.wav");
+            gameplayChaseMusic = loadMusic("sounds/gameplay_chase.wav");
         } catch (Exception e) {
-            System.out.println("WARNING: Failed to load sound files (missing files?). " + e.getMessage());
+            GameLog.warn(LOG_SOURCE, "Failed to load one or more audio assets: " + e.getMessage());
         }
+    }
+
+    private Sound loadSound(String path) {
+        if (!Gdx.files.internal(path).exists()) {
+            return null;
+        }
+        return Gdx.audio.newSound(Gdx.files.internal(path));
+    }
+
+    private Sound loadRequiredSound(String path) {
+        Sound sound = loadSound(path);
+        if (sound == null) {
+            GameLog.warn(LOG_SOURCE, "Missing sound asset: " + path);
+        }
+        return sound;
+    }
+
+    private Music loadMusic(String path) {
+        if (!Gdx.files.internal(path).exists()) {
+            return null;
+        }
+        return Gdx.audio.newMusic(Gdx.files.internal(path));
     }
 
     public void playStep() {
@@ -151,18 +138,15 @@ public class SoundManager implements Disposable {
         if (dynamoSound != null) dynamoSound.play(scaleSfx(volume));
     }
 
-    // --- UUS: Click meetod ---
     public void playClick() {
         if (clickSound != null) clickSound.play(scaleSfx(1.0f));
     }
 
-    // --- UUS: Menüü muusika meetodid ---
     public void playMenuMusic() {
         stopGameplayMusic();
         if (menuMusic != null) {
-            menuMusic.setLooping(true); // Paneb kordama
+            menuMusic.setLooping(true);
             menuMusic.setVolume(scaleMusic(1f));
-            // Kontrollime, et muusika juba ei käiks, et vältida topeltkäivitamist
             if (!menuMusic.isPlaying()) {
                 menuMusic.play();
             }
@@ -314,8 +298,6 @@ public class SoundManager implements Disposable {
         if (lightOnSound != null) lightOnSound.dispose();
         if (lightOffSound != null) lightOffSound.dispose();
         if (dynamoSound != null) dynamoSound.dispose();
-
-        // UUS: Vabastame uued ressursid
         if (clickSound != null) clickSound.dispose();
         if (menuMusic != null) menuMusic.dispose();
         if (gameplayAmbientMusic != null) gameplayAmbientMusic.dispose();

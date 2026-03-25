@@ -1,0 +1,407 @@
+package ee.eotv.echoes.screens;
+
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
+import ee.eotv.echoes.entities.AntidoteStation;
+import ee.eotv.echoes.entities.Door;
+import ee.eotv.echoes.entities.Enemy;
+import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.Item;
+import ee.eotv.echoes.entities.LabEnemy;
+import ee.eotv.echoes.entities.Lever;
+import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.PressurePlate;
+import ee.eotv.echoes.gameplay.GameplayRules;
+import ee.eotv.echoes.managers.SoundManager;
+import ee.eotv.echoes.ui.InteractionPromptOverlay;
+import ee.eotv.echoes.world.LevelManager;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+
+final class SingleplayerInteractionSystem {
+    private static final float ANTIDOTE_APPLY_TIME = 5f;
+    private static final float ANTIDOTE_CRAFT_TIME = 10f;
+    private static final float ANTIDOTE_RANGE = 1.2f;
+
+    interface ExitHandler {
+        void onExitReached();
+    }
+
+    static final class InteractionTargets {
+        private final Lever leverTarget;
+        private final Generator repairTarget;
+        private final AntidoteStation stationTarget;
+        private final LabEnemy antidoteTarget;
+
+        InteractionTargets(Lever leverTarget, Generator repairTarget, AntidoteStation stationTarget, LabEnemy antidoteTarget) {
+            this.leverTarget = leverTarget;
+            this.repairTarget = repairTarget;
+            this.stationTarget = stationTarget;
+            this.antidoteTarget = antidoteTarget;
+        }
+
+        Lever getLeverTarget() {
+            return leverTarget;
+        }
+
+        Generator getRepairTarget() {
+            return repairTarget;
+        }
+
+        AntidoteStation getStationTarget() {
+            return stationTarget;
+        }
+
+        LabEnemy getAntidoteTarget() {
+            return antidoteTarget;
+        }
+
+        boolean hasBlockingInteraction() {
+            return leverTarget != null || repairTarget != null || stationTarget != null || antidoteTarget != null;
+        }
+    }
+
+    private final LevelManager levelManager;
+    private final Player player;
+    private final SoundManager soundManager;
+    private final ExitHandler exitHandler;
+    private final float generatorRepairTime;
+    private final float generatorRepairRange;
+    private final float leverPullTime;
+    private final float leverInteractRange;
+    private float antidoteHoldTimer = 0f;
+
+    SingleplayerInteractionSystem(LevelManager levelManager, Player player, SoundManager soundManager,
+                                  ExitHandler exitHandler, float generatorRepairTime, float generatorRepairRange,
+                                  float leverPullTime, float leverInteractRange) {
+        this.levelManager = levelManager;
+        this.player = player;
+        this.soundManager = soundManager;
+        this.exitHandler = exitHandler;
+        this.generatorRepairTime = generatorRepairTime;
+        this.generatorRepairRange = generatorRepairRange;
+        this.leverPullTime = leverPullTime;
+        this.leverInteractRange = leverInteractRange;
+    }
+
+    InteractionTargets resolveTargets(boolean holdRepair) {
+        Lever leverTarget = (!player.isDowned() && holdRepair) ? findLeverTarget() : null;
+        Generator repairTarget = (!player.isDowned() && holdRepair && leverTarget == null) ? findRepairTarget() : null;
+        AntidoteStation stationTarget =
+            (!player.isDowned() && holdRepair && leverTarget == null && repairTarget == null) ? findAntidoteStationTarget() : null;
+        LabEnemy antidoteTarget = (!player.isDowned() && holdRepair && leverTarget == null && repairTarget == null && stationTarget == null)
+            ? findStunnedLabEnemy() : null;
+        return new InteractionTargets(leverTarget, repairTarget, stationTarget, antidoteTarget);
+    }
+
+    void updateWorld(float delta, InteractionTargets targets) {
+        updateEnemies(delta);
+        updateCollectibles();
+        updateDoors();
+        updateLevers(delta, targets.getLeverTarget());
+        updateGenerators(delta, targets.getRepairTarget());
+        updatePressurePlates();
+        updateAntidoteStations(delta, targets.getStationTarget());
+        updateAntidote(delta, targets.getAntidoteTarget());
+        handleExitOverlap();
+    }
+
+    void renderInteractionPrompt(InteractionPromptOverlay overlay, boolean paused, boolean victory,
+                                 boolean gameOver, boolean developerMenuVisible, boolean holdingRepair) {
+        if (paused || victory || gameOver || developerMenuVisible || player.isDowned()) {
+            return;
+        }
+
+        LabEnemy antidoteTarget = findStunnedLabEnemy();
+        if (antidoteTarget != null) {
+            float progress = Math.min(antidoteHoldTimer / ANTIDOTE_APPLY_TIME, 1f);
+            if (holdingRepair || progress > 0f) {
+                overlay.renderPrompt(
+                    holdingRepair ? "Applying antidote..." : "Hold E to apply antidote",
+                    progress,
+                    true,
+                    new Color(0.35f, 0.95f, 0.45f, 0.95f)
+                );
+            }
+            return;
+        }
+
+        AntidoteStation stationTarget = findAntidoteStationTarget();
+        if (stationTarget != null) {
+            float progress = Math.min(stationTarget.getProgress() / ANTIDOTE_CRAFT_TIME, 1f);
+            if (holdingRepair || progress > 0f) {
+                overlay.renderPrompt(
+                    holdingRepair ? "Crafting antidote..." : "Hold E to craft antidote",
+                    progress,
+                    true,
+                    new Color(0.55f, 0.85f, 1f, 0.95f)
+                );
+            }
+            return;
+        }
+
+        Lever leverTarget = findLeverTarget();
+        if (leverTarget != null && !leverTarget.isActivated()) {
+            String text = holdingRepair ? "Pulling lever..." : "Hold E to pull lever";
+            float progress = Math.min(leverTarget.getProgress() / leverPullTime, 1f);
+            if (!holdingRepair && progress <= 0f) {
+                return;
+            }
+            overlay.renderPrompt(text, progress, true, new Color(0.9f, 0.72f, 0.24f, 0.95f));
+            return;
+        }
+
+        Generator target = findRepairTarget();
+        if (target == null || target.isRepaired()) {
+            return;
+        }
+
+        String text = holdingRepair ? "Repairing generator..." : "Hold E to repair";
+        float progress = Math.min(target.getRepairProgress() / generatorRepairTime, 1f);
+        if (!holdingRepair && progress <= 0f) {
+            return;
+        }
+        overlay.renderPrompt(text, progress, true, new Color(0.2f, 0.8f, 0.3f, 0.9f));
+    }
+
+    private Generator findRepairTarget() {
+        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), generatorRepairRange);
+    }
+
+    private Lever findLeverTarget() {
+        return GameplayRules.findLeverTarget(player, levelManager.getLevers(), leverInteractRange);
+    }
+
+    private LabEnemy findStunnedLabEnemy() {
+        if (!player.hasAntidote) {
+            return null;
+        }
+        if (player.getRole() != Player.Role.FLASHLIGHT && player.getRole() != Player.Role.ALL) {
+            return null;
+        }
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!(enemy instanceof LabEnemy) || !enemy.isActive()) {
+                continue;
+            }
+            LabEnemy labEnemy = (LabEnemy) enemy;
+            if (labEnemy.isStunned() && player.getPosition().dst(labEnemy.getPosition()) <= ANTIDOTE_RANGE) {
+                return labEnemy;
+            }
+        }
+        return null;
+    }
+
+    private AntidoteStation findAntidoteStationTarget() {
+        if (player.hasAntidote) {
+            return null;
+        }
+        if (player.getRole() != Player.Role.FLASHLIGHT && player.getRole() != Player.Role.ALL) {
+            return null;
+        }
+        for (AntidoteStation station : levelManager.getAntidoteStations()) {
+            if (station.isAvailable() && player.getPosition().dst(station.getPosition()) <= ANTIDOTE_RANGE) {
+                return station;
+            }
+        }
+        return null;
+    }
+
+    private void updateEnemies(float delta) {
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!enemy.isActive()) {
+                continue;
+            }
+            enemy.update(player, delta);
+        }
+    }
+
+    private void updateCollectibles() {
+        Iterator<Item> itemIter = levelManager.getItems().iterator();
+        while (itemIter.hasNext()) {
+            Item item = itemIter.next();
+            if (!item.isActive()) {
+                continue;
+            }
+            if (player.getPosition().dst(item.getPosition()) < 0.8f && player.collectItem(item)) {
+                soundManager.playCollectAt(item.getPosition().x, item.getPosition().y,
+                    player.getPosition().x, player.getPosition().y, 0.7f, 9f);
+                item.collect();
+                itemIter.remove();
+            }
+        }
+    }
+
+    private void updateDoors() {
+        for (Door door : levelManager.getDoors()) {
+            if (!door.isOpen() && player.getPosition().dst(door.getCenter()) < 1.5f && player.hasKeycard()) {
+                door.open();
+                soundManager.playDoorAt(door.getCenter().x, door.getCenter().y,
+                    player.getPosition().x, player.getPosition().y, 1.0f, 16f);
+            }
+        }
+    }
+
+    private void updateLevers(float delta, Lever leverTarget) {
+        for (Lever lever : levelManager.getLevers()) {
+            if (lever.isActivated()) {
+                lever.setProgress(0f);
+                continue;
+            }
+            if (lever == leverTarget) {
+                float next = lever.getProgress() + delta;
+                if (next >= leverPullTime) {
+                    lever.setActivated(true);
+                    soundManager.playDoorAt(lever.getPosition().x, lever.getPosition().y,
+                        player.getPosition().x, player.getPosition().y, 0.85f, 16f);
+                    levelManager.addEcho(lever.getPosition().x, lever.getPosition().y, 12f, new Color(0.95f, 0.8f, 0.35f, 0.9f));
+                    levelManager.alertEnemies(lever.getPosition().x, lever.getPosition().y, 12f);
+                } else {
+                    lever.setProgress(next);
+                }
+            } else {
+                lever.setProgress(0f);
+            }
+        }
+        levelManager.checkObjectiveCompletion();
+    }
+
+    private void updateGenerators(float delta, Generator repairTarget) {
+        for (Generator generator : levelManager.getGenerators()) {
+            if (generator.isRepaired()) {
+                lockLinkedPressurePlates(generator);
+                continue;
+            }
+            if (generator == repairTarget) {
+                float next = generator.getRepairProgress() + delta;
+                if (next >= generatorRepairTime) {
+                    generator.setRepaired(true);
+                    lockLinkedPressurePlates(generator);
+                } else {
+                    generator.setRepairProgress(next);
+                }
+            } else {
+                generator.setRepairProgress(0f);
+            }
+        }
+
+        levelManager.checkObjectiveCompletion();
+        if (levelManager.isExitUnlocked()) {
+            clearEnemiesInSafeZone();
+        }
+    }
+
+    private void lockLinkedPressurePlates(Generator generator) {
+        if (generator.getPairingId() <= 0) {
+            return;
+        }
+        for (PressurePlate plate : levelManager.getPressurePlates()) {
+            if (plate.getPairingId() == generator.getPairingId() && !plate.isLockedOpen()) {
+                plate.lockOpen();
+            }
+        }
+    }
+
+    private void updatePressurePlates() {
+        if (levelManager.getPressurePlates().isEmpty()) {
+            return;
+        }
+        ArrayList<Vector2> positions = new ArrayList<>();
+        positions.add(player.getPosition());
+        for (PressurePlate plate : levelManager.getPressurePlates()) {
+            boolean changed = plate.update(positions);
+            if (plate.isLockedOpen()) {
+                openPlateDoor(plate);
+                continue;
+            }
+            if (changed) {
+                if (plate.isPressed()) {
+                    openPlateDoor(plate);
+                } else {
+                    closePlateDoor(plate);
+                }
+            }
+        }
+    }
+
+    private void openPlateDoor(PressurePlate plate) {
+        for (Door door : levelManager.getDoors()) {
+            if (door.getPairingId() == plate.getPairingId() && !door.isOpen()) {
+                door.open();
+                soundManager.playDoorAt(door.getCenter().x, door.getCenter().y,
+                    player.getPosition().x, player.getPosition().y, 0.85f, 16f);
+            }
+        }
+    }
+
+    private void closePlateDoor(PressurePlate plate) {
+        for (Door door : levelManager.getDoors()) {
+            if (door.getPairingId() == plate.getPairingId() && door.isOpen()) {
+                door.close();
+                soundManager.playDoorAt(door.getCenter().x, door.getCenter().y,
+                    player.getPosition().x, player.getPosition().y, 0.6f, 16f);
+            }
+        }
+    }
+
+    private void updateAntidote(float delta, LabEnemy antidoteTarget) {
+        if (antidoteTarget == null) {
+            antidoteHoldTimer = 0f;
+            return;
+        }
+        antidoteHoldTimer += delta;
+        if (antidoteHoldTimer < ANTIDOTE_APPLY_TIME) {
+            return;
+        }
+        if (player.tryApplyAntidote(antidoteTarget)) {
+            levelManager.addEcho(antidoteTarget.getPosition().x, antidoteTarget.getPosition().y,
+                8f, new Color(0.4f, 1f, 0.6f, 0.9f));
+            soundManager.playCollectAt(antidoteTarget.getPosition().x, antidoteTarget.getPosition().y,
+                player.getPosition().x, player.getPosition().y, 0.9f, 12f);
+            levelManager.checkObjectiveCompletion();
+        }
+        antidoteHoldTimer = 0f;
+    }
+
+    private void updateAntidoteStations(float delta, AntidoteStation stationTarget) {
+        for (AntidoteStation station : levelManager.getAntidoteStations()) {
+            if (!station.isAvailable()) {
+                continue;
+            }
+            if (station == stationTarget) {
+                float next = station.getProgress() + delta;
+                if (next >= ANTIDOTE_CRAFT_TIME) {
+                    player.hasAntidote = true;
+                    station.markUsed();
+                    soundManager.playCollectAt(station.getPosition().x, station.getPosition().y,
+                        player.getPosition().x, player.getPosition().y, 0.8f, 12f);
+                } else {
+                    station.setProgress(next);
+                }
+            } else {
+                station.setProgress(0f);
+            }
+        }
+    }
+
+    private void clearEnemiesInSafeZone() {
+        if (levelManager.getExitZone() == null) {
+            return;
+        }
+        Rectangle bounds = levelManager.getExitZone().getBounds();
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (enemy.isActive() && bounds.contains(enemy.getPosition())) {
+                enemy.setActive(false);
+            }
+        }
+    }
+
+    private void handleExitOverlap() {
+        if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null
+            && levelManager.getExitZone().overlapsPlayer(player)) {
+            levelManager.getExitZone().constrainPlayer(player);
+            exitHandler.onExitReached();
+        }
+    }
+}

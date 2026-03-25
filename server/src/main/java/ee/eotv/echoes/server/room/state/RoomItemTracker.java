@@ -1,4 +1,4 @@
-package ee.eotv.echoes.server;
+package ee.eotv.echoes.server.room;
 
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.net.NetMessages;

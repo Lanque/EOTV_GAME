@@ -115,16 +115,16 @@ public class WorldRenderer {
 
         // ===== STEP 4: APPLY LIGHTING OVERLAY =====
         // This darkens everything except where lights shine
-        if (levelManager.isLightingEnabled() && levelManager.rayHandler != null) {
+        if (levelManager.isLightingEnabled() && levelManager.getRayHandler() != null) {
             // CRITICAL: The lighting system needs to multiply/darken what's already rendered
-            levelManager.rayHandler.setCombinedMatrix(
+            levelManager.getRayHandler().setCombinedMatrix(
                 camera.combined,
                 camera.position.x,
                 camera.position.y,
                 camera.viewportWidth * camera.zoom,
                 camera.viewportHeight * camera.zoom
             );
-            levelManager.rayHandler.updateAndRender();
+            levelManager.getRayHandler().updateAndRender();
         }
         particleEffects.render(camera, shapeRenderer);
 
