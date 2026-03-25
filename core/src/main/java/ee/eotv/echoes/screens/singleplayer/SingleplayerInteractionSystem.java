@@ -310,17 +310,15 @@ final class SingleplayerInteractionSystem {
         ArrayList<Vector2> positions = new ArrayList<>();
         positions.add(player.getPosition());
         for (PressurePlate plate : levelManager.getPressurePlates()) {
-            boolean changed = plate.update(positions);
+            plate.update(positions);
             if (plate.isLockedOpen()) {
                 openPlateDoor(plate);
                 continue;
             }
-            if (changed) {
-                if (plate.isPressed()) {
-                    openPlateDoor(plate);
-                } else {
-                    closePlateDoor(plate);
-                }
+            if (plate.isPressed()) {
+                openPlateDoor(plate);
+            } else {
+                closePlateDoor(plate);
             }
         }
     }
