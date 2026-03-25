@@ -311,6 +311,9 @@ final class SingleplayerInteractionSystem {
         positions.add(player.getPosition());
         for (PressurePlate plate : levelManager.getPressurePlates()) {
             plate.update(positions);
+            if (plate.isPressed() && !plate.isLockedOpen()) {
+                plate.lockOpen();
+            }
             if (plate.isLockedOpen()) {
                 openPlateDoor(plate);
                 continue;
