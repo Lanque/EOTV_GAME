@@ -25,6 +25,12 @@ public class AntidoteStation {
     private boolean used = false;
 
     public boolean isAvailable() { return !used; }
+    public boolean isUsed() { return used; }
 
     public void markUsed() { used = true; progress = 0f; }
+
+    public void restoreState(boolean usedValue, float progressValue) {
+        used = usedValue;
+        progress = used ? 0f : Math.max(0f, progressValue);
+    }
 }

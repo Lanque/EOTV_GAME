@@ -339,6 +339,11 @@ public class LevelManager {
                                       boolean[] leverActivatedStates,
                                       float[] leverProgressStates,
                                       boolean[] soundPlateActivatedStates,
+                                      boolean[] enemyActiveStates,
+                                      boolean[] pressurePlatePressedStates,
+                                      boolean[] pressurePlateLockedStates,
+                                      boolean[] antidoteStationUsedStates,
+                                      float[] antidoteStationProgressStates,
                                       boolean exitUnlockedState) {
         persistenceApplier.apply(
             this,
@@ -349,6 +354,11 @@ public class LevelManager {
             leverActivatedStates,
             leverProgressStates,
             soundPlateActivatedStates,
+            enemyActiveStates,
+            pressurePlatePressedStates,
+            pressurePlateLockedStates,
+            antidoteStationUsedStates,
+            antidoteStationProgressStates,
             exitUnlockedState
         );
     }

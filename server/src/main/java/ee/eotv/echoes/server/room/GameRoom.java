@@ -255,6 +255,7 @@ public class GameRoom {
             }
         }
         players.remove(playerId);
+        antidoteTimers.remove(playerId);
         latestInputs.remove(playerId);
         pendingToggleLight.remove(playerId);
         if (playerId == GUEST_ID) {
@@ -615,6 +616,7 @@ public class GameRoom {
         victory = false;
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
+        antidoteTimers.clear();
         pendingToggleLight.clear();
         latestInputs.clear();
         throwQueue.clear();

@@ -55,6 +55,11 @@ public class PressurePlate {
         pressed    = false;
     }
 
+    public void restoreState(boolean pressedValue, boolean lockedOpenValue) {
+        lockedOpen = lockedOpenValue;
+        pressed = lockedOpen ? false : pressedValue;
+    }
+
     // -------------------------------------------------------------------------
     // Getters
     // -------------------------------------------------------------------------

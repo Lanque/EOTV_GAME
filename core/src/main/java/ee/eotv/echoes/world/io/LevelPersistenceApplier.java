@@ -2,6 +2,8 @@ package ee.eotv.echoes.world;
 
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Lever;
+import ee.eotv.echoes.entities.PressurePlate;
+import ee.eotv.echoes.entities.AntidoteStation;
 
 import java.util.List;
 
@@ -14,12 +16,20 @@ final class LevelPersistenceApplier {
                boolean[] leverActivatedStates,
                float[] leverProgressStates,
                boolean[] soundPlateActivatedStates,
+               boolean[] enemyActiveStates,
+               boolean[] pressurePlatePressedStates,
+               boolean[] pressurePlateLockedStates,
+               boolean[] antidoteStationUsedStates,
+               float[] antidoteStationProgressStates,
                boolean exitUnlockedState) {
         applyItemStates(levelManager, itemActiveStates);
         applyDoorStates(levelManager, doorOpenStates);
         applyGeneratorStates(levelManager.getGenerators(), generatorRepairedStates, generatorProgressStates);
         applyLeverStates(levelManager.getLevers(), leverActivatedStates, leverProgressStates);
         applySoundPlateStates(levelManager, soundPlateActivatedStates);
+        applyEnemyStates(levelManager, enemyActiveStates);
+        applyPressurePlateStates(levelManager.getPressurePlates(), pressurePlatePressedStates, pressurePlateLockedStates);
+        applyAntidoteStationStates(levelManager.getAntidoteStations(), antidoteStationUsedStates, antidoteStationProgressStates);
         levelManager.setExitUnlocked(exitUnlockedState);
         levelManager.checkObjectiveCompletion();
     }
@@ -83,6 +93,40 @@ final class LevelPersistenceApplier {
         int limit = Math.min(soundPlateActivatedStates.length, levelManager.getSoundPlates().size());
         for (int i = 0; i < limit; i++) {
             levelManager.getSoundPlates().get(i).setActivated(soundPlateActivatedStates[i]);
+        }
+    }
+
+    private void applyEnemyStates(LevelManager levelManager, boolean[] enemyActiveStates) {
+        if (enemyActiveStates == null) {
+            return;
+        }
+        int limit = Math.min(enemyActiveStates.length, levelManager.getEnemies().size());
+        for (int i = 0; i < limit; i++) {
+            levelManager.getEnemies().get(i).setActive(enemyActiveStates[i]);
+        }
+    }
+
+    private void applyPressurePlateStates(List<PressurePlate> pressurePlates, boolean[] pressedStates, boolean[] lockedStates) {
+        if (pressedStates == null && lockedStates == null) {
+            return;
+        }
+        for (int i = 0; i < pressurePlates.size(); i++) {
+            PressurePlate pressurePlate = pressurePlates.get(i);
+            boolean pressed = pressedStates != null && i < pressedStates.length && pressedStates[i];
+            boolean locked = lockedStates != null && i < lockedStates.length && lockedStates[i];
+            pressurePlate.restoreState(pressed, locked);
+        }
+    }
+
+    private void applyAntidoteStationStates(List<AntidoteStation> antidoteStations, boolean[] usedStates, float[] progressStates) {
+        if (usedStates == null && progressStates == null) {
+            return;
+        }
+        for (int i = 0; i < antidoteStations.size(); i++) {
+            AntidoteStation antidoteStation = antidoteStations.get(i);
+            boolean used = usedStates != null && i < usedStates.length && usedStates[i];
+            float progress = progressStates != null && i < progressStates.length ? progressStates[i] : 0f;
+            antidoteStation.restoreState(used, progress);
         }
     }
 }

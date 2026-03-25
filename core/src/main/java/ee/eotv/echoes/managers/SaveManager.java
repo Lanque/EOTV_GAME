@@ -62,6 +62,8 @@ public class SaveManager {
         boolean infiniteFlashlight = playerData.infiniteFlashlight != null
             ? playerData.infiniteFlashlight
             : player.isInfiniteFlashlight();
+        boolean hasSlingshot = playerData.hasSlingshot != null ? playerData.hasSlingshot : player.hasSlingshot;
+        boolean hasAntidote = playerData.hasAntidote != null ? playerData.hasAntidote : player.hasAntidote;
 
         player.setPosition(playerData.posX, playerData.posY);
         player.setAmmo(playerData.ammo);
@@ -71,6 +73,8 @@ public class SaveManager {
         player.setFlashlightCharge(flashlightCharge);
         player.setLightOn(lightOn);
         player.setInfiniteFlashlight(infiniteFlashlight);
+        player.hasSlingshot = hasSlingshot;
+        player.hasAntidote = hasAntidote;
 
         if (levelManager != null && saveData.world != null) {
             levelManager.applyPersistenceState(
@@ -81,6 +85,11 @@ public class SaveManager {
                 saveData.world.leverActivatedStates,
                 saveData.world.leverProgressStates,
                 saveData.world.soundPlateActivatedStates,
+                saveData.world.enemyActiveStates,
+                saveData.world.pressurePlatePressedStates,
+                saveData.world.pressurePlateLockedStates,
+                saveData.world.antidoteStationUsedStates,
+                saveData.world.antidoteStationProgressStates,
                 saveData.world.exitUnlocked
             );
         }
@@ -129,6 +138,8 @@ public class SaveManager {
         playerData.flashlightCharge = player.getFlashlightCharge();
         playerData.lightOn = player.isLightOn();
         playerData.infiniteFlashlight = player.isInfiniteFlashlight();
+        playerData.hasSlingshot = player.hasSlingshot;
+        playerData.hasAntidote = player.hasAntidote;
         saveData.player = playerData;
 
         if (levelManager != null) {
@@ -165,6 +176,25 @@ public class SaveManager {
             for (int i = 0; i < levelManager.getSoundPlates().size(); i++) {
                 SoundPlate soundPlate = levelManager.getSoundPlates().get(i);
                 worldData.soundPlateActivatedStates[i] = soundPlate.isActivated();
+            }
+
+            worldData.enemyActiveStates = new boolean[levelManager.getEnemies().size()];
+            for (int i = 0; i < levelManager.getEnemies().size(); i++) {
+                worldData.enemyActiveStates[i] = levelManager.getEnemies().get(i).isActive();
+            }
+
+            worldData.pressurePlatePressedStates = new boolean[levelManager.getPressurePlates().size()];
+            worldData.pressurePlateLockedStates = new boolean[levelManager.getPressurePlates().size()];
+            for (int i = 0; i < levelManager.getPressurePlates().size(); i++) {
+                worldData.pressurePlatePressedStates[i] = levelManager.getPressurePlates().get(i).isPressed();
+                worldData.pressurePlateLockedStates[i] = levelManager.getPressurePlates().get(i).isLockedOpen();
+            }
+
+            worldData.antidoteStationUsedStates = new boolean[levelManager.getAntidoteStations().size()];
+            worldData.antidoteStationProgressStates = new float[levelManager.getAntidoteStations().size()];
+            for (int i = 0; i < levelManager.getAntidoteStations().size(); i++) {
+                worldData.antidoteStationUsedStates[i] = levelManager.getAntidoteStations().get(i).isUsed();
+                worldData.antidoteStationProgressStates[i] = levelManager.getAntidoteStations().get(i).getProgress();
             }
             worldData.exitUnlocked = levelManager.isExitUnlocked();
             saveData.world = worldData;
@@ -217,6 +247,8 @@ public class SaveManager {
         public Float flashlightCharge;
         public Boolean lightOn;
         public Boolean infiniteFlashlight;
+        public Boolean hasSlingshot;
+        public Boolean hasAntidote;
     }
 
     public static class WorldData {
@@ -227,6 +259,11 @@ public class SaveManager {
         public boolean[] leverActivatedStates;
         public float[] leverProgressStates;
         public boolean[] soundPlateActivatedStates;
+        public boolean[] enemyActiveStates;
+        public boolean[] pressurePlatePressedStates;
+        public boolean[] pressurePlateLockedStates;
+        public boolean[] antidoteStationUsedStates;
+        public float[] antidoteStationProgressStates;
         public boolean exitUnlocked;
     }
 }
