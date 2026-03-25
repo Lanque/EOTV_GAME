@@ -1,6 +1,7 @@
 package ee.eotv.echoes.screens;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
@@ -13,6 +14,8 @@ final class MultiplayerMenuOverlay {
     interface Actions {
         void onResume();
         void onSettings();
+        void onSave();
+        void onLoad();
         void onRestart();
         void onExitToMenu();
     }
@@ -23,11 +26,13 @@ final class MultiplayerMenuOverlay {
     private final Table pauseTable;
     private final Table gameOverTable;
     private final Table victoryTable;
+    private final Label persistenceStatusLabel;
 
     MultiplayerMenuOverlay(Stage stage, Skin skin, Actions actions) {
         this.stage = stage;
         this.skin = skin;
         this.actions = actions;
+        this.persistenceStatusLabel = createPersistenceStatusLabel();
         this.pauseTable = createPauseMenu();
         this.gameOverTable = createGameOverMenu();
         this.victoryTable = createVictoryMenu();
@@ -36,6 +41,11 @@ final class MultiplayerMenuOverlay {
     Table getPauseTable() { return pauseTable; }
     Table getGameOverTable() { return gameOverTable; }
     Table getVictoryTable() { return victoryTable; }
+
+    void setPersistenceStatus(String text, boolean success) {
+        persistenceStatusLabel.setText(text == null ? "" : text);
+        persistenceStatusLabel.setColor(success ? Color.GREEN : Color.SALMON);
+    }
 
     void renderPause(float delta) {
         renderTable(delta, pauseTable, gameOverTable, victoryTable);
@@ -55,17 +65,24 @@ final class MultiplayerMenuOverlay {
 
         TextButton resumeBtn = MenuButtonFactory.createButton("RESUME", skin, actions::onResume);
         TextButton settingsBtn = MenuButtonFactory.createButton("SETTINGS", skin, actions::onSettings);
-        TextButton saveBtn = MenuButtonFactory.createDisabledButton("SAVE (SP ONLY)", skin);
-        TextButton loadBtn = MenuButtonFactory.createDisabledButton("LOAD (SP ONLY)", skin);
+        TextButton saveBtn = MenuButtonFactory.createButton("SAVE ROOM", skin, actions::onSave);
+        TextButton loadBtn = MenuButtonFactory.createButton("LOAD ROOM", skin, actions::onLoad);
         TextButton exitBtn = MenuButtonFactory.createButton("EXIT TO MENU", skin, actions::onExitToMenu);
 
         table.add(resumeBtn).width(200).height(50).pad(10).row();
         table.add(settingsBtn).width(200).height(50).pad(10).row();
         table.add(saveBtn).width(200).height(50).pad(10).row();
         table.add(loadBtn).width(200).height(50).pad(10).row();
+        table.add(persistenceStatusLabel).padTop(6).padBottom(6).row();
         table.add(exitBtn).width(200).height(50).pad(10);
         stage.addActor(table);
         return table;
+    }
+
+    private Label createPersistenceStatusLabel() {
+        Label label = new Label("", skin);
+        label.setColor(Color.LIGHT_GRAY);
+        return label;
     }
 
     private Table createGameOverMenu() {

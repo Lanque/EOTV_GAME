@@ -21,11 +21,18 @@ final class RoomItemTracker {
     private int nextItemId = 1;
 
     RoomItemTracker(Iterable<Item> initialItems) {
+        this(initialItems, null);
+    }
+
+    RoomItemTracker(Iterable<Item> initialItems, boolean[] activeStates) {
         if (initialItems == null) {
             return;
         }
+        int index = 0;
         for (Item item : initialItems) {
-            register(item);
+            boolean active = activeStates == null || index >= activeStates.length || activeStates[index];
+            register(item, active);
+            index++;
         }
     }
 
@@ -33,6 +40,10 @@ final class RoomItemTracker {
      * Registers an item if it has not been tracked yet.
      */
     void register(Item item) {
+        register(item, true);
+    }
+
+    void register(Item item, boolean active) {
         if (item == null || itemIds.containsKey(item)) {
             return;
         }
@@ -44,7 +55,7 @@ final class RoomItemTracker {
         tracked.type = item.getType();
         tracked.x = item.getPosition().x;
         tracked.y = item.getPosition().y;
-        tracked.active = true;
+        tracked.active = active;
         trackedItems.put(id, tracked);
     }
 

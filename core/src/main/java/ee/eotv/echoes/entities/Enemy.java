@@ -221,6 +221,28 @@ public class Enemy {
         }
     }
 
+    public void restoreState(float x, float y, float vx, float vy, boolean facingRightValue, boolean isActive, boolean chasing) {
+        active = isActive;
+        body.setActive(isActive);
+        facingRight = facingRightValue;
+        if (!isActive) {
+            body.setLinearVelocity(0, 0);
+            forceReturnToPatrol();
+            return;
+        }
+
+        body.setTransform(x, y, body.getAngle());
+        body.setLinearVelocity(vx, vy);
+        if (chasing) {
+            state = State.CHASE;
+            lastSeenPos.set(x, y);
+            targetPos.set(x, y);
+            chaseMemoryTimer = chaseMemoryDuration;
+        } else {
+            forceReturnToPatrol();
+        }
+    }
+
     public boolean isActive() {
         return active;
     }
