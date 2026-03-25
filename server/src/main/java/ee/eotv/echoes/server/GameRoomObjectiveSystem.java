@@ -1,0 +1,216 @@
+package ee.eotv.echoes.server;
+
+import com.badlogic.gdx.graphics.Color;
+import ee.eotv.echoes.entities.Door;
+import ee.eotv.echoes.entities.Enemy;
+import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.Item;
+import ee.eotv.echoes.entities.Lever;
+import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.net.NetMessages;
+import ee.eotv.echoes.world.GameLevelRegistry;
+import ee.eotv.echoes.world.LevelManager;
+
+import java.util.Iterator;
+
+final class GameRoomObjectiveSystem {
+    interface EventSink {
+        void sendSound(NetMessages.SoundType type, float x, float y);
+        void sendEcho(float x, float y, float radius, Color color);
+        void loadNextLevel();
+    }
+
+    static final class Outcome {
+        private final boolean gameOver;
+        private final boolean victory;
+
+        Outcome(boolean gameOver, boolean victory) {
+            this.gameOver = gameOver;
+            this.victory = victory;
+        }
+
+        boolean isGameOver() {
+            return gameOver;
+        }
+
+        boolean isVictory() {
+            return victory;
+        }
+    }
+
+    private final LevelManager levelManager;
+    private final RoomItemTracker itemTracker;
+    private final EventSink eventSink;
+    private final float leverPullTime;
+    private final float generatorRepairTime;
+
+    GameRoomObjectiveSystem(LevelManager levelManager, RoomItemTracker itemTracker, EventSink eventSink,
+                            float leverPullTime, float generatorRepairTime) {
+        this.levelManager = levelManager;
+        this.itemTracker = itemTracker;
+        this.eventSink = eventSink;
+        this.leverPullTime = leverPullTime;
+        this.generatorRepairTime = generatorRepairTime;
+    }
+
+    void updateLevers(float delta, Lever hostTarget, Lever guestTarget) {
+        for (Lever lever : levelManager.getLevers()) {
+            if (lever.isActivated()) {
+                lever.setProgress(0f);
+                continue;
+            }
+            boolean active = lever == hostTarget || lever == guestTarget;
+            if (active) {
+                float next = lever.getProgress() + delta;
+                if (next >= leverPullTime) {
+                    lever.setActivated(true);
+                    float x = lever.getPosition().x;
+                    float y = lever.getPosition().y;
+                    eventSink.sendSound(NetMessages.SoundType.DOOR, x, y);
+                    eventSink.sendEcho(x, y, 12f, new Color(0.95f, 0.8f, 0.35f, 0.9f));
+                    for (Enemy enemy : levelManager.getEnemies()) {
+                        if (enemy.isActive()) {
+                            enemy.investigate(x, y);
+                        }
+                    }
+                } else {
+                    lever.setProgress(next);
+                }
+            } else {
+                lever.setProgress(0f);
+            }
+        }
+        levelManager.checkObjectiveCompletion();
+    }
+
+    void updateGenerators(float delta, Generator hostTarget, Generator guestTarget) {
+        for (Generator generator : levelManager.getGenerators()) {
+            if (generator.isRepaired()) {
+                continue;
+            }
+            boolean repairing = generator == hostTarget || generator == guestTarget;
+            if (repairing) {
+                float next = generator.getRepairProgress() + delta;
+                if (next >= generatorRepairTime) {
+                    generator.setRepaired(true);
+                } else {
+                    generator.setRepairProgress(next);
+                }
+            } else {
+                generator.setRepairProgress(0f);
+            }
+        }
+
+        levelManager.checkObjectiveCompletion();
+        if (levelManager.isExitUnlocked()) {
+            clearEnemiesInSafeZone();
+        }
+    }
+
+    void updateCollectiblesAndDoors(Player primaryPlayer, Player secondaryPlayer) {
+        collectNearbyItems(primaryPlayer, secondaryPlayer);
+        openNearbyDoors(primaryPlayer, secondaryPlayer);
+    }
+
+    Outcome evaluateEndState(Player hostPlayer, Player guestPlayer, int currentLevelIndex,
+                             boolean currentGameOver, boolean currentVictory) {
+        boolean nextGameOver = currentGameOver;
+        boolean nextVictory = currentVictory;
+        boolean hasGuest = guestPlayer != null;
+
+        if (hostPlayer != null) {
+            if (hasGuest) {
+                if (hostPlayer.isDowned() && guestPlayer.isDowned()) {
+                    nextGameOver = true;
+                }
+            } else if (hostPlayer.isDowned()) {
+                nextGameOver = true;
+            }
+        }
+
+        if (hostPlayer != null && levelManager.isExitUnlocked() && levelManager.getExitZone() != null) {
+            boolean hostInExit = levelManager.getExitZone().overlapsPlayer(hostPlayer);
+            boolean guestInExit = hasGuest && levelManager.getExitZone().overlapsPlayer(guestPlayer);
+            if (hostInExit && !guestInExit) {
+                levelManager.getExitZone().constrainPlayer(hostPlayer);
+            }
+            if (guestInExit && !hostInExit) {
+                levelManager.getExitZone().constrainPlayer(guestPlayer);
+            }
+            if ((hasGuest && hostInExit && guestInExit) || (!hasGuest && hostInExit)) {
+                if (GameLevelRegistry.hasNextLevel(currentLevelIndex)) {
+                    eventSink.loadNextLevel();
+                } else {
+                    nextVictory = true;
+                }
+            }
+        }
+
+        return new Outcome(nextGameOver, nextVictory);
+    }
+
+    private void clearEnemiesInSafeZone() {
+        if (levelManager.getExitZone() == null) {
+            return;
+        }
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (enemy.isActive() && levelManager.getExitZone().getBounds().contains(enemy.getPosition())) {
+                enemy.setActive(false);
+            }
+        }
+    }
+
+    private void collectNearbyItems(Player primaryPlayer, Player secondaryPlayer) {
+        Iterator<Item> itemIter = levelManager.getItems().iterator();
+        while (itemIter.hasNext()) {
+            Item item = itemIter.next();
+            if (!item.isActive()) {
+                continue;
+            }
+            if (tryCollectItem(primaryPlayer, item, itemIter)) {
+                continue;
+            }
+            tryCollectItem(secondaryPlayer, item, itemIter);
+        }
+    }
+
+    private boolean tryCollectItem(Player collector, Item item, Iterator<Item> itemIter) {
+        if (collector == null) {
+            return false;
+        }
+        if (collector.getPosition().dst(item.getPosition()) >= 0.8f) {
+            return false;
+        }
+        if (item.getType() == Item.Type.STONE && !collector.canThrowStones()) {
+            return false;
+        }
+
+        collector.collectItem(item);
+        eventSink.sendSound(NetMessages.SoundType.COLLECT, collector.getPosition().x, collector.getPosition().y);
+        itemTracker.queueRemoval(item);
+        item.collect();
+        itemIter.remove();
+        return true;
+    }
+
+    private void openNearbyDoors(Player primaryPlayer, Player secondaryPlayer) {
+        for (Door door : levelManager.getDoors()) {
+            if (door.isOpen()) {
+                continue;
+            }
+            if (tryOpenDoor(door, primaryPlayer)) {
+                continue;
+            }
+            tryOpenDoor(door, secondaryPlayer);
+        }
+    }
+
+    private boolean tryOpenDoor(Door door, Player player) {
+        if (player == null || !player.hasKeycard() || player.getPosition().dst(door.getCenter()) >= 1.5f) {
+            return false;
+        }
+        door.open();
+        eventSink.sendSound(NetMessages.SoundType.DOOR, player.getPosition().x, player.getPosition().y);
+        return true;
+    }
+}

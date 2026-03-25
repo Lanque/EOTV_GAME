@@ -1,0 +1,112 @@
+package ee.eotv.echoes.screens;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import ee.eotv.echoes.ui.MenuButtonFactory;
+
+final class MultiplayerMenuOverlay {
+    interface Actions {
+        void onResume();
+        void onSettings();
+        void onRestart();
+        void onExitToMenu();
+    }
+
+    private final Stage stage;
+    private final Skin skin;
+    private final Actions actions;
+    private final Table pauseTable;
+    private final Table gameOverTable;
+    private final Table victoryTable;
+
+    MultiplayerMenuOverlay(Stage stage, Skin skin, Actions actions) {
+        this.stage = stage;
+        this.skin = skin;
+        this.actions = actions;
+        this.pauseTable = createPauseMenu();
+        this.gameOverTable = createGameOverMenu();
+        this.victoryTable = createVictoryMenu();
+    }
+
+    Table getPauseTable() { return pauseTable; }
+    Table getGameOverTable() { return gameOverTable; }
+    Table getVictoryTable() { return victoryTable; }
+
+    void renderPause(float delta) {
+        renderTable(delta, pauseTable, gameOverTable, victoryTable);
+    }
+
+    void renderGameOver(float delta) {
+        renderTable(delta, gameOverTable, pauseTable, victoryTable);
+    }
+
+    void renderVictory(float delta) {
+        renderTable(delta, victoryTable, pauseTable, gameOverTable);
+    }
+
+    private Table createPauseMenu() {
+        Table table = new Table();
+        table.setFillParent(true);
+
+        TextButton resumeBtn = MenuButtonFactory.createButton("RESUME", skin, actions::onResume);
+        TextButton settingsBtn = MenuButtonFactory.createButton("SETTINGS", skin, actions::onSettings);
+        TextButton saveBtn = MenuButtonFactory.createDisabledButton("SAVE (SP ONLY)", skin);
+        TextButton loadBtn = MenuButtonFactory.createDisabledButton("LOAD (SP ONLY)", skin);
+        TextButton exitBtn = MenuButtonFactory.createButton("EXIT TO MENU", skin, actions::onExitToMenu);
+
+        table.add(resumeBtn).width(200).height(50).pad(10).row();
+        table.add(settingsBtn).width(200).height(50).pad(10).row();
+        table.add(saveBtn).width(200).height(50).pad(10).row();
+        table.add(loadBtn).width(200).height(50).pad(10).row();
+        table.add(exitBtn).width(200).height(50).pad(10);
+        stage.addActor(table);
+        return table;
+    }
+
+    private Table createGameOverMenu() {
+        Table table = new Table();
+        table.setFillParent(true);
+        Label label = new Label("GAME OVER", skin);
+        TextButton restartBtn = MenuButtonFactory.createButton("RESTART", skin, actions::onRestart);
+        TextButton exitBtn = MenuButtonFactory.createButton("EXIT TO MENU", skin, actions::onExitToMenu);
+
+        table.add(label).padBottom(30).row();
+        table.add(restartBtn).width(200).height(50).pad(10).row();
+        table.add(exitBtn).width(200).height(50).pad(10);
+        table.setVisible(false);
+        stage.addActor(table);
+        return table;
+    }
+
+    private Table createVictoryMenu() {
+        Table table = new Table();
+        table.setFillParent(true);
+        Label label = new Label("VICTORY", skin);
+        TextButton restartBtn = MenuButtonFactory.createButton("RESTART", skin, actions::onRestart);
+        TextButton exitBtn = MenuButtonFactory.createButton("EXIT TO MENU", skin, actions::onExitToMenu);
+
+        table.add(label).padBottom(30).row();
+        table.add(restartBtn).width(200).height(50).pad(10).row();
+        table.add(exitBtn).width(200).height(50).pad(10);
+        table.setVisible(false);
+        stage.addActor(table);
+        return table;
+    }
+
+    private void renderTable(float delta, Table visible, Table hiddenA, Table hiddenB) {
+        visible.setVisible(true);
+        hiddenA.setVisible(false);
+        hiddenB.setVisible(false);
+        Gdx.input.setInputProcessor(stage);
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        stage.act(delta);
+        stage.draw();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+}
