@@ -406,7 +406,10 @@ public class Enemy {
         final boolean[] blocked = {false};
         body.getWorld().rayCast((fixture, point, normal, fraction) -> {
             Object userData = fixture.getBody().getUserData();
-            if ("PLAYER".equals(userData) || "ENEMY".equals(userData)) {
+            if (fixture.getBody() == body
+                || "PLAYER".equals(userData)
+                || "ENEMY".equals(userData)
+                || "LAB_ENEMY".equals(userData)) {
                 return -1f;
             }
             blocked[0] = true;

@@ -321,7 +321,7 @@ public class MultiplayerWorldStateApplier {
             if (plateState.lockedOpen && !plate.isLockedOpen()) {
                 plate.lockOpen();
             }
-            for (Door door : levelManager.getDoors()) {
+            for (Door door : levelManager.getPlateDoors()) {
                 if (door.getPairingId() != plate.getPairingId()) {
                     continue;
                 }

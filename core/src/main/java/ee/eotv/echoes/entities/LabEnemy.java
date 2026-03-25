@@ -28,9 +28,9 @@ public class LabEnemy extends Enemy {
 
     private static final int   FRAME_W = 88;
     private static final int   FRAME_H = 64;
-    private static final float DRAW_W  = 2.0f;
-    private static final float DRAW_H  = 1.5f;
-    private static final float DRAW_OFFSET_Y = 0.0f;
+    private static final float DRAW_W  = 1.45f;
+    private static final float DRAW_H  = 1.18f;
+    private static final float DRAW_OFFSET_Y = 0.03f;
 
     // Aeglasem animatsioon — 0.1f oli liiga kiire
     private static final float WALK_FRAME_DURATION    = 0.18f;

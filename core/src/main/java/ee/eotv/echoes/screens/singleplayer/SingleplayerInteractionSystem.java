@@ -311,9 +311,6 @@ final class SingleplayerInteractionSystem {
         positions.add(player.getPosition());
         for (PressurePlate plate : levelManager.getPressurePlates()) {
             plate.update(positions);
-            if (plate.isPressed() && !plate.isLockedOpen()) {
-                plate.lockOpen();
-            }
             if (plate.isLockedOpen()) {
                 openPlateDoor(plate);
                 continue;
@@ -327,7 +324,7 @@ final class SingleplayerInteractionSystem {
     }
 
     private void openPlateDoor(PressurePlate plate) {
-        for (Door door : levelManager.getDoors()) {
+        for (Door door : levelManager.getPlateDoors()) {
             if (door.getPairingId() == plate.getPairingId() && !door.isOpen()) {
                 door.open();
                 soundManager.playDoorAt(door.getCenter().x, door.getCenter().y,
@@ -337,7 +334,7 @@ final class SingleplayerInteractionSystem {
     }
 
     private void closePlateDoor(PressurePlate plate) {
-        for (Door door : levelManager.getDoors()) {
+        for (Door door : levelManager.getPlateDoors()) {
             if (door.getPairingId() == plate.getPairingId() && door.isOpen()) {
                 door.close();
                 soundManager.playDoorAt(door.getCenter().x, door.getCenter().y,

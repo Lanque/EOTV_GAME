@@ -253,7 +253,7 @@ final class GameRoomObjectiveSystem {
     }
 
     private void setPlateDoorOpen(PressurePlate plate, boolean open) {
-        for (Door door : levelManager.getDoors()) {
+        for (Door door : levelManager.getPlateDoors()) {
             if (door.getPairingId() != plate.getPairingId()) {
                 continue;
             }
