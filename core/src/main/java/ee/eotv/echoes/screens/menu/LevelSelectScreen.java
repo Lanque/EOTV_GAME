@@ -66,6 +66,16 @@ public class LevelSelectScreen implements Screen {
             table.add(button).width(260f).height(54f).pad(8f).row();
         }
 
+        TextButton labEnemyTestButton = new TextButton("LAB ENEMY TEST", skin);
+        labEnemyTestButton.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                soundManager.playClick();
+                game.setScreen(new LabEnemyTestScreen(game, soundManager));
+            }
+        });
+        table.add(labEnemyTestButton).width(260f).height(54f).pad(8f).row();
+
         TextButton backButton = new TextButton("BACK", skin);
         backButton.addListener(new ClickListener() {
             @Override

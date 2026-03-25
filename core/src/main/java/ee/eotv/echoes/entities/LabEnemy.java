@@ -5,6 +5,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.physics.box2d.World;
 
 public class LabEnemy extends Enemy {
@@ -28,9 +29,12 @@ public class LabEnemy extends Enemy {
 
     private static final int   FRAME_W = 88;
     private static final int   FRAME_H = 64;
-    private static final float DRAW_W  = 1.45f;
-    private static final float DRAW_H  = 1.18f;
-    private static final float DRAW_OFFSET_Y = 0.03f;
+    private static final float DEFAULT_DRAW_W  = 1.95f;
+    private static final float DEFAULT_DRAW_H  = 1.52f;
+    private static final float DEFAULT_DRAW_OFFSET_Y = 0.06f;
+    private static float drawWidth = DEFAULT_DRAW_W;
+    private static float drawHeight = DEFAULT_DRAW_H;
+    private static float drawOffsetY = DEFAULT_DRAW_OFFSET_Y;
 
     // Aeglasem animatsioon — 0.1f oli liiga kiire
     private static final float WALK_FRAME_DURATION    = 0.18f;
@@ -148,9 +152,9 @@ public class LabEnemy extends Enemy {
         if (!facingRight && !frame.isFlipX()) frame.flip(true, false);
         else if (facingRight && frame.isFlipX()) frame.flip(true, false);
 
-        float drawX = body.getPosition().x - DRAW_W / 2f;
-        float drawY = body.getPosition().y - DRAW_H / 2f + DRAW_OFFSET_Y;
-        batch.draw(frame, drawX, drawY, DRAW_W, DRAW_H);
+        float drawX = body.getPosition().x - drawWidth / 2f;
+        float drawY = body.getPosition().y - drawHeight / 2f + drawOffsetY;
+        batch.draw(frame, drawX, drawY, drawWidth, drawHeight);
     }
 
     // -------------------------------------------------------------------------
@@ -158,6 +162,21 @@ public class LabEnemy extends Enemy {
     // -------------------------------------------------------------------------
     public boolean isStunned() { return stunned; }
     public boolean isDead()    { return dead; }
+    public static float getDrawWidth() { return drawWidth; }
+    public static float getDrawHeight() { return drawHeight; }
+    public static float getDrawOffsetY() { return drawOffsetY; }
+
+    public static void setDrawTuning(float width, float height, float offsetY) {
+        drawWidth = Math.max(0.5f, width);
+        drawHeight = Math.max(0.5f, height);
+        drawOffsetY = MathUtils.clamp(offsetY, -1.5f, 1.5f);
+    }
+
+    public static void resetDrawTuning() {
+        drawWidth = DEFAULT_DRAW_W;
+        drawHeight = DEFAULT_DRAW_H;
+        drawOffsetY = DEFAULT_DRAW_OFFSET_Y;
+    }
 
     @Override
     public void dispose() {
