@@ -37,11 +37,23 @@ final class LevelSpawnLoader {
                 continue;
             }
 
+            int pairingId = 0;
+            Object rawPairingId = obj.getProperties().get("pairing_id");
+            if (rawPairingId instanceof Integer) {
+                pairingId = (Integer) rawPairingId;
+            } else if (rawPairingId instanceof String) {
+                try {
+                    pairingId = Integer.parseInt((String) rawPairingId);
+                } catch (NumberFormatException ignored) {
+                    pairingId = 0;
+                }
+            }
+
             float x = rectangle.x / 32f;
             float y = rectangle.y / 32f;
             float width = rectangle.width / 32f;
             float height = rectangle.height / 32f;
-            loadSpawn(levelManager, type, x, y, width, height);
+            loadSpawn(levelManager, type, x, y, width, height, pairingId);
             spawnCount++;
         }
 
@@ -49,6 +61,10 @@ final class LevelSpawnLoader {
     }
 
     void loadSpawn(LevelManager levelManager, String type, float x, float y, float width, float height) {
+        loadSpawn(levelManager, type, x, y, width, height, 0);
+    }
+
+    void loadSpawn(LevelManager levelManager, String type, float x, float y, float width, float height, int pairingId) {
         String normalizedType = type.toLowerCase().trim();
         float centerX = x + width / 2f;
         float centerY = y + height / 2f;
@@ -66,6 +82,11 @@ final class LevelSpawnLoader {
             case "enemy_spawn":
                 levelManager.spawnEnemy(centerX, centerY);
                 GameLog.debug(LOG_SOURCE, "Spawned enemy at (" + centerX + ", " + centerY + ").");
+                break;
+
+            case "lab_enemy":
+                levelManager.spawnLabEnemy(centerX, centerY);
+                GameLog.debug(LOG_SOURCE, "Spawned lab enemy at (" + centerX + ", " + centerY + ").");
                 break;
 
             case "door":
@@ -86,6 +107,13 @@ final class LevelSpawnLoader {
                 GameLog.debug(LOG_SOURCE, "Spawned generator at (" + centerX + ", " + centerY + ").");
                 break;
 
+            case "computer":
+            case "terminal":
+                levelManager.spawnGenerator(centerX, centerY);
+                levelManager.getGenerators().get(levelManager.getGenerators().size() - 1).setPairingId(pairingId);
+                GameLog.debug(LOG_SOURCE, "Spawned paired computer at (" + centerX + ", " + centerY + ").");
+                break;
+
             case "lever":
             case "switch_lever":
                 levelManager.spawnLever(centerX, centerY);
@@ -104,6 +132,21 @@ final class LevelSpawnLoader {
                 GameLog.debug(LOG_SOURCE, "Spawned stone at (" + centerX + ", " + centerY + ").");
                 break;
 
+            case "slingshot":
+                levelManager.spawnItem(Item.Type.SLINGSHOT, centerX, centerY);
+                GameLog.debug(LOG_SOURCE, "Spawned slingshot at (" + centerX + ", " + centerY + ").");
+                break;
+
+            case "antidote":
+                levelManager.spawnItem(Item.Type.ANTIDOTE, centerX, centerY);
+                GameLog.debug(LOG_SOURCE, "Spawned antidote at (" + centerX + ", " + centerY + ").");
+                break;
+
+            case "antidote_machine":
+                levelManager.spawnAntidoteStation(centerX, centerY);
+                GameLog.debug(LOG_SOURCE, "Spawned antidote station at (" + centerX + ", " + centerY + ").");
+                break;
+
             case "exit":
             case "exitzone":
             case "exit_zone":
@@ -118,6 +161,19 @@ final class LevelSpawnLoader {
             case "sound_plate_b":
                 levelManager.spawnSoundPlate(x, y, width, height);
                 GameLog.debug(LOG_SOURCE, "Spawned sound plate at (" + centerX + ", " + centerY + ").");
+                break;
+
+            case "pressure_plate":
+                levelManager.spawnPressurePlate(x, y, width, height, pairingId);
+                GameLog.debug(LOG_SOURCE, "Spawned pressure plate at (" + centerX + ", " + centerY + ").");
+                break;
+
+            case "plate_door":
+                Door plateDoor = new Door(levelManager.getWorld(), x, y, width, height);
+                plateDoor.setPairingId(pairingId);
+                levelManager.addDoor(plateDoor);
+                levelManager.getPlateDoors().add(plateDoor);
+                GameLog.debug(LOG_SOURCE, "Spawned plate door at (" + centerX + ", " + centerY + ").");
                 break;
 
             case "safezone":

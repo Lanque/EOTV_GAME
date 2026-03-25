@@ -14,7 +14,7 @@ import com.badlogic.gdx.physics.box2d.World;
 import com.badlogic.gdx.utils.Array;
 
 public class Enemy {
-    private final Body body;
+    protected final Body body;
     private final Vector2 targetPos;
     private final Vector2 spawnPos;
 
@@ -428,12 +428,19 @@ public class Enemy {
         final boolean[] blocked = {false};
         body.getWorld().rayCast((fixture, point, normal, fraction) -> {
             Object userData = fixture.getBody().getUserData();
-            if ("PLAYER".equals(userData) || "ENEMY".equals(userData)) {
+            if (fixture.getBody() == body
+                || "PLAYER".equals(userData)
+                || "ENEMY".equals(userData)
+                || isLabEnemyBody(userData)) {
                 return -1f;
             }
             blocked[0] = true;
             return 0f;
         }, body.getPosition(), target);
         return !blocked[0];
+    }
+
+    private boolean isLabEnemyBody(Object userData) {
+        return userData instanceof String && ((String) userData).startsWith("LAB_ENEMY");
     }
 }

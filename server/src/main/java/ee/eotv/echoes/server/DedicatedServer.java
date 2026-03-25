@@ -22,9 +22,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * Headless dedicated game server entry point.
  */
 public class DedicatedServer extends ApplicationAdapter {
+    private static final long EMPTY_ROOM_TTL_MS = 60_000L;
     private Server server;
     private final Map<Integer, GameRoom> rooms = new ConcurrentHashMap<>();
     private final Map<Integer, Integer> playerToRoomMap = new ConcurrentHashMap<>();
+    private final Map<Integer, Long> emptyRoomSinceMs = new ConcurrentHashMap<>();
     private int nextRoomId = 1;
 
     public static void main(String[] args) {
@@ -64,6 +66,8 @@ public class DedicatedServer extends ApplicationAdapter {
                     handleCreateLobby(connection, (NetMessages.CreateLobbyRequest) object);
                 } else if (object instanceof NetMessages.JoinLobbyRequest) {
                     handleJoinLobby(connection, (NetMessages.JoinLobbyRequest) object);
+                } else if (object instanceof NetMessages.LeaveLobbyRequest) {
+                    handleLeaveLobby(connection);
                 } else if (object instanceof NetMessages.InputState) {
                     handleInput(connection, (NetMessages.InputState) object);
                 } else if (object instanceof NetMessages.ThrowStone) {
@@ -79,30 +83,37 @@ public class DedicatedServer extends ApplicationAdapter {
 
             @Override
             public void disconnected(Connection connection) {
-                Integer roomId = playerToRoomMap.remove(connection.getID());
-                if (roomId == null) {
-                    return;
-                }
-                GameRoom room = rooms.get(roomId);
-                if (room != null) {
-                    room.handleDisconnect(connection.getID());
-                    if (room.isEmpty()) {
-                        rooms.remove(roomId);
-                    }
-                }
+                detachConnectionFromCurrentRoom(connection.getID());
             }
         });
     }
 
     private void handleCreateLobby(Connection connection, NetMessages.CreateLobbyRequest req) {
         Player.Role preferredRole = req.preferredRole == null ? null : Player.fromNetRole(req.preferredRole);
-        GameRoom room = new GameRoom(nextRoomId++, connection, preferredRole);
-            rooms.put(room.getId(), room);
-            playerToRoomMap.put(connection.getID(), room.getId());
+        int requestedRoomId = req == null ? 0 : req.requestedLobbyId;
+        int roomId = reserveRoomId(requestedRoomId);
+        if (roomId <= 0) {
+            NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
+            response.success = false;
+            response.lobbyId = requestedRoomId;
+            response.isHost = false;
+            response.message = requestedRoomId > 0 ? "Lobby ID already in use." : "Unable to create lobby.";
+            connection.sendTCP(response);
+            return;
+        }
+
+        GameRoom room = new GameRoom(roomId, connection, preferredRole);
+        rooms.put(room.getId(), room);
+        emptyRoomSinceMs.remove(room.getId());
+
+        Integer previousRoomId = playerToRoomMap.put(connection.getID(), room.getId());
+        if (previousRoomId != null && previousRoomId != room.getId()) {
+            detachConnectionFromSpecificRoom(connection.getID(), previousRoomId, false);
+        }
 
         NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
         response.success = true;
-            response.lobbyId = room.getId();
+        response.lobbyId = room.getId();
         response.isHost = true;
         // Send immediate success response so client does not timeout while waiting.
         connection.sendTCP(response);
@@ -110,7 +121,11 @@ public class DedicatedServer extends ApplicationAdapter {
 
     private void handleJoinLobby(Connection connection, NetMessages.JoinLobbyRequest req) {
         GameRoom room = rooms.get(req.lobbyId);
-        if (room == null) {
+        if (room == null || room.isEmpty()) {
+            if (room != null && room.isEmpty()) {
+                rooms.remove(req.lobbyId);
+                emptyRoomSinceMs.remove(req.lobbyId);
+            }
             NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
             response.success = false;
             response.lobbyId = req.lobbyId;
@@ -123,8 +138,19 @@ public class DedicatedServer extends ApplicationAdapter {
         Player.Role joinRole = req.preferredRole == null ? null : Player.fromNetRole(req.preferredRole);
         boolean success = room.join(connection, joinRole);
         if (success) {
-                        playerToRoomMap.put(connection.getID(), room.getId());
+            emptyRoomSinceMs.remove(room.getId());
+            Integer previousRoomId = playerToRoomMap.put(connection.getID(), room.getId());
+            if (previousRoomId != null && previousRoomId != room.getId()) {
+                detachConnectionFromSpecificRoom(connection.getID(), previousRoomId, false);
+            }
         }
+    }
+
+    private void handleLeaveLobby(Connection connection) {
+        if (connection == null) {
+            return;
+        }
+        detachConnectionFromCurrentRoom(connection.getID());
     }
 
     private void handleInput(Connection connection, NetMessages.InputState input) {
@@ -186,8 +212,71 @@ public class DedicatedServer extends ApplicationAdapter {
     public void render() {
         // Fixed simulation step.
         float delta = 1f / 60f;
-        for (GameRoom room : rooms.values()) {
+        long nowMs = System.currentTimeMillis();
+        for (Map.Entry<Integer, GameRoom> entry : rooms.entrySet()) {
+            Integer roomId = entry.getKey();
+            GameRoom room = entry.getValue();
+            if (room == null) {
+                emptyRoomSinceMs.remove(roomId);
+                continue;
+            }
+            if (room.isEmpty()) {
+                long emptySince = emptyRoomSinceMs.getOrDefault(roomId, nowMs);
+                emptyRoomSinceMs.putIfAbsent(roomId, emptySince);
+                if (nowMs - emptySince >= EMPTY_ROOM_TTL_MS) {
+                    rooms.remove(roomId);
+                    emptyRoomSinceMs.remove(roomId);
+                }
+                continue;
+            }
+
+            emptyRoomSinceMs.remove(roomId);
             room.update(delta);
+        }
+    }
+
+    private int reserveRoomId(int requestedRoomId) {
+        if (requestedRoomId > 0) {
+            GameRoom existing = rooms.get(requestedRoomId);
+            if (existing != null && !existing.isEmpty()) {
+                return -1;
+            }
+            if (existing != null) {
+                rooms.remove(requestedRoomId);
+                emptyRoomSinceMs.remove(requestedRoomId);
+            }
+            nextRoomId = Math.max(nextRoomId, requestedRoomId + 1);
+            return requestedRoomId;
+        }
+
+        while (rooms.containsKey(nextRoomId)) {
+            nextRoomId++;
+        }
+        return nextRoomId++;
+    }
+
+    private void detachConnectionFromCurrentRoom(int connectionId) {
+        Integer roomId = playerToRoomMap.remove(connectionId);
+        if (roomId != null) {
+            detachConnectionFromSpecificRoom(connectionId, roomId, true);
+        }
+    }
+
+    private void detachConnectionFromSpecificRoom(int connectionId, int roomId, boolean removeMapping) {
+        if (removeMapping) {
+            playerToRoomMap.remove(connectionId);
+        }
+        GameRoom room = rooms.get(roomId);
+        if (room == null) {
+            emptyRoomSinceMs.remove(roomId);
+            return;
+        }
+
+        room.handleDisconnect(connectionId);
+        if (room.isEmpty()) {
+            emptyRoomSinceMs.putIfAbsent(roomId, System.currentTimeMillis());
+        } else {
+            emptyRoomSinceMs.remove(roomId);
         }
     }
 }

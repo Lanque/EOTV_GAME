@@ -9,6 +9,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.gameplay.GameplayRules;
@@ -35,6 +36,8 @@ final class MultiplayerClientEffectsSystem {
     private static final float REVIVE_TIME_REQUIRED = 2.5f;
     private static final float LEVER_PULL_TIME = 0.75f;
     private static final float GENERATOR_REPAIR_TIME = 10f;
+    private static final float ANTIDOTE_APPLY_TIME = 5f;
+    private static final float ANTIDOTE_RANGE = 1.2f;
     private static final float INTERP_DELAY_SEC = 0.03f;
     private static final float MAX_POWER = 2.0f;
 
@@ -53,6 +56,7 @@ final class MultiplayerClientEffectsSystem {
     private boolean pendingLocalToggle = false;
     private float lastLocalAimAngle = 0f;
     private float reviveDisplayTimer = 0f;
+    private float antidoteHoldTimer = 0f;
     private int currentLevelIndex;
 
     MultiplayerClientEffectsSystem(NetworkClient client, int localPlayerId, int remotePlayerId, float reviveRange,
@@ -116,8 +120,10 @@ final class MultiplayerClientEffectsSystem {
 
         if (allowInput && !overlayOpen) {
             updateReviveDisplayTimer(delta, localPlayer, remotePlayer, KeybindManager.isPressed(KeybindManager.Action.INTERACT));
+            updateAntidoteHoldTimer(delta, localPlayer, KeybindManager.isPressed(KeybindManager.Action.INTERACT));
         } else {
             reviveDisplayTimer = 0f;
+            antidoteHoldTimer = 0f;
         }
     }
 
@@ -152,6 +158,10 @@ final class MultiplayerClientEffectsSystem {
             return;
         }
 
+        if (findStunnedLabEnemy(localPlayer, levelManager) != null) {
+            return;
+        }
+
         Lever leverTarget = findLeverTarget(localPlayer, levelManager);
         if (leverTarget != null && !leverTarget.isActivated()) {
             String text = isHoldingRepair ? "Pulling lever..." : "Hold E to pull lever";
@@ -174,6 +184,24 @@ final class MultiplayerClientEffectsSystem {
             return;
         }
         overlay.renderPrompt(text, progress, true, new Color(0.2f, 0.8f, 0.3f, 0.9f));
+    }
+
+    void renderAntidotePrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
+                              boolean developerMenuVisible, Player localPlayer, LevelManager levelManager) {
+        if (paused || gameOver || victory || developerMenuVisible || localPlayer == null || localPlayer.isDowned()) {
+            return;
+        }
+        LabEnemy target = findStunnedLabEnemy(localPlayer, levelManager);
+        if (target == null) {
+            return;
+        }
+        boolean holdingInteract = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
+        float progress = Math.min(antidoteHoldTimer / ANTIDOTE_APPLY_TIME, 1f);
+        if (!holdingInteract && progress <= 0f) {
+            overlay.renderPrompt("Hold E to apply antidote", 0f, true, new Color(0.35f, 0.95f, 0.45f, 0.95f));
+            return;
+        }
+        overlay.renderPrompt("Applying antidote...", progress, true, new Color(0.35f, 0.95f, 0.45f, 0.95f));
     }
 
     float computeChaseMusicIntensity(LevelManager levelManager, Player localPlayer, Player remotePlayer) {
@@ -478,6 +506,14 @@ final class MultiplayerClientEffectsSystem {
         }
     }
 
+    private void updateAntidoteHoldTimer(float delta, Player localPlayer, boolean isHoldingInteract) {
+        if (localPlayer == null || !isHoldingInteract) {
+            antidoteHoldTimer = 0f;
+            return;
+        }
+        antidoteHoldTimer = Math.min(ANTIDOTE_APPLY_TIME, antidoteHoldTimer + delta);
+    }
+
     private boolean isAttemptingRevive(Player helper, Player target, boolean isHolding) {
         return GameplayRules.isAttemptingRevive(helper, target, isHolding, reviveRange);
     }
@@ -488,6 +524,25 @@ final class MultiplayerClientEffectsSystem {
 
     private Lever findLeverTarget(Player player, LevelManager levelManager) {
         return GameplayRules.findLeverTarget(player, levelManager.getLevers(), leverInteractRange);
+    }
+
+    private LabEnemy findStunnedLabEnemy(Player player, LevelManager levelManager) {
+        if (player == null || !player.hasAntidote) {
+            return null;
+        }
+        if (player.getRole() != Player.Role.FLASHLIGHT && player.getRole() != Player.Role.ALL) {
+            return null;
+        }
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!(enemy instanceof LabEnemy) || !enemy.isActive()) {
+                continue;
+            }
+            LabEnemy labEnemy = (LabEnemy) enemy;
+            if (labEnemy.isStunned() && player.getPosition().dst(labEnemy.getPosition()) <= ANTIDOTE_RANGE) {
+                return labEnemy;
+            }
+        }
+        return null;
     }
 
     private void updateSanityEffects(float delta, Player localPlayer, Player remotePlayer, LevelManager levelManager,

@@ -20,7 +20,9 @@ public class NetMessages {
 
     public enum ItemType {
         STONE,
-        KEYCARD
+        KEYCARD,
+        SLINGSHOT,  // [NEW] Level 3 — picked up by STONES player
+        ANTIDOTE    // [NEW] Level 3 — used on stunned LabEnemy
     }
 
     public enum DebugAction {
@@ -60,11 +62,15 @@ public class NetMessages {
 
     public static class CreateLobbyRequest {
         public Role preferredRole;
+        public int requestedLobbyId;
     }
 
     public static class JoinLobbyRequest {
         public int lobbyId;
         public Role preferredRole;
+    }
+
+    public static class LeaveLobbyRequest {
     }
 
     public static class LobbyJoinedResponse {
@@ -126,6 +132,7 @@ public class NetMessages {
         public GeneratorState[] generators;
         public LeverState[] levers;
         public SoundPlateState[] soundPlates;
+        public PressurePlateState[] pressurePlates; // [NEW] Level 3
         public boolean exitUnlocked;
         public boolean gameOver;
         public boolean victory;
@@ -149,6 +156,8 @@ public class NetMessages {
         public boolean downed;
         public float flashlightCharge;
         public boolean infiniteFlashlight;
+        public boolean hasSlingshot;  // [NEW] Level 3
+        public boolean hasAntidote;   // [NEW] Level 3
     }
 
     public static class EnemyState {
@@ -160,6 +169,8 @@ public class NetMessages {
         public boolean facingRight;
         public boolean active;
         public boolean chasing;
+        public boolean stunned;    // [NEW] Level 3
+        public boolean isLabEnemy; // [NEW] Level 3
     }
 
     public static class ItemState {
@@ -208,6 +219,16 @@ public class NetMessages {
         public float progress;
     }
 
+    // [NEW] Level 3 — pressure plate state synced to clients each tick
+    public static class PressurePlateState {
+        public int index;
+        public float x;
+        public float y;
+        public int pairingId;
+        public boolean pressed;     // true while a player stands on it
+        public boolean lockedOpen;  // true after paired computer is repaired
+    }
+
     public static class EchoEvent {
         public float x;
         public float y;
@@ -228,6 +249,15 @@ public class NetMessages {
 
     public static class SoundEvent {
         public SoundType type;
+        public float x;
+        public float y;
+    }
+
+    public static class LevelTransition {
+        public String levelName;
+    }
+
+    public static class ComputerDoorOpen {
         public float x;
         public float y;
     }

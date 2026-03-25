@@ -11,6 +11,7 @@ public class Door {
     private boolean isOpen = false;
     private float width;
     private float height;
+    private int pairingId = 0; // [NEW] 0 = not paired; >0 links to a pressure_plate group
 
     /** Full constructor — uses actual size from map */
     public Door(World world, float x, float y, float width, float height) {
@@ -53,11 +54,26 @@ public class Door {
         }
     }
 
+    public void close() {
+        if (isOpen) {
+            isOpen = false;
+            body.setActive(true);
+        }
+    }
+
     public Vector2 getPosition() { return position; }
 
     public Vector2 getCenter() {
         return new Vector2(position.x + width / 2, position.y + height / 2);
     }
 
+    public float getWidth()  { return width; }
+    public float getHeight() { return height; }
+
     public boolean isOpen() { return isOpen; }
+
+    // [NEW] Pairing support for level 3 pressure_plate mechanic
+    public int  getPairingId()          { return pairingId; }
+    public void setPairingId(int id)    { this.pairingId = id; }
+    public boolean isPaired()           { return pairingId > 0; }
 }

@@ -8,6 +8,7 @@ public class Generator {
     private final Vector2 position;
     private boolean repaired = false;
     private float repairProgress = 0f;
+    private int pairingId = 0; // [NEW] Level 3 — links computer to pressure_plate group (0 = not paired)
 
     public Generator(float x, float y) {
         this.position = new Vector2(x, y);
@@ -27,9 +28,7 @@ public class Generator {
 
     public void setRepaired(boolean repaired) {
         this.repaired = repaired;
-        if (repaired) {
-            repairProgress = 0f;
-        }
+        if (repaired) repairProgress = 0f;
     }
 
     public float getRepairProgress() { return repairProgress; }
@@ -37,4 +36,9 @@ public class Generator {
     public void setRepairProgress(float progress) {
         repairProgress = Math.max(0f, progress);
     }
+
+    // [NEW] Pairing support for level 3 computer → pressure_plate mechanic
+    public int  getPairingId()       { return pairingId; }
+    public void setPairingId(int id) { this.pairingId = id; }
+    public boolean isPaired()        { return pairingId > 0; }
 }

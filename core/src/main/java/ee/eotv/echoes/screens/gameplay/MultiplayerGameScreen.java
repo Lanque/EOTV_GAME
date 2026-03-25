@@ -237,6 +237,7 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
         if (!missionBrief.isVisible()) {
             renderRevivePrompt();
             renderGeneratorPrompt();
+            renderAntidotePrompt();
         }
         missionBrief.render(game.getBatch(),
             MissionBriefPages.forMultiplayer(missionBrief.getPage(), localPlayer != null && localPlayer.canUseFlashlight()));
@@ -354,6 +355,18 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
             developerMenu.isVisible(),
             localPlayer,
             remotePlayer,
+            levelManager
+        );
+    }
+
+    private void renderAntidotePrompt() {
+        clientEffectsSystem.renderAntidotePrompt(
+            interactionPromptOverlay,
+            isPaused,
+            isGameOver,
+            isVictory,
+            developerMenu.isVisible(),
+            localPlayer,
             levelManager
         );
     }

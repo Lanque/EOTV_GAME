@@ -50,9 +50,14 @@ public class LevelManager {
     private ArrayList<Generator> generators = new ArrayList<>();
     private ArrayList<Lever> levers = new ArrayList<>();
     private ArrayList<SoundPlate> soundPlates = new ArrayList<>();
+    private ArrayList<AntidoteStation> antidoteStations = new ArrayList<>();
+    private ArrayList<PressurePlate> pressurePlates = new ArrayList<>();
+    private ArrayList<Door> plateDoors = new ArrayList<>();
+    private ArrayList<float[]> plateDoorMarkers = new ArrayList<>();
     private ArrayList<Rectangle> sanitySafeZones = new ArrayList<>();
     private boolean hasExplicitSafeZones = false;
     private OrthogonalTiledMapRenderer mapRenderer;
+    private int totalLabEnemies = 0;
 
     private ExitZone exitZone;
     private Door exitDoor;
@@ -169,10 +174,12 @@ public class LevelManager {
 
     private void loadServerMap(String path) {
         new ServerMapLoader(assetMapPath, fileMapPath).load(path, this);
+        matchPlateDoors();
     }
 
     private void loadSpawns() {
         new LevelSpawnLoader().load(map, this);
+        matchPlateDoors();
     }
 
     private void loadWalls() {
@@ -216,6 +223,10 @@ public class LevelManager {
         doors.add(door);
     }
 
+    void addPlateDoorMarker(float x, float y, int pairingId) {
+        plateDoorMarkers.add(new float[]{x, y, pairingId});
+    }
+
     void setExitZone(ExitZone exitZone) {
         this.exitZone = exitZone;
     }
@@ -248,6 +259,11 @@ public class LevelManager {
         enemies.add(new Enemy(world, x, y));
     }
 
+    public void spawnLabEnemy(float x, float y) {
+        enemies.add(new LabEnemy(world, x, y));
+        totalLabEnemies++;
+    }
+
     public void spawnGenerator(float x, float y) {
         generators.add(new Generator(x, y));
     }
@@ -258,6 +274,38 @@ public class LevelManager {
 
     public void spawnSoundPlate(float x, float y, float width, float height) {
         soundPlates.add(new SoundPlate(x, y, width, height));
+    }
+
+    public void spawnAntidoteStation(float x, float y) {
+        antidoteStations.add(new AntidoteStation(x, y));
+    }
+
+    public void spawnPressurePlate(float x, float y, float width, float height, int pairingId) {
+        pressurePlates.add(new PressurePlate(x, y, width, height, pairingId));
+    }
+
+    void matchPlateDoors() {
+        for (float[] marker : plateDoorMarkers) {
+            float markerX = marker[0];
+            float markerY = marker[1];
+            int pairingId = (int) marker[2];
+            Door closest = null;
+            float bestDistance = 2f;
+            for (Door door : doors) {
+                float distance = Vector2.dst(door.getCenter().x, door.getCenter().y, markerX, markerY);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    closest = door;
+                }
+            }
+            if (closest != null) {
+                closest.setPairingId(pairingId);
+                if (!plateDoors.contains(closest)) {
+                    plateDoors.add(closest);
+                }
+            }
+        }
+        plateDoorMarkers.clear();
     }
 
     public void alertEnemies(float x, float y, float radius) {
@@ -291,6 +339,11 @@ public class LevelManager {
                                       boolean[] leverActivatedStates,
                                       float[] leverProgressStates,
                                       boolean[] soundPlateActivatedStates,
+                                      boolean[] enemyActiveStates,
+                                      boolean[] pressurePlatePressedStates,
+                                      boolean[] pressurePlateLockedStates,
+                                      boolean[] antidoteStationUsedStates,
+                                      float[] antidoteStationProgressStates,
                                       boolean exitUnlockedState) {
         persistenceApplier.apply(
             this,
@@ -301,6 +354,11 @@ public class LevelManager {
             leverActivatedStates,
             leverProgressStates,
             soundPlateActivatedStates,
+            enemyActiveStates,
+            pressurePlatePressedStates,
+            pressurePlateLockedStates,
+            antidoteStationUsedStates,
+            antidoteStationProgressStates,
             exitUnlockedState
         );
     }
@@ -311,11 +369,15 @@ public class LevelManager {
     public ArrayList<Generator> getGenerators()      { return generators; }
     public ArrayList<Lever>     getLevers()          { return levers; }
     public ArrayList<SoundPlate> getSoundPlates()    { return soundPlates; }
+    public ArrayList<AntidoteStation> getAntidoteStations() { return antidoteStations; }
+    public ArrayList<PressurePlate> getPressurePlates() { return pressurePlates; }
+    public ArrayList<Door> getPlateDoors() { return plateDoors; }
     public ExitZone             getExitZone()        { return exitZone; }
     public Door                 getExitDoor()        { return exitDoor; }
     public boolean              isExitUnlocked()     { return exitUnlocked; }
     public boolean              isLightingEnabled()  { return lightingEnabled; }
     public void                 setLightingEnabled(boolean e) { lightingEnabled = e; }
+    public int                  getTotalLabEnemies() { return totalLabEnemies; }
 
     public float   getPlayerSpawnX()        { return playerSpawnX; }
     public float   getPlayerSpawnY()        { return playerSpawnY; }
@@ -406,7 +468,22 @@ public class LevelManager {
     }
 
     public boolean areAllObjectivesCompleted() {
+        if (totalLabEnemies > 0) {
+            return areAllLabEnemiesKilled();
+        }
         return areAllGeneratorsRepaired() && areAllSoundPlatesActivated() && areAllLeversActivated();
+    }
+
+    public boolean areAllLabEnemiesKilled() {
+        if (totalLabEnemies <= 0) {
+            return false;
+        }
+        for (Enemy enemy : enemies) {
+            if (enemy instanceof LabEnemy && !((LabEnemy) enemy).isDead()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public boolean registerSoundPlatePulse(float x, float y, float radius) {
@@ -452,4 +529,3 @@ public class LevelManager {
         }
     }
 }
-

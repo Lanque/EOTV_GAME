@@ -153,6 +153,7 @@ final class ServerMapLoader {
             float width = object.hasAttribute("width") ? Float.parseFloat(object.getAttribute("width")) : 0f;
             float height = object.hasAttribute("height") ? Float.parseFloat(object.getAttribute("height")) : 0f;
             String name = resolveObjectType(object);
+            int pairingId = resolvePairingId(object);
 
             float worldX = x / 32f;
             float worldWidth = width / 32f;
@@ -173,7 +174,7 @@ final class ServerMapLoader {
                 float centerX = worldX + worldWidth / 2f;
                 float centerY = worldY + worldHeight / 2f;
                 GameLog.debug(LOG_SOURCE, "Spawn '" + name + "' at (" + centerX + ", " + centerY + ")");
-                spawnLoader.loadSpawn(levelManager, name, worldX, worldY, worldWidth, worldHeight);
+                spawnLoader.loadSpawn(levelManager, name, worldX, worldY, worldWidth, worldHeight, pairingId);
                 objectCount++;
             }
         }
@@ -201,5 +202,21 @@ final class ServerMapLoader {
             }
         }
         return null;
+    }
+
+    private int resolvePairingId(Element object) {
+        NodeList props = object.getElementsByTagName("property");
+        for (int p = 0; p < props.getLength(); p++) {
+            Element prop = (Element) props.item(p);
+            if (!"pairing_id".equalsIgnoreCase(prop.getAttribute("name"))) {
+                continue;
+            }
+            try {
+                return Integer.parseInt(prop.getAttribute("value"));
+            } catch (NumberFormatException ignored) {
+                return 0;
+            }
+        }
+        return 0;
     }
 }

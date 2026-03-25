@@ -13,7 +13,7 @@ public class WorldContactListener implements ContactListener {
 
         if (fixA.getBody().getUserData() == null || fixB.getBody().getUserData() == null) return;
 
-        if (isCollision(fixA, fixB, "PLAYER", "ENEMY")) {
+        if (isEnemyCollision(fixA, fixB)) {
             GameLog.info("WorldContactListener", "Enemy caught the player. Game over.");
             gameOver = true;
         }
@@ -21,6 +21,11 @@ public class WorldContactListener implements ContactListener {
 
     public boolean isGameOver() {
         return gameOver;
+    }
+
+    private boolean isEnemyCollision(Fixture a, Fixture b) {
+        return isCollision(a, b, "PLAYER", "ENEMY")
+            || isCollision(a, b, "PLAYER", "LAB_ENEMY");
     }
 
     private boolean isCollision(Fixture a, Fixture b, String type1, String type2) {
