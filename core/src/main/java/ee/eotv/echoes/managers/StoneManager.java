@@ -9,7 +9,9 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.physics.box2d.*;
+import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Item;
+import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.world.LevelManager;
 
@@ -33,8 +35,11 @@ public class StoneManager {
         Body body;
         float timeAlive = 0;
         float trailTimer = 0;
-        // boolean echoed = false; // Seda pole enam vaja, sest kivi kaob kohe
-        public Stone(Body b) { this.body = b; }
+        Player thrower;
+        public Stone(Body b, Player thrower) {
+            this.body = b;
+            this.thrower = thrower;
+        }
     }
 
     private World world;
@@ -50,23 +55,17 @@ public class StoneManager {
     private StoneThrowListener throwListener;
     private StoneFlightListener flightListener;
 
+    private static final float HIT_RADIUS = 0.8f;
+
     public StoneManager(World world, LevelManager lm, SoundManager sm) {
         this.world = world;
         this.levelManager = lm;
         this.soundManager = sm;
     }
 
-    public void setImpactListener(StoneImpactListener listener) {
-        this.impactListener = listener;
-    }
-
-    public void setThrowListener(StoneThrowListener listener) {
-        this.throwListener = listener;
-    }
-
-    public void setFlightListener(StoneFlightListener listener) {
-        this.flightListener = listener;
-    }
+    public void setImpactListener(StoneImpactListener listener) { this.impactListener = listener; }
+    public void setThrowListener(StoneThrowListener listener)   { this.throwListener = listener; }
+    public void setFlightListener(StoneFlightListener listener) { this.flightListener = listener; }
 
     public void handleInput(Player p, Camera cam) {
         if (!p.canThrowStones()) return;
@@ -91,9 +90,7 @@ public class StoneManager {
 
     public void renderTrajectory(Player player, Camera camera) {
         if (!isCharging) return;
-        if (shapeRenderer == null) {
-            shapeRenderer = new ShapeRenderer();
-        }
+        if (shapeRenderer == null) shapeRenderer = new ShapeRenderer();
 
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -102,27 +99,23 @@ public class StoneManager {
         Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
         camera.unproject(mouse);
         Vector2 dir = new Vector2(mouse.x - startPos.x, mouse.y - startPos.y).nor();
-
         float distance = (currentPower / 0.0628f) * 0.6f;
 
         shapeRenderer.setProjectionMatrix(camera.combined);
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-
         int dots = 12;
         for (int i = 1; i <= dots; i++) {
             float step = (distance / dots) * i;
             float dotX = startPos.x + dir.x * (step + 0.7f);
             float dotY = startPos.y + dir.y * (step + 0.7f);
-
-            float alpha = 1.0f - ((float)i / dots) * 0.5f;
+            float alpha = 1.0f - ((float) i / dots) * 0.5f;
             shapeRenderer.setColor(0.4f, 0.8f, 1f, alpha);
             float size = 0.12f - (i * 0.005f);
             shapeRenderer.circle(dotX, dotY, size, 8);
         }
-
         shapeRenderer.setColor(1, 1, 1, 0.8f);
-        shapeRenderer.circle(startPos.x + dir.x * (distance + 0.7f), startPos.y + dir.y * (distance + 0.7f), 0.15f, 10);
-
+        shapeRenderer.circle(startPos.x + dir.x * (distance + 0.7f),
+            startPos.y + dir.y * (distance + 0.7f), 0.15f, 10);
         shapeRenderer.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
     }
@@ -132,14 +125,14 @@ public class StoneManager {
         Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
         cam.unproject(mouse);
         Vector2 dir = new Vector2(mouse.x - pos.x, mouse.y - pos.y).nor();
-        throwStoneAt(pos, dir, power);
+        throwStoneAt(pos, dir, power, p);
     }
 
     public void throwStoneFromNetwork(Player p, float targetX, float targetY, float power) {
         if (!p.canThrowStones() || p.ammo <= 0) return;
         Vector2 pos = p.getPosition();
         Vector2 dir = new Vector2(targetX - pos.x, targetY - pos.y).nor();
-        throwStoneAt(pos, dir, Math.min(power, maxPower));
+        throwStoneAt(pos, dir, Math.min(power, maxPower), p);
         p.ammo--;
         if (throwListener != null) {
             throwListener.onStoneThrow(pos.x, pos.y, dir.x, dir.y, Math.min(power, maxPower));
@@ -148,25 +141,22 @@ public class StoneManager {
         }
     }
 
-    private void throwStoneAt(Vector2 pos, Vector2 dir, float power) {
-
+    private void throwStoneAt(Vector2 pos, Vector2 dir, float power, Player thrower) {
         BodyDef def = new BodyDef();
         def.type = BodyDef.BodyType.DynamicBody;
         def.position.set(pos.x + dir.x * 0.7f, pos.y + dir.y * 0.7f);
         def.bullet = true;
-
         Body b = world.createBody(def);
         b.setUserData("STONE");
-        CircleShape s = new CircleShape(); s.setRadius(0.1f);
+        CircleShape s = new CircleShape();
+        s.setRadius(0.1f);
         FixtureDef fdef = new FixtureDef();
         fdef.shape = s;
         fdef.density = 2.0f;
         b.createFixture(fdef);
         s.dispose();
-
-        Vector2 impulse = new Vector2(dir).scl(power);
-        b.applyLinearImpulse(impulse, b.getWorldCenter(), true);
-        stones.add(new Stone(b));
+        b.applyLinearImpulse(new Vector2(dir).scl(power), b.getWorldCenter(), true);
+        stones.add(new Stone(b, thrower));
     }
 
     public void update(float delta) {
@@ -183,48 +173,72 @@ public class StoneManager {
                 flightListener.onStoneFlight(pos.x, pos.y, vel.x, vel.y);
             }
 
-            // Kui kivi on lennanud 0.6 sekundit (maandub)
             if (s.timeAlive > 0.6f) {
-                // 1. Tee Echo (Heli + Valgus + Zombi tähelepanu)
                 float echoX = s.body.getPosition().x;
                 float echoY = s.body.getPosition().y;
                 Color echoColor = new Color(0.4f, 0.7f, 1f, 1f);
+
                 levelManager.addStoneEcho(echoX, echoY, 11f, echoColor);
                 if (impactListener == null && soundManager != null) soundManager.playHit();
-                boolean enemyHit = didImpactHitEnemy(echoX, echoY);
+
+                boolean enemyHit = handleEnemyImpact(echoX, echoY, s.thrower);
 
                 if (levelManager != null) {
-                    for (ee.eotv.echoes.entities.Enemy enemy : levelManager.getEnemies()) {
-                        if (enemy.isActive()) {
-                            enemy.investigate(echoX, echoY);
-                        }
+                    for (Enemy enemy : levelManager.getEnemies()) {
+                        if (enemy.isActive()) enemy.investigate(echoX, echoY);
                     }
                 }
+
                 if (impactListener != null) {
                     impactListener.onStoneImpact(echoX, echoY, 11f, echoColor, enemyHit);
                 }
 
-                // 2. MUUDA KOHE KORJATAVAKS ESEMEKS
-                // Tekitame Item.Type.STONE täpselt sinna, kus kivi on
                 levelManager.spawnItem(Item.Type.STONE, echoX, echoY);
 
-                // 3. Kustutame lendava kivi füüsikakeha ja eemaldame nimekirjast
                 world.destroyBody(s.body);
                 iter.remove();
             }
         }
     }
 
-    private boolean didImpactHitEnemy(float x, float y) {
+    /**
+     * Kontrollib kas kivi tabas vaenlast.
+     *
+     * LabEnemy stun tingimused:
+     *   - STONES roll + hasSlingshot → stun (multiplayer normaalne)
+     *   - ALL roll (singleplayer)    → stun alati, slingshot pole nõutud
+     *   - FLASHLIGHT roll            → ei stuni (vale roll)
+     *   - thrower == null            → stun alati (server-side kivi, roll pole teada)
+     */
+    private boolean handleEnemyImpact(float x, float y, Player thrower) {
         if (levelManager == null) return false;
-        final float hitRadius = 0.8f;
-        for (ee.eotv.echoes.entities.Enemy enemy : levelManager.getEnemies()) {
+        boolean hit = false;
+        for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) continue;
-            if (enemy.getPosition().dst(x, y) <= hitRadius) {
-                return true;
+            if (enemy.getPosition().dst(x, y) > HIT_RADIUS) continue;
+            hit = true;
+            if (enemy instanceof LabEnemy) {
+                LabEnemy lab = (LabEnemy) enemy;
+                if (lab.isStunned() || lab.isDead()) continue;
+
+                boolean canStun;
+                if (thrower == null) {
+                    // Server-side — luba alati
+                    canStun = true;
+                } else if (thrower.getRole() == Player.Role.ALL) {
+                    // Singleplayer — luba alati (slingshot pole nõutud)
+                    canStun = true;
+                } else {
+                    // Multiplayer STONES roll — vajab slingshot'i
+                    canStun = thrower.hasSlingshot;
+                }
+
+                if (canStun) {
+                    lab.stun();
+                    System.out.println("LabEnemy stunned at (" + x + "," + y + ")");
+                }
             }
         }
-        return false;
+        return hit;
     }
 }
-

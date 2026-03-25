@@ -1,0 +1,167 @@
+package ee.eotv.echoes.entities;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.physics.box2d.World;
+
+public class LabEnemy extends Enemy {
+
+    private boolean stunned = false;
+    private float stunTimer = 0f;
+    private static final float STUN_DURATION = 10f;
+
+    private boolean dead = false;
+
+    private Texture labTexture;
+    private Animation<TextureRegion> walkAnimation;
+    private Animation<TextureRegion> stunnedAnimation;
+    private TextureRegion idleFrame;
+    private TextureRegion stunnedFrame;
+    private float stateTime = 0f;
+
+    // Suund — eraldi muutuja, uueneb ainult kui kiirus > FLIP_THRESHOLD
+    // See väldib värelemist seismisel
+    private boolean facingRight = true;
+
+    private static final int   FRAME_W = 88;
+    private static final int   FRAME_H = 64;
+    private static final float DRAW_W  = 2.0f;
+    private static final float DRAW_H  = 1.5f;
+    private static final float DRAW_OFFSET_Y = 0.0f;
+
+    // Aeglasem animatsioon — 0.1f oli liiga kiire
+    private static final float WALK_FRAME_DURATION    = 0.18f;
+    private static final float STUNNED_FRAME_DURATION = 0.45f;
+
+    // Minimaalne kiirus suuna muutmiseks — väldib värelemist
+    private static final float FLIP_THRESHOLD = 0.15f;
+
+    public LabEnemy(World world, float x, float y) {
+        super(world, x, y);
+        body.setUserData("LAB_ENEMY");
+
+        if (Gdx.gl != null) {
+            labTexture = new Texture(Gdx.files.internal("images/goblin.png"));
+
+            TextureRegion[] walkFrames = new TextureRegion[8];
+            for (int i = 0; i < 8; i++) {
+                walkFrames[i] = new TextureRegion(labTexture, i * FRAME_W, 0, FRAME_W, FRAME_H);
+            }
+            walkAnimation = new Animation<>(WALK_FRAME_DURATION, walkFrames);
+            idleFrame = new TextureRegion(labTexture, 0, 0, FRAME_W, FRAME_H);
+
+            TextureRegion[] stunnedFrames = new TextureRegion[2];
+            for (int i = 0; i < 2; i++) {
+                stunnedFrames[i] = new TextureRegion(labTexture, (i + 1) * FRAME_W, 4 * FRAME_H, FRAME_W, FRAME_H);
+            }
+            stunnedAnimation = new Animation<>(STUNNED_FRAME_DURATION, stunnedFrames);
+            stunnedFrame = stunnedFrames[0];
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Stun — kutsutakse kui kivi tabab
+    // -------------------------------------------------------------------------
+    public void stun() {
+        if (dead) return;
+        stunned = true;
+        stunTimer = STUN_DURATION;
+        stateTime = 0f;
+        forceReturnToPatrol();
+        body.setLinearVelocity(0, 0);
+        System.out.println("LabEnemy stunned!");
+    }
+
+    // -------------------------------------------------------------------------
+    // setNetworkStunned — klient peegeldab serveri olekut
+    // -------------------------------------------------------------------------
+    public void setNetworkStunned(boolean value) {
+        if (this.stunned != value) {
+            this.stunned = value;
+            stateTime = 0f;
+        }
+        if (value) body.setLinearVelocity(0, 0);
+    }
+
+    // -------------------------------------------------------------------------
+    // Antidote
+    // -------------------------------------------------------------------------
+    public void applyAntidote() {
+        if (!stunned || dead) return;
+        dead = true;
+        setActive(false);
+    }
+
+    // -------------------------------------------------------------------------
+    // Update
+    // -------------------------------------------------------------------------
+    @Override
+    public void update(Player player, float delta) {
+        if (dead || !isActive()) return;
+
+        if (stunned) {
+            stunTimer -= delta;
+            body.setLinearVelocity(0, 0);
+            if (stunTimer <= 0f) {
+                stunned = false;
+                stateTime = 0f;
+            }
+            return;
+        }
+
+        super.update(player, delta);
+    }
+
+    // -------------------------------------------------------------------------
+    // Render
+    // -------------------------------------------------------------------------
+    @Override
+    public void render(SpriteBatch batch) {
+        if (dead || !isActive()) return;
+        if (labTexture == null) return;
+
+        stateTime += Gdx.graphics.getDeltaTime();
+
+        // Vali animatsiooni frame
+        TextureRegion frame;
+        if (stunned) {
+            frame = stunnedAnimation != null
+                ? stunnedAnimation.getKeyFrame(stateTime, true)
+                : stunnedFrame;
+        } else if (body.getLinearVelocity().len() > FLIP_THRESHOLD) {
+            frame = walkAnimation.getKeyFrame(stateTime, true);
+        } else {
+            frame = idleFrame;
+        }
+
+        // Uuenda suunda ainult piisava kiirusega — väldib värelemist seismisel
+        float vx = body.getLinearVelocity().x;
+        if (!stunned) {
+            if (vx < -FLIP_THRESHOLD) facingRight = false;
+            else if (vx > FLIP_THRESHOLD) facingRight = true;
+        }
+
+        // Rakenda flip — goblin sprite on vaikimisi paremale suunatud
+        if (!facingRight && !frame.isFlipX()) frame.flip(true, false);
+        else if (facingRight && frame.isFlipX()) frame.flip(true, false);
+
+        float drawX = body.getPosition().x - DRAW_W / 2f;
+        float drawY = body.getPosition().y - DRAW_H / 2f + DRAW_OFFSET_Y;
+        batch.draw(frame, drawX, drawY, DRAW_W, DRAW_H);
+    }
+
+    // -------------------------------------------------------------------------
+    // Getters
+    // -------------------------------------------------------------------------
+    public boolean isStunned() { return stunned; }
+    public boolean isDead()    { return dead; }
+
+    @Override
+    public void dispose() {
+        super.dispose();
+        if (labTexture != null) labTexture.dispose();
+    }
+}

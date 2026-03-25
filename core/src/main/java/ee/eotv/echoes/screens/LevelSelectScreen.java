@@ -21,7 +21,7 @@ import ee.eotv.echoes.world.GameLevelRegistry;
  * Simple singleplayer floor picker for directly testing generated levels.
  */
 public class LevelSelectScreen implements Screen {
-    private static final int MAX_SELECTABLE_LEVEL = 2;
+    private static final int MAX_SELECTABLE_LEVEL = 3;
     private final Main game;
     private final SoundManager soundManager;
     private final Stage stage;

@@ -2,12 +2,7 @@ package ee.eotv.echoes.server;
 
 import com.badlogic.gdx.graphics.Color;
 import com.esotericsoftware.kryonet.Connection;
-import ee.eotv.echoes.entities.Door;
-import ee.eotv.echoes.entities.Enemy;
-import ee.eotv.echoes.entities.Generator;
-import ee.eotv.echoes.entities.Item;
-import ee.eotv.echoes.entities.Lever;
-import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.*;
 import ee.eotv.echoes.gameplay.GameplayRules;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.StoneManager;
@@ -20,6 +15,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import ee.eotv.echoes.world.GameLevelRegistry;
 import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.entities.AntidoteStation;
+import com.badlogic.gdx.math.Vector2;
+import ee.eotv.echoes.entities.PressurePlate;
 
 /**
  * Authoritative server-side game simulation for one multiplayer room.
@@ -32,6 +30,9 @@ public class GameRoom {
     private static final float GENERATOR_REPAIR_TIME = 10f;
     private static final float GENERATOR_REPAIR_RANGE = 1.2f;
     private static final float LEVER_PULL_TIME = 0.75f;
+    private static final float ANTIDOTE_CRAFT_TIME = 10f;
+    private static final float ANTIDOTE_APPLY_RANGE = 1.2f;
+    private static final float ANTIDOTE_APPLY_TIME = 5f;
     private static final float LEVER_INTERACT_RANGE = 1.25f;
     private static final float TEAM_SANITY_RANGE = 8f;
     // Small offset so the two players do not spawn on top of each other.
@@ -57,6 +58,7 @@ public class GameRoom {
     private final Map<Integer, Integer> debugGeneratorTeleportIndex = new ConcurrentHashMap<>();
     private final Map<Integer, Integer> debugLeverTeleportIndex = new ConcurrentHashMap<>();
     private final Queue<NetMessages.ThrowStone> throwQueue = new ConcurrentLinkedQueue<>();
+    private final java.util.Map<Integer, Float> antidoteTimers = new java.util.HashMap<>();
     private final SanitySystem sanitySystem = new SanitySystem();
     private RoomItemTracker itemTracker;
     private final RoomStateAssembler stateAssembler = new RoomStateAssembler();
@@ -398,9 +400,12 @@ public class GameRoom {
         updateSanityForPlayers(delta, hostPlayerEntity, guestPlayerEntity);
         updateLevers(delta, hostLeverTarget, guestLeverTarget);
         updateGenerators(delta, hostTarget, guestTarget);
+        updatePressurePlates();
         updateCollectiblesAndDoors(hostPlayerEntity, guestPlayerEntity);
         updateVictoryAndGameOver();
         sampleSanityTelemetry(delta);
+        updateAntidoteStations(delta, hostInput, guestInput);
+        updateAntidoteApplication(delta, hostInput, guestInput);
 
         sendWorldState();
     }
@@ -437,6 +442,8 @@ public class GameRoom {
         updateLevers(delta, null, guestLeverTarget);
         updateGenerators(delta, null, guestTarget);
         updateCollectiblesAndDoors(guestPlayerEntity, null);
+        updateAntidoteStations(delta, null, guestInput);
+        updateAntidoteApplication(delta, null, guestInput);
 
         gameOver = guestPlayerEntity.isDowned();
         victory = false;
@@ -564,6 +571,38 @@ public class GameRoom {
         }
         levelManager.checkObjectiveCompletion();
     }
+    private void updatePressurePlates() {
+        java.util.ArrayList<Vector2> positions = new java.util.ArrayList<>();
+        if (hostPlayerEntity != null && !hostPlayerEntity.isDowned())
+            positions.add(new Vector2(hostPlayerEntity.getPosition()));
+        if (guestPlayerEntity != null && !guestPlayerEntity.isDowned())
+            positions.add(new Vector2(guestPlayerEntity.getPosition()));
+
+        for (PressurePlate plate : levelManager.getPressurePlates()) {
+            boolean changed = plate.update(positions);
+            if (!changed && !plate.isLockedOpen()) continue;
+
+            for (Door door : levelManager.getPlateDoors()) {
+                if (door.getPairingId() != plate.getPairingId()) continue;
+                if (plate.isLockedOpen() || plate.isPressed()) {
+                    door.open();
+                } else {
+                    door.close();
+                }
+            }
+        }
+
+        for (Generator comp : levelManager.getGenerators()) {
+            if (!comp.isRepaired() || comp.getPairingId() == 0) continue;
+            for (PressurePlate plate : levelManager.getPressurePlates()) {
+                if (plate.getPairingId() == comp.getPairingId() && !plate.isLockedOpen()) {
+                    plate.lockOpen();
+                    sendSoundEvent(NetMessages.SoundType.DOOR,
+                        plate.getCenter().x, plate.getCenter().y);
+                }
+            }
+        }
+    }
 
     private void updateGenerators(float delta, Generator hostTarget, Generator guestTarget) {
         for (Generator generator : levelManager.getGenerators()) {
@@ -584,6 +623,89 @@ public class GameRoom {
         levelManager.checkObjectiveCompletion();
         if (levelManager.isExitUnlocked()) {
             clearEnemiesInSafeZone();
+        }
+    }
+    private void updateAntidoteStations(float delta,
+                                        NetMessages.InputState hostInput, NetMessages.InputState guestInput) {
+        boolean hostHoldE  = hostInput  != null && hostInput.revive;
+        boolean guestHoldE = guestInput != null && guestInput.revive;
+
+        for (AntidoteStation station : levelManager.getAntidoteStations()) {
+            if (!station.isAvailable()) continue;
+
+            Player crafter = null;
+            if (hostHoldE  && hostPlayerEntity  != null && !hostPlayerEntity.isDowned()
+                && hostPlayerEntity.getRole()  == Player.Role.FLASHLIGHT
+                && !hostPlayerEntity.hasAntidote
+                && hostPlayerEntity.getPosition().dst(station.getPosition()) <= ANTIDOTE_APPLY_RANGE) {
+                crafter = hostPlayerEntity;
+            } else if (guestHoldE && guestPlayerEntity != null && !guestPlayerEntity.isDowned()
+                && guestPlayerEntity.getRole() == Player.Role.FLASHLIGHT
+                && !guestPlayerEntity.hasAntidote
+                && guestPlayerEntity.getPosition().dst(station.getPosition()) <= ANTIDOTE_APPLY_RANGE) {
+                crafter = guestPlayerEntity;
+            }
+
+            if (crafter != null) {
+                float next = station.getProgress() + delta;
+                if (next >= ANTIDOTE_CRAFT_TIME) {
+                    crafter.hasAntidote = true;
+                    station.markUsed();
+                    sendSoundEvent(NetMessages.SoundType.COLLECT,
+                        crafter.getPosition().x, crafter.getPosition().y);
+                    System.out.println("Antidote crafted!");
+                } else {
+                    station.setProgress(next);
+                }
+            } else {
+                // Reset if player walks away
+                station.setProgress(0f);
+            }
+        }
+    }
+    private void updateAntidoteApplication(float delta,
+                                           NetMessages.InputState hostInput,
+                                           NetMessages.InputState guestInput) {
+        boolean hostHoldE  = hostInput  != null && hostInput.revive;
+        boolean guestHoldE = guestInput != null && guestInput.revive;
+
+        updateAntidoteForPlayer(HOST_ID,  hostPlayerEntity,  hostHoldE,  delta);
+        updateAntidoteForPlayer(GUEST_ID, guestPlayerEntity, guestHoldE, delta);
+    }
+
+    private void updateAntidoteForPlayer(int playerId, Player player,
+                                         boolean holdingE, float delta) {
+        if (player == null || player.isDowned()) return;
+        if (player.getRole() != Player.Role.FLASHLIGHT
+            && player.getRole() != Player.Role.ALL) return;
+        if (!player.hasAntidote) return;
+
+        LabEnemy target = null;
+        float bestDist = ANTIDOTE_APPLY_RANGE;
+        for (Enemy e : levelManager.getEnemies()) {
+            if (!(e instanceof LabEnemy)) continue;
+            LabEnemy lab = (LabEnemy) e;
+            if (!lab.isStunned()) continue;
+            float dist = player.getPosition().dst(lab.getPosition());
+            if (dist < bestDist) { bestDist = dist; target = lab; }
+        }
+
+        if (target == null || !holdingE) {
+            antidoteTimers.remove(playerId);
+            return;
+        }
+
+        float timer = antidoteTimers.getOrDefault(playerId, 0f) + delta;
+        if (timer >= ANTIDOTE_APPLY_TIME) {
+            player.hasAntidote = false;
+            target.applyAntidote();
+            antidoteTimers.remove(playerId);
+            levelManager.checkObjectiveCompletion();
+            sendSoundEvent(NetMessages.SoundType.COLLECT,
+                player.getPosition().x, player.getPosition().y);
+            System.out.println("Antidote applied! LabEnemy killed.");
+        } else {
+            antidoteTimers.put(playerId, timer);
         }
     }
 

@@ -8,6 +8,7 @@ import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.entities.PressurePlate;
 
 import java.util.ArrayList;
 
@@ -41,6 +42,7 @@ final class RoomStateAssembler {
         state.generators = buildGenerators(levelManager);
         state.levers = buildLevers(levelManager);
         state.soundPlates = buildSoundPlates(levelManager);
+        state.pressurePlates = buildPressurePlates(levelManager);
         state.exitUnlocked = levelManager.isExitUnlocked();
         state.gameOver = gameOver;
         state.victory = victory;
@@ -67,6 +69,14 @@ final class RoomStateAssembler {
             state.facingRight = enemy.body.getLinearVelocity().x >= 0;
             state.active = enemy.isActive();
             state.chasing = enemy.isChasing();
+            if (enemy instanceof ee.eotv.echoes.entities.LabEnemy) {
+                ee.eotv.echoes.entities.LabEnemy lab = (ee.eotv.echoes.entities.LabEnemy) enemy;
+                state.stunned    = lab.isStunned();
+                state.isLabEnemy = true;
+            } else {
+                state.stunned    = false;
+                state.isLabEnemy = false;
+            }
             out[i] = state;
         }
         return out;
@@ -130,6 +140,22 @@ final class RoomStateAssembler {
         }
         return out;
     }
+    private NetMessages.PressurePlateState[] buildPressurePlates(LevelManager levelManager) {
+        ArrayList<PressurePlate> plates = levelManager.getPressurePlates();
+        NetMessages.PressurePlateState[] out = new NetMessages.PressurePlateState[plates.size()];
+        for (int i = 0; i < plates.size(); i++) {
+            PressurePlate plate = plates.get(i);
+            NetMessages.PressurePlateState state = new NetMessages.PressurePlateState();
+            state.index      = i;
+            state.x          = plate.getX();
+            state.y          = plate.getY();
+            state.pairingId  = plate.getPairingId();
+            state.pressed    = plate.isPressed();
+            state.lockedOpen = plate.isLockedOpen();
+            out[i] = state;
+        }
+        return out;
+    }
 
     private NetMessages.PlayerState buildPlayerState(int id, Player player) {
         NetMessages.PlayerState out = new NetMessages.PlayerState();
@@ -150,6 +176,8 @@ final class RoomStateAssembler {
         out.downed = player.isDowned();
         out.flashlightCharge = player.getFlashlightCharge();
         out.infiniteFlashlight = player.isInfiniteFlashlight();
+        out.hasSlingshot = player.hasSlingshot;
+        out.hasAntidote  = player.hasAntidote;
         return out;
     }
 }

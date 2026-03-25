@@ -7,12 +7,14 @@ public final class GameLevelRegistry {
     private static final int FIRST_LEVEL_INDEX = 1;
     private static final String[] ASSET_PATHS = {
         "maps/level1.tmx",
-        "maps/level2.tmx"
+        "maps/level2.tmx",
+        "maps/level3.tmx"   // [NEW] Level 3 — lab / LabEnemy / antidote mechanic
     };
 
     private static final String[] FILE_PATHS = {
         "assets/maps/level1.tmx",
-        "assets/maps/level2.tmx"
+        "assets/maps/level2.tmx",
+        "assets/maps/level3.tmx" // [NEW]
     };
 
     private GameLevelRegistry() {
@@ -47,5 +49,10 @@ public final class GameLevelRegistry {
 
     public static String getFilePath(int levelIndex) {
         return FILE_PATHS[clampLevelIndex(levelIndex) - 1];
+    }
+
+    /** Returns true when the given level uses LabEnemy / antidote / slingshot mechanics. */
+    public static boolean isLabLevel(int levelIndex) {
+        return levelIndex == 3;
     }
 }
