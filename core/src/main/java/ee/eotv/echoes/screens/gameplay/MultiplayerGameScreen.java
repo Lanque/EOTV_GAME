@@ -139,6 +139,13 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
             }
 
             @Override
+            public void onDeleteSave() {
+                if (client != null) {
+                    client.sendDeleteRoomSaveRequest();
+                }
+            }
+
+            @Override
             public void onRestart() {
                 if (client != null) client.stop();
                 game.setScreen(new MultiplayerMenuScreen(game));

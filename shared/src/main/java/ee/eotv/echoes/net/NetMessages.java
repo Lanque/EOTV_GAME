@@ -46,7 +46,8 @@ public class NetMessages {
 
     public enum PersistenceAction {
         SAVE,
-        LOAD
+        LOAD,
+        DELETE
     }
 
     public static class JoinRequest {
@@ -113,6 +114,9 @@ public class NetMessages {
     }
 
     public static class LoadRoomRequest {
+    }
+
+    public static class DeleteRoomSaveRequest {
     }
 
     public static class RoomPersistenceResponse {

@@ -16,6 +16,7 @@ final class MultiplayerMenuOverlay {
         void onSettings();
         void onSave();
         void onLoad();
+        void onDeleteSave();
         void onRestart();
         void onExitToMenu();
     }
@@ -67,12 +68,14 @@ final class MultiplayerMenuOverlay {
         TextButton settingsBtn = MenuButtonFactory.createButton("SETTINGS", skin, actions::onSettings);
         TextButton saveBtn = MenuButtonFactory.createButton("SAVE ROOM", skin, actions::onSave);
         TextButton loadBtn = MenuButtonFactory.createButton("LOAD ROOM", skin, actions::onLoad);
+        TextButton deleteSaveBtn = MenuButtonFactory.createButton("DELETE ROOM SAVE", skin, actions::onDeleteSave);
         TextButton exitBtn = MenuButtonFactory.createButton("EXIT TO MENU", skin, actions::onExitToMenu);
 
         table.add(resumeBtn).width(200).height(50).pad(10).row();
         table.add(settingsBtn).width(200).height(50).pad(10).row();
         table.add(saveBtn).width(200).height(50).pad(10).row();
         table.add(loadBtn).width(200).height(50).pad(10).row();
+        table.add(deleteSaveBtn).width(200).height(50).pad(10).row();
         table.add(persistenceStatusLabel).padTop(6).padBottom(6).row();
         table.add(exitBtn).width(200).height(50).pad(10);
         stage.addActor(table);
