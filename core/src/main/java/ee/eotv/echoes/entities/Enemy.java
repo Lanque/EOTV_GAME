@@ -30,6 +30,9 @@ public class Enemy {
     private float investigateTimer = 0f;
     private float investigateRetargetTimer = 0f;
     private boolean investigateAnchorReached = false;
+    private final Vector2 navigationWaypoint = new Vector2();
+    private boolean navigationWaypointActive = false;
+    private float navigationRepathTimer = 0f;
 
     private final Vector2 lastSeenPos = new Vector2();
     private float chaseMemoryTimer = 0f;
@@ -52,6 +55,9 @@ public class Enemy {
     private float forcedChaseTimer = 0f;
     private float alertTimer = 0f;
     private float alertDuration = 7.0f;
+    private float navigationRepathInterval = 0.18f;
+    private float navigationWaypointReachDistance = 0.4f;
+    private float navigationProbeRadius = 0.34f;
     private Player forcedChaseTarget = null;
 
     private Texture texture;
@@ -155,9 +161,11 @@ public class Enemy {
         updateState(primaryPlayer, secondaryPlayer, delta);
 
         Vector2 myPos = body.getPosition();
-        float distToTarget = myPos.dst(targetPos);
+        Vector2 moveTarget = resolveMovementTarget(myPos, delta);
+        boolean movingToWaypoint = navigationWaypointActive && moveTarget == navigationWaypoint;
+        float distToTarget = myPos.dst(moveTarget);
         if (distToTarget > arriveDistance) {
-            Vector2 dir = new Vector2(targetPos.x - myPos.x, targetPos.y - myPos.y);
+            Vector2 dir = new Vector2(moveTarget.x - myPos.x, moveTarget.y - myPos.y);
             float speed = getSpeedForState();
             body.setLinearVelocity(dir.nor().scl(speed));
 
@@ -171,7 +179,13 @@ public class Enemy {
         }
 
         body.setLinearVelocity(0, 0);
-        onArrived(delta);
+        if (movingToWaypoint) {
+            clearNavigationWaypoint();
+            return;
+        }
+        if (myPos.dst(targetPos) <= arriveDistance) {
+            onArrived(delta);
+        }
     }
 
     public void render(SpriteBatch batch) {
@@ -215,6 +229,7 @@ public class Enemy {
         investigateAnchorReached = false;
         forcedChaseTimer = 0f;
         forcedChaseTarget = null;
+        clearNavigationWaypoint();
         if (patrolPoints.size > 0) {
             targetPos.set(patrolPoints.get(patrolIndex));
         } else {
@@ -250,6 +265,7 @@ public class Enemy {
 
         body.setTransform(x, y, body.getAngle());
         body.setLinearVelocity(vx, vy);
+        clearNavigationWaypoint();
         if (chasing) {
             state = State.CHASE;
             lastSeenPos.set(x, y);
@@ -388,6 +404,125 @@ public class Enemy {
 
     private boolean isAlerted() {
         return state != State.PATROL || alertTimer > 0f || forcedChaseTimer > 0f;
+    }
+
+    private Vector2 resolveMovementTarget(Vector2 myPos, float delta) {
+        if (hasLineOfSight(targetPos)) {
+            clearNavigationWaypoint();
+            return targetPos;
+        }
+
+        if (navigationWaypointActive) {
+            navigationRepathTimer -= delta;
+            if (myPos.dst2(navigationWaypoint) <= navigationWaypointReachDistance * navigationWaypointReachDistance) {
+                clearNavigationWaypoint();
+            } else if (hasLineOfSight(navigationWaypoint) && navigationRepathTimer > 0f) {
+                return navigationWaypoint;
+            }
+        }
+
+        if (chooseNavigationWaypoint(myPos, targetPos)) {
+            return navigationWaypoint;
+        }
+
+        body.setLinearVelocity(0f, 0f);
+        return myPos;
+    }
+
+    private boolean chooseNavigationWaypoint(Vector2 myPos, Vector2 desiredTarget) {
+        Vector2 baseDirection = new Vector2(desiredTarget).sub(myPos);
+        if (baseDirection.isZero(0.001f)) {
+            clearNavigationWaypoint();
+            return false;
+        }
+        baseDirection.nor();
+
+        float[] angleOffsets = {35f, -35f, 60f, -60f, 85f, -85f, 110f, -110f, 145f, -145f};
+        float[] distances = {0.9f, 1.4f, 1.9f, 2.5f};
+        Vector2 candidate = new Vector2();
+        Vector2 bestCandidate = null;
+        float bestScore = Float.MAX_VALUE;
+
+        for (float distance : distances) {
+            for (float angleOffset : angleOffsets) {
+                candidate.set(baseDirection).rotateDeg(angleOffset).scl(distance).add(myPos);
+                if (!isNavigablePoint(candidate) || !hasLineOfSight(candidate)) {
+                    continue;
+                }
+
+                float score = candidate.dst2(desiredTarget) + (distance * 0.08f);
+                if (hasLineOfSight(candidate, desiredTarget)) {
+                    score -= 0.75f;
+                }
+
+                if (score < bestScore) {
+                    bestScore = score;
+                    if (bestCandidate == null) {
+                        bestCandidate = new Vector2(candidate);
+                    } else {
+                        bestCandidate.set(candidate);
+                    }
+                }
+            }
+        }
+
+        if (bestCandidate == null) {
+            clearNavigationWaypoint();
+            return false;
+        }
+
+        navigationWaypoint.set(bestCandidate);
+        navigationWaypointActive = true;
+        navigationRepathTimer = navigationRepathInterval;
+        return true;
+    }
+
+    private boolean isNavigablePoint(Vector2 point) {
+        final boolean[] blocked = {false};
+        float minX = point.x - navigationProbeRadius;
+        float minY = point.y - navigationProbeRadius;
+        float maxX = point.x + navigationProbeRadius;
+        float maxY = point.y + navigationProbeRadius;
+        body.getWorld().QueryAABB(fixture -> {
+            if (fixture == null || fixture.isSensor()) {
+                return true;
+            }
+            Body candidateBody = fixture.getBody();
+            if (isIgnoredNavigationBody(candidateBody)) {
+                return true;
+            }
+            blocked[0] = true;
+            return false;
+        }, minX, minY, maxX, maxY);
+        return !blocked[0];
+    }
+
+    private boolean hasLineOfSight(Vector2 from, Vector2 to) {
+        final boolean[] blocked = {false};
+        body.getWorld().rayCast((fixture, point, normal, fraction) -> {
+            Body candidateBody = fixture.getBody();
+            if (isIgnoredNavigationBody(candidateBody)) {
+                return -1f;
+            }
+            blocked[0] = true;
+            return 0f;
+        }, from, to);
+        return !blocked[0];
+    }
+
+    private boolean isIgnoredNavigationBody(Body candidateBody) {
+        if (candidateBody == null || candidateBody == body) {
+            return true;
+        }
+        Object userData = candidateBody.getUserData();
+        return "PLAYER".equals(userData)
+            || "ENEMY".equals(userData)
+            || isLabEnemyBody(userData);
+    }
+
+    private void clearNavigationWaypoint() {
+        navigationWaypointActive = false;
+        navigationRepathTimer = 0f;
     }
 
     private boolean shouldStartChase(float distToPlayer, boolean playerNearInvestigateTarget) {
