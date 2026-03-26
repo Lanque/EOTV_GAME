@@ -19,6 +19,7 @@ public class Network {
         kryo.register(NetMessages.DebugCommand.class);
         kryo.register(NetMessages.SaveRoomRequest.class);
         kryo.register(NetMessages.LoadRoomRequest.class);
+        kryo.register(NetMessages.DeleteRoomSaveRequest.class);
         kryo.register(NetMessages.RoomPersistenceResponse.class);
         kryo.register(NetMessages.WorldState.class);
         kryo.register(NetMessages.PlayerState.class);

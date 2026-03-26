@@ -136,6 +136,10 @@ public class NetworkClient {
         client.sendTCP(new NetMessages.LoadRoomRequest());
     }
 
+    public void sendDeleteRoomSaveRequest() {
+        client.sendTCP(new NetMessages.DeleteRoomSaveRequest());
+    }
+
     public void stop() {
         if (client.isConnected()) {
             client.sendTCP(new NetMessages.LeaveLobbyRequest());

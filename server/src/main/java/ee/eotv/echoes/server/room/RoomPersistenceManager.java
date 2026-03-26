@@ -39,6 +39,11 @@ final class RoomPersistenceManager {
         Files.write(getSavePath(roomId), JSON.toJson(snapshot).getBytes(StandardCharsets.UTF_8));
     }
 
+    boolean delete(int roomId) throws IOException {
+        Path path = getSavePath(roomId);
+        return Files.deleteIfExists(path);
+    }
+
     private Path getSavePath(int roomId) {
         return SAVE_DIRECTORY.resolve("room-" + roomId + ".json");
     }

@@ -399,6 +399,30 @@ public class GameRoom {
         eventHub().broadcastTCP(response);
     }
 
+    public synchronized void handleDeleteSaveRequest(int connectionId) {
+        if (!connectionToPlayerId.containsKey(connectionId)) {
+            return;
+        }
+        if (!isHostRequester(connectionId)) {
+            sendPersistenceResponse(connectionId, NetMessages.PersistenceAction.DELETE, false,
+                "Only the host can delete the room save.");
+            return;
+        }
+
+        NetMessages.RoomPersistenceResponse response = new NetMessages.RoomPersistenceResponse();
+        response.action = NetMessages.PersistenceAction.DELETE;
+        try {
+            boolean deleted = persistenceManager.delete(id);
+            response.success = deleted;
+            response.message = deleted ? "Room save deleted." : "No room save found.";
+        } catch (Exception e) {
+            GameLog.error(LOG_SOURCE, "Failed to delete room save " + id + ".", e);
+            response.success = false;
+            response.message = "Delete failed.";
+        }
+        eventHub().broadcastTCP(response);
+    }
+
     /**
      * Advances simulation by one server tick.
      */
