@@ -69,6 +69,7 @@ public class GameRoom {
     private final RoomStateAssembler stateAssembler = new RoomStateAssembler();
     private final GameRoomLevelCoordinator levelCoordinator;
     private final GameRoomDebugController debugController;
+    private final GameRoomEnemySystem enemySystem = new GameRoomEnemySystem();
     private final RoomPersistenceManager persistenceManager = new RoomPersistenceManager();
     private GameRoomObjectiveSystem objectiveSystem;
     private GameRoomSanitySystemSupport sanitySupport;
@@ -453,10 +454,7 @@ public class GameRoom {
         levelManager.update(delta);
         stoneManager.update(delta);
 
-        for (Enemy enemy : levelManager.getEnemies()) {
-            if (!enemy.isActive()) continue;
-            enemy.update(hostPlayerEntity, guestPlayerEntity, delta);
-        }
+        enemySystem.updateEnemies(levelManager, hostPlayerEntity, guestPlayerEntity, delta);
 
         GameRoomReviveSystem.Timers timers = reviveSystem.update(
             delta,
@@ -497,15 +495,7 @@ public class GameRoom {
         levelManager.update(delta);
         stoneManager.update(delta);
 
-        for (Enemy enemy : levelManager.getEnemies()) {
-            if (!enemy.isActive()) continue;
-            enemy.update(guestPlayerEntity, delta);
-            if (isDangerousEnemy(enemy) && !guestPlayerEntity.isDowned()
-                && enemy.getPosition().dst(guestPlayerEntity.getPosition()) < 0.85f) {
-                guestPlayerEntity.setDowned(true);
-                enemy.forceReturnToPatrol();
-            }
-        }
+        enemySystem.updateSoloEnemies(levelManager, guestPlayerEntity, delta);
 
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
@@ -566,23 +556,17 @@ public class GameRoom {
     }
 
     private void triggerSanityScream(Player source, float radius) {
-        float x = source.getPosition().x;
-        float y = source.getPosition().y;
-        levelManager.registerSoundPlatePulse(x, y, radius);
-        sendSoundEvent(NetMessages.SoundType.SANITY_SCREAM, x, y);
-        sendEchoEvent(x, y, radius, new Color(1f, 0.2f, 0.2f, 0.95f));
-        float alertRadius = radius * 1.1f;
-        float radiusSquared = alertRadius * alertRadius;
-        for (Enemy enemy : levelManager.getEnemies()) {
-            if (enemy == null || !enemy.isActive()) {
-                continue;
+        enemySystem.triggerSanityScream(levelManager, source, radius, new GameRoomEnemySystem.EventSink() {
+            @Override
+            public void sendSound(NetMessages.SoundType type, float x, float y) {
+                sendSoundEvent(type, x, y);
             }
-            if (enemy.getPosition().dst2(x, y) > radiusSquared) {
-                continue;
+
+            @Override
+            public void sendEcho(float x, float y, float radius, Color color) {
+                sendEchoEvent(x, y, radius, color);
             }
-            enemy.investigate(x, y);
-            enemy.triggerAggroOn(source, 5.0f);
-        }
+        });
     }
 
     private void sendWorldState() {
@@ -598,12 +582,6 @@ public class GameRoom {
             victory
         );
         eventHub().broadcastUDP(state);
-    }
-
-    private boolean isDangerousEnemy(Enemy enemy) {
-        return enemy != null
-            && enemy.isActive()
-            && (!(enemy instanceof LabEnemy) || !((LabEnemy) enemy).isStunned());
     }
 
     private NetMessages.InputState copyInput(NetMessages.InputState input, int playerId) {
@@ -801,7 +779,7 @@ public class GameRoom {
             snapshot.y = enemy.getPosition().y;
             snapshot.vx = enemy.getVelocity().x;
             snapshot.vy = enemy.getVelocity().y;
-            snapshot.facingRight = enemy.getVelocity().x >= 0f;
+            snapshot.facingRight = enemy.isFacingRight();
             snapshot.active = enemy.isActive();
             snapshot.chasing = enemy.isChasing();
             snapshot.stunned = enemy instanceof LabEnemy && ((LabEnemy) enemy).isStunned();
