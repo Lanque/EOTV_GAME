@@ -2,10 +2,8 @@ package ee.eotv.echoes.screens;
 
 import com.badlogic.gdx.utils.TimeUtils;
 import ee.eotv.echoes.entities.Door;
-import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
-import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.PressurePlate;
@@ -28,6 +26,7 @@ public class MultiplayerWorldStateApplier {
     private long previousStateTimeMs;
     private long currentStateTimeMs;
     private final Map<Integer, Item> networkItemsById = new HashMap<>();
+    private final EnemyStateSynchronizer enemyStateSynchronizer = new EnemyStateSynchronizer();
 
     public Result applyLatestState(NetworkClient client, LevelManager levelManager, Player localPlayer, Player remotePlayer,
                                    int localPlayerId, int remotePlayerId, int currentLevelIndex, float interpolationDelaySec) {
@@ -196,35 +195,7 @@ public class MultiplayerWorldStateApplier {
     }
 
     private void applyEnemies(LevelManager levelManager, float alpha) {
-        if (currentState.enemies == null) {
-            return;
-        }
-        for (int enemyArrayIndex = 0; enemyArrayIndex < currentState.enemies.length; enemyArrayIndex++) {
-            NetMessages.EnemyState currentEnemyState = currentState.enemies[enemyArrayIndex];
-            if (currentEnemyState == null || currentEnemyState.index < 0
-                || currentEnemyState.index >= levelManager.getEnemies().size()) {
-                continue;
-            }
-            NetMessages.EnemyState previousEnemyState = null;
-            if (previousState != null && previousState.enemies != null && enemyArrayIndex < previousState.enemies.length) {
-                previousEnemyState = previousState.enemies[enemyArrayIndex];
-            }
-            float x = currentEnemyState.x;
-            float y = currentEnemyState.y;
-            float vx = currentEnemyState.vx;
-            float vy = currentEnemyState.vy;
-            if (previousEnemyState != null) {
-                x = lerp(previousEnemyState.x, currentEnemyState.x, alpha);
-                y = lerp(previousEnemyState.y, currentEnemyState.y, alpha);
-                vx = lerp(previousEnemyState.vx, currentEnemyState.vx, alpha);
-                vy = lerp(previousEnemyState.vy, currentEnemyState.vy, alpha);
-            }
-            Enemy enemy = levelManager.getEnemies().get(currentEnemyState.index);
-            enemy.setNetworkState(x, y, vx, vy, currentEnemyState.facingRight, currentEnemyState.active);
-            if (enemy instanceof LabEnemy && currentEnemyState.isLabEnemy) {
-                ((LabEnemy) enemy).setNetworkStunned(currentEnemyState.stunned);
-            }
-        }
+        enemyStateSynchronizer.apply(levelManager, currentState, previousState, alpha);
     }
 
     private void applyItems(LevelManager levelManager) {

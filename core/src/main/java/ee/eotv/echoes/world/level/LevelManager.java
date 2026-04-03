@@ -10,9 +10,11 @@ import com.badlogic.gdx.maps.tiled.TmxMapLoader;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.physics.box2d.*;
+import com.badlogic.gdx.utils.Array;
 import box2dLight.PointLight;
 import box2dLight.RayHandler;
 import ee.eotv.echoes.entities.*;
+import ee.eotv.echoes.world.path.GridPathfinder;
 import ee.eotv.echoes.util.GameLog;
 
 import java.util.ArrayList;
@@ -31,6 +33,7 @@ public class LevelManager {
     private WorldContactListener contactListener;
     private final LevelEchoSystem echoSystem = new LevelEchoSystem();
     private final LevelPersistenceApplier persistenceApplier = new LevelPersistenceApplier();
+    private final GridPathfinder gridPathfinder = new GridPathfinder();
     private ArrayList<PointLight> activeEchoes = new ArrayList<>();
     private ArrayList<Float> activeEchoTimers = new ArrayList<>();
     private ArrayList<Float> activeEchoBaseAlphas = new ArrayList<>();
@@ -55,6 +58,9 @@ public class LevelManager {
     private ArrayList<Door> plateDoors = new ArrayList<>();
     private ArrayList<float[]> plateDoorMarkers = new ArrayList<>();
     private ArrayList<Rectangle> sanitySafeZones = new ArrayList<>();
+    private final ArrayList<Rectangle> navigationWalls = new ArrayList<>();
+    private final Array<Rectangle> navigationObstacles = new Array<>();
+    private Rectangle navigationBounds = null;
     private boolean hasExplicitSafeZones = false;
     private OrthogonalTiledMapRenderer mapRenderer;
     private int totalLabEnemies = 0;
@@ -221,6 +227,7 @@ public class LevelManager {
 
     void addDoor(Door door) {
         doors.add(door);
+        registerNavigationBounds(door.getPosition().x, door.getPosition().y, door.getWidth(), door.getHeight());
     }
 
     void addPlateDoorMarker(float x, float y, int pairingId) {
@@ -252,15 +259,19 @@ public class LevelManager {
     }
 
     public void spawnDoor(float x, float y) {
-        doors.add(new Door(world, x, y));
+        addDoor(new Door(world, x, y));
     }
 
     public void spawnEnemy(float x, float y) {
-        enemies.add(new Enemy(world, x, y));
+        Enemy enemy = new Enemy(world, x, y);
+        enemy.setNavigationSource(createNavigationSource());
+        enemies.add(enemy);
     }
 
     public void spawnLabEnemy(float x, float y) {
-        enemies.add(new LabEnemy(world, x, y));
+        Enemy enemy = new LabEnemy(world, x, y);
+        enemy.setNavigationSource(createNavigationSource());
+        enemies.add(enemy);
         totalLabEnemies++;
     }
 
@@ -395,6 +406,8 @@ public class LevelManager {
     }
 
     void createWall(float x, float y, float w, float h) {
+        navigationWalls.add(new Rectangle(x, y, w, h));
+        registerNavigationBounds(x, y, w, h);
         BodyDef bdef = new BodyDef();
         bdef.type = BodyDef.BodyType.StaticBody;
         bdef.position.set(x + w / 2f, y + h / 2f);
@@ -403,6 +416,59 @@ public class LevelManager {
         shape.setAsBox(w / 2f, h / 2f);
         body.createFixture(shape, 0);
         shape.dispose();
+    }
+
+    public Array<Vector2> findPath(Vector2 start, Vector2 target, float clearance) {
+        rebuildNavigationObstacles();
+        return gridPathfinder.findPath(start, target, navigationObstacles, navigationBounds, clearance);
+    }
+
+    public boolean isNavigationLineClear(Vector2 from, Vector2 to, float clearance) {
+        rebuildNavigationObstacles();
+        return gridPathfinder.isSegmentClear(from, to, navigationObstacles, clearance);
+    }
+
+    private void registerNavigationBounds(float x, float y, float width, float height) {
+        if (navigationBounds == null) {
+            navigationBounds = new Rectangle(x, y, width, height);
+            return;
+        }
+        float minX = Math.min(navigationBounds.x, x);
+        float minY = Math.min(navigationBounds.y, y);
+        float maxX = Math.max(navigationBounds.x + navigationBounds.width, x + width);
+        float maxY = Math.max(navigationBounds.y + navigationBounds.height, y + height);
+        navigationBounds.set(minX, minY, maxX - minX, maxY - minY);
+    }
+
+    private void rebuildNavigationObstacles() {
+        navigationObstacles.clear();
+        for (Rectangle wall : navigationWalls) {
+            navigationObstacles.add(wall);
+        }
+        for (Door door : doors) {
+            if (!door.isOpen()) {
+                navigationObstacles.add(new Rectangle(
+                    door.getPosition().x,
+                    door.getPosition().y,
+                    door.getWidth(),
+                    door.getHeight()
+                ));
+            }
+        }
+    }
+
+    private Enemy.NavigationSource createNavigationSource() {
+        return new Enemy.NavigationSource() {
+            @Override
+            public Array<Vector2> findPath(Vector2 start, Vector2 target, float clearance) {
+                return LevelManager.this.findPath(start, target, clearance);
+            }
+
+            @Override
+            public boolean isLineClear(Vector2 from, Vector2 to, float clearance) {
+                return LevelManager.this.isNavigationLineClear(from, to, clearance);
+            }
+        };
     }
 
     public void update(float delta) {

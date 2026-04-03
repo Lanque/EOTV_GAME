@@ -66,7 +66,7 @@ final class RoomStateAssembler {
             state.y = enemy.getPosition().y;
             state.vx = enemy.getVelocity().x;
             state.vy = enemy.getVelocity().y;
-            state.facingRight = enemy.getVelocity().x >= 0;
+            state.facingRight = enemy.isFacingRight();
             state.active = enemy.isActive();
             state.chasing = enemy.isChasing();
             if (enemy instanceof ee.eotv.echoes.entities.LabEnemy) {

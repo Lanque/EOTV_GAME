@@ -1,10 +1,6 @@
 package ee.eotv.echoes.entities;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Animation;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.physics.box2d.Body;
@@ -12,6 +8,8 @@ import com.badlogic.gdx.physics.box2d.BodyDef;
 import com.badlogic.gdx.physics.box2d.CircleShape;
 import com.badlogic.gdx.physics.box2d.World;
 import com.badlogic.gdx.utils.Array;
+import ee.eotv.echoes.entities.enemy.EnemyPathNavigator;
+import ee.eotv.echoes.entities.enemy.EnemyVisualController;
 
 public class Enemy {
     protected final Body body;
@@ -54,18 +52,16 @@ public class Enemy {
     private float alertDuration = 7.0f;
     private Player forcedChaseTarget = null;
 
-    private Texture texture;
-    private Animation<TextureRegion> walkAnimation;
-    private TextureRegion idleFrame;
-    private float stateTime;
-    private boolean facingRight = true;
-
     private float width = 1.0f;
     private float height = 1.0f;
     private boolean active = true;
 
     private float drawOffsetX = 0f;
     private float drawOffsetY = 0.1f;
+    private final EnemyPathNavigator pathNavigator =
+        new EnemyPathNavigator(0.28f, 0.5f, 0.55f, 0.42f);
+    private final EnemyVisualController visuals =
+        new EnemyVisualController(width, height, drawOffsetX, drawOffsetY);
 
     public Enemy(World world, float x, float y) {
         BodyDef def = new BodyDef();
@@ -82,35 +78,14 @@ public class Enemy {
 
         targetPos = new Vector2(x, y);
         spawnPos = new Vector2(x, y);
-
-        if (Gdx.gl != null) {
-            texture = new Texture(Gdx.files.internal("images/characters.png"));
-
-            int frameWidth = 20;
-            int frameHeight = 35;
-            int startX = 9;
-            int startY = 3;
-            int padding = 12;
-
-            TextureRegion[] walkFrames = new TextureRegion[4];
-            for (int i = 0; i < 4; i++) {
-                walkFrames[i] = new TextureRegion(
-                    texture,
-                    startX + (i * (frameWidth + padding)),
-                    startY,
-                    frameWidth,
-                    frameHeight
-                );
-            }
-
-            walkAnimation = new Animation<>(0.15f, walkFrames);
-            idleFrame = new TextureRegion(texture, startX, startY, frameWidth, frameHeight);
-        }
-
-        stateTime = 0f;
         if (patrolPoints.size > 0) {
             targetPos.set(patrolPoints.get(0));
         }
+    }
+
+    public interface NavigationSource {
+        Array<Vector2> findPath(Vector2 start, Vector2 target, float clearance);
+        boolean isLineClear(Vector2 from, Vector2 to, float clearance);
     }
 
     public void investigate(float x, float y) {
@@ -155,44 +130,32 @@ public class Enemy {
         updateState(primaryPlayer, secondaryPlayer, delta);
 
         Vector2 myPos = body.getPosition();
-        float distToTarget = myPos.dst(targetPos);
+        Vector2 moveTarget = resolveMovementTarget(myPos, delta);
+        boolean movingAlongPath = pathNavigator.hasActivePath();
+        float distToTarget = myPos.dst(moveTarget);
         if (distToTarget > arriveDistance) {
-            Vector2 dir = new Vector2(targetPos.x - myPos.x, targetPos.y - myPos.y);
+            Vector2 dir = new Vector2(moveTarget.x - myPos.x, moveTarget.y - myPos.y);
             float speed = getSpeedForState();
             body.setLinearVelocity(dir.nor().scl(speed));
-
-            if (dir.x > 0) {
-                facingRight = true;
-            }
-            if (dir.x < 0) {
-                facingRight = false;
-            }
+            visuals.updateFacing(dir.x);
             return;
         }
 
         body.setLinearVelocity(0, 0);
-        onArrived(delta);
+        if (movingAlongPath) {
+            pathNavigator.advancePath(myPos, this::hasLineOfSight);
+            return;
+        }
+        if (myPos.dst(targetPos) <= arriveDistance) {
+            onArrived(delta);
+        }
     }
 
     public void render(SpriteBatch batch) {
-        if (!active || texture == null || walkAnimation == null || idleFrame == null) {
+        if (!active) {
             return;
         }
-
-        stateTime += Gdx.graphics.getDeltaTime();
-        TextureRegion currentFrame = body.getLinearVelocity().len() > 0.1f
-            ? walkAnimation.getKeyFrame(stateTime, true)
-            : idleFrame;
-
-        if (!facingRight && !currentFrame.isFlipX()) {
-            currentFrame.flip(true, false);
-        } else if (facingRight && currentFrame.isFlipX()) {
-            currentFrame.flip(true, false);
-        }
-
-        float drawX = body.getPosition().x - (width / 2f) + drawOffsetX;
-        float drawY = body.getPosition().y - (height / 2f) + drawOffsetY;
-        batch.draw(currentFrame, drawX, drawY, width, height);
+        visuals.render(batch, body.getPosition(), body.getLinearVelocity());
     }
 
     public Vector2 getPosition() {
@@ -204,9 +167,7 @@ public class Enemy {
     }
 
     public void dispose() {
-        if (texture != null) {
-            texture.dispose();
-        }
+        visuals.dispose();
     }
 
     public void forceReturnToPatrol() {
@@ -215,6 +176,7 @@ public class Enemy {
         investigateAnchorReached = false;
         forcedChaseTimer = 0f;
         forcedChaseTarget = null;
+        pathNavigator.clear();
         if (patrolPoints.size > 0) {
             targetPos.set(patrolPoints.get(patrolIndex));
         } else {
@@ -232,7 +194,7 @@ public class Enemy {
         if (isActive) {
             body.setTransform(x, y, body.getAngle());
             body.setLinearVelocity(vx, vy);
-            facingRight = facingRightValue;
+            visuals.setFacingRight(facingRightValue);
         } else {
             body.setLinearVelocity(0, 0);
         }
@@ -241,7 +203,7 @@ public class Enemy {
     public void restoreState(float x, float y, float vx, float vy, boolean facingRightValue, boolean isActive, boolean chasing) {
         active = isActive;
         body.setActive(isActive);
-        facingRight = facingRightValue;
+        visuals.setFacingRight(facingRightValue);
         if (!isActive) {
             body.setLinearVelocity(0, 0);
             forceReturnToPatrol();
@@ -250,6 +212,7 @@ public class Enemy {
 
         body.setTransform(x, y, body.getAngle());
         body.setLinearVelocity(vx, vy);
+        pathNavigator.clear();
         if (chasing) {
             state = State.CHASE;
             lastSeenPos.set(x, y);
@@ -266,6 +229,10 @@ public class Enemy {
 
     public boolean isChasing() {
         return state == State.CHASE;
+    }
+
+    public boolean isFacingRight() {
+        return visuals.isFacingRight();
     }
 
     public boolean hasLineOfSightTo(Vector2 target) {
@@ -291,12 +258,18 @@ public class Enemy {
             }
             patrolIndex = 0;
             targetPos.set(patrolPoints.get(0));
+            pathNavigator.clear();
             return;
         }
 
         patrolPoints.add(new Vector2(spawnPos));
         patrolIndex = 0;
         targetPos.set(spawnPos);
+        pathNavigator.clear();
+    }
+
+    public void setNavigationSource(NavigationSource navigationSource) {
+        pathNavigator.setNavigationSource(navigationSource);
     }
 
     private void updateState(Player primaryPlayer, Player secondaryPlayer, float delta) {
@@ -388,6 +361,50 @@ public class Enemy {
 
     private boolean isAlerted() {
         return state != State.PATROL || alertTimer > 0f || forcedChaseTimer > 0f;
+    }
+
+    private Vector2 resolveMovementTarget(Vector2 myPos, float delta) {
+        if (pathNavigator.canMoveDirectly(myPos, targetPos)) {
+            pathNavigator.clear();
+            return targetPos;
+        }
+        Vector2 moveTarget = pathNavigator.resolveMovementTarget(myPos, targetPos, delta, this::hasLineOfSight);
+        if (moveTarget == myPos) {
+            body.setLinearVelocity(0f, 0f);
+        }
+        return moveTarget;
+    }
+
+    private boolean hasLineOfSight(Vector2 from, Vector2 to) {
+        if (!isFinitePoint(from) || !isFinitePoint(to) || from.dst2(to) <= 0.0001f) {
+            return true;
+        }
+        final boolean[] blocked = {false};
+        body.getWorld().rayCast((fixture, point, normal, fraction) -> {
+            Body candidateBody = fixture.getBody();
+            if (isIgnoredNavigationBody(candidateBody)) {
+                return -1f;
+            }
+            blocked[0] = true;
+            return 0f;
+        }, from, to);
+        return !blocked[0];
+    }
+
+    private boolean isIgnoredNavigationBody(Body candidateBody) {
+        if (candidateBody == null || candidateBody == body) {
+            return true;
+        }
+        Object userData = candidateBody.getUserData();
+        return "PLAYER".equals(userData)
+            || "ENEMY".equals(userData)
+            || isLabEnemyBody(userData);
+    }
+
+    private boolean isFinitePoint(Vector2 point) {
+        return point != null
+            && Float.isFinite(point.x)
+            && Float.isFinite(point.y);
     }
 
     private boolean shouldStartChase(float distToPlayer, boolean playerNearInvestigateTarget) {
@@ -482,19 +499,7 @@ public class Enemy {
     }
 
     private boolean hasLineOfSight(Vector2 target) {
-        final boolean[] blocked = {false};
-        body.getWorld().rayCast((fixture, point, normal, fraction) -> {
-            Object userData = fixture.getBody().getUserData();
-            if (fixture.getBody() == body
-                || "PLAYER".equals(userData)
-                || "ENEMY".equals(userData)
-                || isLabEnemyBody(userData)) {
-                return -1f;
-            }
-            blocked[0] = true;
-            return 0f;
-        }, body.getPosition(), target);
-        return !blocked[0];
+        return hasLineOfSight(body.getPosition(), target);
     }
 
     private boolean isLabEnemyBody(Object userData) {
