@@ -1,6 +1,7 @@
 package ee.eotv.echoes.server.room;
 
 import com.badlogic.gdx.graphics.Color;
+import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
@@ -92,12 +93,14 @@ final class GameRoomObjectiveSystem {
                 float next = generator.getRepairProgress() + delta;
                 if (next >= generatorRepairTime) {
                     generator.setRepaired(true);
+                    generator.resetRepairNoise();
                     lockLinkedPressurePlates(generator);
                 } else {
                     generator.setRepairProgress(next);
+                    emitRepairDangerPulse(generator, delta);
                 }
             } else {
-                generator.setRepairProgress(0f);
+                generator.resetRepairNoise();
             }
         }
 
@@ -250,6 +253,19 @@ final class GameRoomObjectiveSystem {
                 setPlateDoorOpen(plate, true);
             }
         }
+    }
+
+    private void emitRepairDangerPulse(Generator generator, float delta) {
+        if (!generator.advanceRepairNoise(delta)) {
+            return;
+        }
+
+        float x = generator.getPosition().x;
+        float y = generator.getPosition().y;
+        float radius = GameConfig.Generator.REPAIR_NOISE_RADIUS;
+        eventSink.sendSound(NetMessages.SoundType.DYNAMO, x, y);
+        eventSink.sendEcho(x, y, radius, new Color(1f, 0.55f, 0.18f, 0.92f));
+        levelManager.alertEnemies(x, y, radius, GameConfig.Generator.REPAIR_NOISE_AGGRO_TIME);
     }
 
     private void setPlateDoorOpen(PressurePlate plate, boolean open) {

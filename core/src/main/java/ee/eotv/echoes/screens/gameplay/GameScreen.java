@@ -16,6 +16,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
+import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Item;
@@ -56,8 +57,8 @@ public class GameScreen implements Screen {
     private ShapeRenderer overlayRenderer;
     private MissionBriefOverlay missionBrief;
     private InteractionPromptOverlay interactionPromptOverlay;
-    private float generatorRepairTime = 10f;
-    private float generatorRepairRange = 1.2f;
+    private float generatorRepairTime = GameConfig.Generator.REPAIR_TIME;
+    private float generatorRepairRange = GameConfig.Generator.REPAIR_RANGE;
     private float leverPullTime = 0.75f;
     private float leverInteractRange = 1.25f;
 
@@ -118,7 +119,7 @@ public class GameScreen implements Screen {
         stoneManager.setFlightListener((x, y, vx, vy) -> worldRenderer.spawnStoneFlightTrail(x, y, vx, vy));
 
         hud = new Hud();
-        overlayFont = UiFontFactory.createUiFont(22);
+        overlayFont = UiFontFactory.createUiFont(16);
         overlayRenderer = new ShapeRenderer();
         missionBrief = new MissionBriefOverlay(INTRO_PAGE_COUNT, 45f);
 
@@ -331,7 +332,7 @@ public class GameScreen implements Screen {
 
         worldRenderer.render(camera, player, null, stoneManager, true);
 
-        hud.render(player, camera, sanityHint);
+        hud.render(player, camera, sanityHint, levelManager);
         if (!missionBrief.isVisible()) {
             renderGeneratorPrompt();
         }
@@ -360,7 +361,8 @@ public class GameScreen implements Screen {
             isVictory,
             isGameOverState,
             developerMenu.isVisible(),
-            KeybindManager.isPressed(KeybindManager.Action.INTERACT)
+            KeybindManager.isPressed(KeybindManager.Action.INTERACT),
+            camera
         );
     }
 
@@ -499,7 +501,7 @@ public class GameScreen implements Screen {
                 player.setHasKeycard(!player.hasKeycard());
                 break;
             case REFILL_FLASHLIGHT:
-                player.setFlashlightCharge(100f);
+                player.setFlashlightCharge(player.getMaxFlashlightCharge());
                 player.setLightOn(true);
                 break;
             case TOGGLE_INFINITE_DYNAMO:

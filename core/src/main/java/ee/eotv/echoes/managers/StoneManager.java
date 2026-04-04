@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.physics.box2d.*;
+import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.LabEnemy;
@@ -49,13 +50,17 @@ public class StoneManager {
     private ShapeRenderer shapeRenderer;
 
     public float currentPower = 0f;
-    public float maxPower = 1.2f;
+    public float maxPower = GameConfig.Stone.MAX_POWER;
     public boolean isCharging = false;
     private StoneImpactListener impactListener;
     private StoneThrowListener throwListener;
     private StoneFlightListener flightListener;
 
     private static final float HIT_RADIUS = 0.8f;
+    private static final float MIN_THROW_DISTANCE = GameConfig.Stone.MIN_THROW_DISTANCE;
+    private static final float POWER_PER_WORLD_UNIT = GameConfig.Stone.POWER_PER_WORLD_UNIT;
+    private static final float MIN_THROW_POWER = GameConfig.Stone.MIN_THROW_POWER;
+    private static final float AIM_EPSILON = 0.0001f;
 
     public StoneManager(World world, LevelManager lm, SoundManager sm) {
         this.world = world;
@@ -94,37 +99,41 @@ public class StoneManager {
     }
 
     public void handleInput(Player p, Camera cam) {
-        if (!p.canThrowStones()) return;
+        if (!p.canThrowStones()) {
+            resetCharge();
+            return;
+        }
         if (Gdx.input.isButtonPressed(Input.Buttons.LEFT) && p.getAmmo() > 0) {
             isCharging = true;
-            currentPower = Math.min(currentPower + 1.5f * Gdx.graphics.getDeltaTime(), maxPower);
+            currentPower = computeChargePower(p, cam);
         } else if (isCharging) {
-            throwStone(p, cam, currentPower);
-            if (throwListener != null) {
-                Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
-                cam.unproject(mouse);
-                Vector2 dir = new Vector2(mouse.x - p.getPosition().x, mouse.y - p.getPosition().y).nor();
-                throwListener.onStoneThrow(p.getPosition().x, p.getPosition().y, dir.x, dir.y, currentPower);
-            } else if (soundManager != null) {
-                soundManager.playThrow();
+            currentPower = computeChargePower(p, cam);
+            Vector2 aimVector = getAimVector(p, cam);
+            if (canReleaseThrow(aimVector, currentPower) && throwStone(p.getPosition(), aimVector.nor(), currentPower, p)) {
+                if (throwListener != null) {
+                    throwListener.onStoneThrow(p.getPosition().x, p.getPosition().y, aimVector.x, aimVector.y, currentPower);
+                } else if (soundManager != null) {
+                    soundManager.playThrow();
+                }
+                p.setAmmo(p.getAmmo() - 1);
             }
-            p.setAmmo(p.getAmmo() - 1);
-            currentPower = 0;
-            isCharging = false;
+            resetCharge();
         }
     }
 
     public void renderTrajectory(Player player, Camera camera) {
-        if (!isCharging) return;
+        if (!isCharging || currentPower < MIN_THROW_POWER) return;
         if (shapeRenderer == null) shapeRenderer = new ShapeRenderer();
+
+        Vector2 startPos = player.getPosition();
+        Vector2 aimVector = getAimVector(player, camera);
+        if (aimVector.len2() <= AIM_EPSILON) {
+            return;
+        }
+        Vector2 dir = aimVector.nor();
 
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-
-        Vector2 startPos = player.getPosition();
-        Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
-        camera.unproject(mouse);
-        Vector2 dir = new Vector2(mouse.x - startPos.x, mouse.y - startPos.y).nor();
         float distance = (currentPower / 0.0628f) * 0.6f;
 
         shapeRenderer.setProjectionMatrix(camera.combined);
@@ -146,28 +155,37 @@ public class StoneManager {
         Gdx.gl.glDisable(GL20.GL_BLEND);
     }
 
-    private void throwStone(Player p, Camera cam, float power) {
-        Vector2 pos = p.getPosition();
-        Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
-        cam.unproject(mouse);
-        Vector2 dir = new Vector2(mouse.x - pos.x, mouse.y - pos.y).nor();
-        throwStoneAt(pos, dir, power, p);
+    public float computeChargePower(Player player, Camera camera) {
+        if (player == null || camera == null) {
+            return 0f;
+        }
+        return computeChargePower(getAimVector(player, camera).len());
     }
 
     public void throwStoneFromNetwork(Player p, float targetX, float targetY, float power) {
         if (!p.canThrowStones() || p.getAmmo() <= 0) return;
         Vector2 pos = p.getPosition();
-        Vector2 dir = new Vector2(targetX - pos.x, targetY - pos.y).nor();
-        throwStoneAt(pos, dir, Math.min(power, maxPower), p);
+        Vector2 aimVector = new Vector2(targetX - pos.x, targetY - pos.y);
+        float clampedPower = Math.min(power, maxPower);
+        if (!canReleaseThrow(aimVector, clampedPower)) {
+            return;
+        }
+        Vector2 dir = aimVector.nor();
+        if (!throwStone(pos, dir, clampedPower, p)) {
+            return;
+        }
         p.setAmmo(p.getAmmo() - 1);
         if (throwListener != null) {
-            throwListener.onStoneThrow(pos.x, pos.y, dir.x, dir.y, Math.min(power, maxPower));
+            throwListener.onStoneThrow(pos.x, pos.y, dir.x, dir.y, clampedPower);
         } else if (soundManager != null) {
             soundManager.playThrow();
         }
     }
 
-    private void throwStoneAt(Vector2 pos, Vector2 dir, float power, Player thrower) {
+    private boolean throwStone(Vector2 pos, Vector2 dir, float power, Player thrower) {
+        if (world == null || pos == null || dir == null || dir.len2() <= AIM_EPSILON || power < MIN_THROW_POWER) {
+            return false;
+        }
         BodyDef def = new BodyDef();
         def.type = BodyDef.BodyType.DynamicBody;
         def.position.set(pos.x + dir.x * 0.7f, pos.y + dir.y * 0.7f);
@@ -183,6 +201,27 @@ public class StoneManager {
         s.dispose();
         b.applyLinearImpulse(new Vector2(dir).scl(power), b.getWorldCenter(), true);
         stones.add(new Stone(b, thrower));
+        return true;
+    }
+
+    private float computeChargePower(float aimDistance) {
+        float adjustedDistance = Math.max(0f, aimDistance - MIN_THROW_DISTANCE);
+        return Math.min(adjustedDistance * POWER_PER_WORLD_UNIT, maxPower);
+    }
+
+    public static float computeChargePower(float aimDistance, float maxPower) {
+        float adjustedDistance = Math.max(0f, aimDistance - MIN_THROW_DISTANCE);
+        return Math.min(adjustedDistance * POWER_PER_WORLD_UNIT, Math.max(0f, maxPower));
+    }
+
+    private boolean canReleaseThrow(Vector2 aimVector, float power) {
+        return aimVector != null && aimVector.len2() > AIM_EPSILON && power >= MIN_THROW_POWER;
+    }
+
+    private Vector2 getAimVector(Player player, Camera camera) {
+        Vector3 mouse = new Vector3(Gdx.input.getX(), Gdx.input.getY(), 0);
+        camera.unproject(mouse);
+        return new Vector2(mouse.x - player.getPosition().x, mouse.y - player.getPosition().y);
     }
 
     public void update(float delta) {

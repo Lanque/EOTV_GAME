@@ -24,6 +24,7 @@ public class WorldRenderer {
     private final ParticleEffects particleEffects;
     private float shakeTimeRemaining = 0f;
     private float shakeIntensity = 0f;
+    private float objectivePulseTime = 0f;
 
     // Set this to false if you're using door tiles instead of shapes
     private boolean renderDoorShapes = false;
@@ -47,6 +48,7 @@ public class WorldRenderer {
 
         float delta = Gdx.graphics.getDeltaTime();
         updateShake(delta);
+        objectivePulseTime += delta;
         camera.position.set(localPlayer.getPosition(), 0);
         if (shakeTimeRemaining > 0f) {
             float t = shakeTimeRemaining / 0.08f;
@@ -82,6 +84,8 @@ public class WorldRenderer {
         for (Generator generator : levelManager.getGenerators()) {
             generator.render(shapeRenderer);
         }
+
+        renderObjectiveHighlights();
 
         for (Lever lever : levelManager.getLevers()) {
             lever.render(shapeRenderer);
@@ -195,6 +199,17 @@ public class WorldRenderer {
         if (shakeTimeRemaining <= 0f) return;
         shakeTimeRemaining -= delta;
         if (shakeTimeRemaining < 0f) shakeTimeRemaining = 0f;
+    }
+
+    private void renderObjectiveHighlights() {
+        float pulse = 0.55f + 0.45f * MathUtils.sin(objectivePulseTime * 2.6f);
+        for (Lever lever : levelManager.getLevers()) {
+            if (lever.isActivated()) {
+                continue;
+            }
+            shapeRenderer.setColor(0.95f, 0.78f, 0.28f, 0.08f + pulse * 0.08f);
+            shapeRenderer.rect(lever.getPosition().x - 0.52f, lever.getPosition().y - 0.58f, 1.04f, 1.16f);
+        }
     }
 
     public void dispose() {

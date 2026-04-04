@@ -69,7 +69,7 @@ final class GameRoomDebugController {
                 player.setHasKeycard(!player.hasKeycard());
                 break;
             case REFILL_FLASHLIGHT:
-                player.setFlashlightCharge(100f);
+                player.setFlashlightCharge(player.getMaxFlashlightCharge());
                 player.setLightOn(true);
                 break;
             case TOGGLE_INFINITE_DYNAMO:

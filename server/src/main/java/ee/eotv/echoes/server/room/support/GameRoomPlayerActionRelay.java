@@ -1,6 +1,7 @@
 package ee.eotv.echoes.server.room;
 
 import com.badlogic.gdx.graphics.Color;
+import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetMessages;
@@ -41,10 +42,10 @@ final class GameRoomPlayerActionRelay {
             public void onFlashlightCrank(Player player) {
                 float x = player.getPosition().x;
                 float y = player.getPosition().y;
-                levelManager.registerSoundPlatePulse(x, y, 15f);
+                levelManager.registerSoundPlatePulse(x, y, GameConfig.Player.DYNAMO_PULSE_RADIUS);
                 eventSink.sendSound(NetMessages.SoundType.DYNAMO, x, y);
-                eventSink.sendEcho(x, y, 15f, new Color(0.95f, 0.9f, 0.35f, 0.9f));
-                levelManager.alertEnemies(x, y, 15f);
+                eventSink.sendEcho(x, y, GameConfig.Player.DYNAMO_PULSE_RADIUS, new Color(0.95f, 0.9f, 0.35f, 0.9f));
+                levelManager.alertEnemies(x, y, GameConfig.Player.DYNAMO_PULSE_RADIUS);
             }
         };
     }

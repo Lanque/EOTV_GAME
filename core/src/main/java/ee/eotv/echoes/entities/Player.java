@@ -13,6 +13,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.physics.box2d.*;
 import box2dLight.ConeLight;
 import box2dLight.RayHandler;
+import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.net.NetMessages;
@@ -71,10 +72,10 @@ public class Player {
     public boolean hasAntidote  = false; // [NEW] Level 3 — FLASHLIGHT only
 
     private float stepTimer = 0;
-    private float maxFlashlightCharge = 100f;
-    private float flashlightCharge = 100f;
-    private float flashlightDrainPerSecond = 8f;
-    private float flashlightChargePerSecond = 28f;
+    private float maxFlashlightCharge = GameConfig.Player.FLASHLIGHT_MAX_CHARGE;
+    private float flashlightCharge = GameConfig.Player.FLASHLIGHT_MAX_CHARGE;
+    private float flashlightDrainPerSecond = GameConfig.Player.FLASHLIGHT_DRAIN_PER_SECOND;
+    private float flashlightChargePerSecond = GameConfig.Player.FLASHLIGHT_CHARGE_PER_SECOND;
     private boolean infiniteFlashlight = false;
     private float crankPulseTimer = 0f;
     private float crankPulseInterval = 0.45f;
@@ -517,6 +518,7 @@ public class Player {
     public boolean isSanityCritical() { return sanity <= 20f; }
 
     public float getFlashlightCharge() { return flashlightCharge; }
+    public float getMaxFlashlightCharge() { return maxFlashlightCharge; }
     public void setFlashlightCharge(float value) {
         flashlightCharge = Math.max(0f, Math.min(maxFlashlightCharge, value));
         if (flashlightCharge <= 0f && isLightOn) setLightOn(false);
@@ -607,7 +609,7 @@ public class Player {
         if (lm != null) {
             float x = body.getPosition().x;
             float y = body.getPosition().y;
-            float radius = 15f;
+            float radius = GameConfig.Player.DYNAMO_PULSE_RADIUS;
             lm.addEcho(x, y, radius, new Color(0.95f, 0.9f, 0.35f, 0.9f));
             lm.registerSoundPlatePulse(x, y, radius);
             lm.alertEnemies(x, y, radius);

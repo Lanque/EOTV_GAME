@@ -1,9 +1,12 @@
 package ee.eotv.echoes.ui;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.utils.Align;
 
@@ -58,6 +61,47 @@ public class InteractionPromptOverlay {
         shapeRenderer.setProjectionMatrix(stage.getCamera().combined);
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
         shapeRenderer.setColor(0.2f, 0.2f, 0.2f, 0.8f);
+        shapeRenderer.rect(barX, barY, barWidth, barHeight);
+        shapeRenderer.setColor(progressColor);
+        shapeRenderer.rect(barX, barY, barWidth * clampedProgress, barHeight);
+        shapeRenderer.end();
+    }
+
+    public void renderWorldPrompt(String text, float progress, boolean showProgress, Color progressColor,
+                                  OrthographicCamera worldCamera, float worldX, float worldY, float worldYOffset) {
+        if (worldCamera == null) {
+            renderPrompt(text, progress, showProgress, progressColor);
+            return;
+        }
+
+        Vector3 screen = new Vector3(worldX, worldY + worldYOffset, 0f);
+        worldCamera.project(screen);
+        Vector2 stageCoords = stage.screenToStageCoordinates(new Vector2(screen.x, screen.y));
+
+        float viewportWidth = stage.getViewport().getWorldWidth();
+        float viewportHeight = stage.getViewport().getWorldHeight();
+        float clampedProgress = Math.max(0f, Math.min(progress, 1f));
+        float centerX = Math.max(100f, Math.min(viewportWidth - 100f, stageCoords.x));
+        float textY = Math.max(56f, Math.min(viewportHeight - 26f, stageCoords.y));
+
+        batch.setProjectionMatrix(stage.getCamera().combined);
+        batch.begin();
+        font.setColor(Color.WHITE);
+        font.draw(batch, text, centerX - 110f, textY, 220f, Align.center, false);
+        batch.end();
+
+        if (!showProgress) {
+            return;
+        }
+
+        float barWidth = 120f;
+        float barHeight = 5f;
+        float barX = centerX - barWidth * 0.5f;
+        float barY = textY - 16f;
+
+        shapeRenderer.setProjectionMatrix(stage.getCamera().combined);
+        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        shapeRenderer.setColor(0.12f, 0.12f, 0.14f, 0.85f);
         shapeRenderer.rect(barX, barY, barWidth, barHeight);
         shapeRenderer.setColor(progressColor);
         shapeRenderer.rect(barX, barY, barWidth * clampedProgress, barHeight);
