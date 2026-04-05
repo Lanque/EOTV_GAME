@@ -1,4 +1,4 @@
-package ee.eotv.echoes.world;
+package ee.eotv.echoes.world.level;
 
 /**
  * Central registry for the singleplayer floor order and map paths.

@@ -1,4 +1,4 @@
-package ee.eotv.echoes.ui;
+package ee.eotv.echoes.ui.overlay;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -8,6 +8,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Disposable;
+import ee.eotv.echoes.ui.theme.UiFontFactory;
 
 /**
  * Reusable paged intro/brief overlay with blocking input window after close.

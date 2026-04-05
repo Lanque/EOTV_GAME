@@ -8,7 +8,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import ee.eotv.echoes.ui.MenuButtonFactory;
+import ee.eotv.echoes.ui.theme.MenuButtonFactory;
 
 public final class MultiplayerMenuOverlay {
     public interface Actions {
@@ -19,20 +19,23 @@ public final class MultiplayerMenuOverlay {
         void onDeleteSave();
         void onRestart();
         void onExitToMenu();
+        void onCopySecretCode();
     }
 
     private final Stage stage;
     private final Skin skin;
     private final Actions actions;
+    private final String restoreCode;
     private final Table pauseTable;
     private final Table gameOverTable;
     private final Table victoryTable;
     private final Label persistenceStatusLabel;
 
-    public MultiplayerMenuOverlay(Stage stage, Skin skin, Actions actions) {
+    public MultiplayerMenuOverlay(Stage stage, Skin skin, Actions actions, String restoreCode) {
         this.stage = stage;
         this.skin = skin;
         this.actions = actions;
+        this.restoreCode = restoreCode == null ? "" : restoreCode.trim();
         this.persistenceStatusLabel = createPersistenceStatusLabel();
         this.pauseTable = createPauseMenu();
         this.gameOverTable = createGameOverMenu();
@@ -70,12 +73,19 @@ public final class MultiplayerMenuOverlay {
         TextButton loadBtn = MenuButtonFactory.createButton("LOAD ROOM", skin, actions::onLoad);
         TextButton deleteSaveBtn = MenuButtonFactory.createButton("DELETE ROOM SAVE", skin, actions::onDeleteSave);
         TextButton exitBtn = MenuButtonFactory.createButton("EXIT TO MENU", skin, actions::onExitToMenu);
+        Label secretCodeLabel = new Label(restoreCode.isEmpty() ? "" : "Secret code: " + restoreCode, skin);
+        TextButton copyCodeBtn = MenuButtonFactory.createButton("COPY SECRET CODE", skin, actions::onCopySecretCode);
+        copyCodeBtn.setDisabled(restoreCode.isEmpty());
 
         table.add(resumeBtn).width(200).height(50).pad(10).row();
         table.add(settingsBtn).width(200).height(50).pad(10).row();
         table.add(saveBtn).width(200).height(50).pad(10).row();
         table.add(loadBtn).width(200).height(50).pad(10).row();
         table.add(deleteSaveBtn).width(200).height(50).pad(10).row();
+        if (!restoreCode.isEmpty()) {
+            table.add(secretCodeLabel).padTop(6).row();
+            table.add(copyCodeBtn).width(200).height(50).pad(10).row();
+        }
         table.add(persistenceStatusLabel).padTop(6).padBottom(6).row();
         table.add(exitBtn).width(200).height(50).pad(10);
         stage.addActor(table);

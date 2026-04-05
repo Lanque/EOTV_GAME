@@ -8,7 +8,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import ee.eotv.echoes.ui.MenuButtonFactory;
+import ee.eotv.echoes.ui.theme.MenuButtonFactory;
 
 public final class SingleplayerMenuOverlay {
     public interface Actions {

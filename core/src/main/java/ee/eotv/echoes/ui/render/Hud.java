@@ -1,4 +1,4 @@
-package ee.eotv.echoes.ui;
+package ee.eotv.echoes.ui.render;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
@@ -13,7 +13,8 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Player;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.ui.theme.UiFontFactory;
+import ee.eotv.echoes.world.level.LevelManager;
 
 public class Hud implements Disposable {
     private static final Color CHIP_BG = new Color(0.03f, 0.03f, 0.04f, 0.34f);

@@ -11,8 +11,8 @@ import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.server.room.state.RoomItemTracker;
-import ee.eotv.echoes.world.GameLevelRegistry;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.GameLevelRegistry;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.ArrayList;
 import java.util.Iterator;

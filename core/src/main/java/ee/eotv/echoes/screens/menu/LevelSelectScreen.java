@@ -16,8 +16,8 @@ import ee.eotv.echoes.Main;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.screens.gameplay.GameScreen;
 import ee.eotv.echoes.screens.gameplay.LabEnemyTestScreen;
-import ee.eotv.echoes.ui.UiSkinFactory;
-import ee.eotv.echoes.world.GameLevelRegistry;
+import ee.eotv.echoes.ui.theme.UiSkinFactory;
+import ee.eotv.echoes.world.level.GameLevelRegistry;
 
 /**
  * Simple singleplayer floor picker for directly testing generated levels.

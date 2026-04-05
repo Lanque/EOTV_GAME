@@ -4,7 +4,7 @@ import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetMessages;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.Map;
 import java.util.function.Supplier;

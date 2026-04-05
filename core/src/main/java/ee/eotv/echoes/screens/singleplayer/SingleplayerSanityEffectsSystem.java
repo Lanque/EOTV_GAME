@@ -6,9 +6,9 @@ import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.SoundManager;
-import ee.eotv.echoes.ui.Hud;
-import ee.eotv.echoes.ui.WorldRenderer;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.ui.render.Hud;
+import ee.eotv.echoes.ui.render.WorldRenderer;
+import ee.eotv.echoes.world.level.LevelManager;
 
 public final class SingleplayerSanityEffectsSystem {
     private final SanitySystem sanitySystem;

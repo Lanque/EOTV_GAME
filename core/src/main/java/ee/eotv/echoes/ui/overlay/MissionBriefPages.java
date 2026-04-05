@@ -1,4 +1,4 @@
-package ee.eotv.echoes.ui;
+package ee.eotv.echoes.ui.overlay;
 
 /**
  * Centralized mission brief pages for singleplayer and multiplayer.

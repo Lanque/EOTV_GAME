@@ -10,20 +10,18 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
-import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.managers.SoundManager;
-import ee.eotv.echoes.screens.gameplay.GameScreen;
-import ee.eotv.echoes.ui.UiSkinFactory;
+import ee.eotv.echoes.ui.theme.UiSkinFactory;
 
 public class MainMenuScreen implements Screen {
     private final Main game;
     private final Stage stage;
-    private Skin skin;
     private final SoundManager soundManager;
+
+    private Skin skin;
 
     public MainMenuScreen(Main game) {
         this(game, null);
@@ -32,131 +30,80 @@ public class MainMenuScreen implements Screen {
     public MainMenuScreen(Main game, SoundManager sharedSoundManager) {
         this.game = game;
         this.stage = new Stage(new FitViewport(1280, 720));
+        this.soundManager = sharedSoundManager != null ? sharedSoundManager : new SoundManager();
+
         Gdx.input.setInputProcessor(stage);
-
-        this.soundManager = (sharedSoundManager != null) ? sharedSoundManager : new SoundManager();
-        this.soundManager.playMenuMusic();
-
+        soundManager.playMenuMusic();
         createMenu();
     }
 
     private void createMenu() {
-        skin = UiSkinFactory.createMenuSkin(20, false);
-        UiSkinFactory.addTitleFont(skin, 72);
-        Table table = new Table();
-        table.setFillParent(true);
+        skin = UiSkinFactory.createMenuSkin(20, true);
+        UiSkinFactory.addTitleFont(skin, 56);
 
-        Label.LabelStyle titleStyle = new Label.LabelStyle(skin.getFont("title"), Color.CYAN);
-        Label titleLabel = new Label("E C H O E S", titleStyle);
-        titleLabel.setFontScale(1f);
+        Table root = new Table();
+        root.setFillParent(true);
 
-        TextButton newGameBtn = new TextButton("NEW GAME", skin);
-        newGameBtn.addListener(new ClickListener() {
+        Table shell = new Table();
+        shell.setBackground(skin.newDrawable("white", 0.08f, 0.1f, 0.14f, 0.88f));
+        shell.pad(28f, 28f, 28f, 28f);
+        shell.defaults().width(280f).height(54f).pad(8f);
+
+        Label title = new Label("E C H O E S", new Label.LabelStyle(skin.getFont("title"), Color.CYAN));
+        Label subtitle = new Label(
+            "Choose a mode first. Detailed options open on the next screen.",
+            new Label.LabelStyle(skin.getFont("default"), new Color(0.82f, 0.88f, 0.95f, 1f))
+        );
+        subtitle.setWrap(true);
+        subtitle.setAlignment(1);
+
+        TextButton singleplayerButton = createButton("SINGLEPLAYER", new Runnable() {
             @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                soundManager.stopMenuMusic();
-                game.setScreen(new GameScreen(game, false));
+            public void run() {
+                game.setScreen(new SingleplayerMenuScreen(game, soundManager));
             }
         });
-
-        TextButton settingsBtn = new TextButton("SETTINGS", skin);
-        settingsBtn.addListener(new ClickListener() {
+        TextButton multiplayerButton = createButton("MULTIPLAYER", new Runnable() {
             @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                game.setScreen(new SettingsScreen(game, soundManager));
-            }
-        });
-
-        TextButton loadGameBtn = new TextButton("LOAD GAME", skin);
-        Label.LabelStyle saveInfoStyle = new Label.LabelStyle(skin.getFont("default"), new Color(0.82f, 0.88f, 0.95f, 1f));
-        final Label saveInfoLabel = new Label(SaveManager.getSaveSummary(), saveInfoStyle);
-        loadGameBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                if (SaveManager.hasSave()) {
-                    soundManager.playClick();
-                    soundManager.stopMenuMusic();
-                    game.setScreen(new GameScreen(game, true, SaveManager.getSavedLevelIndex()));
-                }
-            }
-        });
-        if (!SaveManager.hasSave()) {
-            loadGameBtn.setDisabled(true);
-            loadGameBtn.setTouchable(Touchable.disabled);
-        }
-
-        final TextButton clearSaveBtn = new TextButton("DELETE SAVE", skin);
-        clearSaveBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                if (!SaveManager.hasSave()) {
-                    return;
-                }
-                soundManager.playClick();
-                SaveManager.clearSave();
-                saveInfoLabel.setText(SaveManager.getSaveSummary());
-                loadGameBtn.setDisabled(true);
-                loadGameBtn.setTouchable(Touchable.disabled);
-                clearSaveBtn.setDisabled(true);
-                clearSaveBtn.setTouchable(Touchable.disabled);
-            }
-        });
-        if (!SaveManager.hasSave()) {
-            clearSaveBtn.setDisabled(true);
-            clearSaveBtn.setTouchable(Touchable.disabled);
-        }
-
-        TextButton levelSelectBtn = new TextButton("LEVEL SELECT", skin);
-        levelSelectBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                game.setScreen(new LevelSelectScreen(game, soundManager));
-            }
-        });
-
-        TextButton multiplayerBtn = new TextButton("MULTIPLAYER", skin);
-        multiplayerBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
+            public void run() {
                 soundManager.stopMenuMusic();
                 game.setScreen(new MultiplayerMenuScreen(game));
             }
         });
-
-        TextButton restoreMultiplayerBtn = new TextButton("RESTORE MP ROOM", skin);
-        restoreMultiplayerBtn.addListener(new ClickListener() {
+        TextButton settingsButton = createButton("SETTINGS", new Runnable() {
             @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
-                soundManager.stopMenuMusic();
-                game.setScreen(new MultiplayerMenuScreen(game, true));
+            public void run() {
+                game.setScreen(new SettingsScreen(game, soundManager));
             }
         });
-
-        TextButton exitBtn = new TextButton("EXIT", skin);
-        exitBtn.addListener(new ClickListener() {
+        TextButton quitButton = createButton("QUIT", new Runnable() {
             @Override
-            public void clicked(InputEvent event, float x, float y) {
-                soundManager.playClick();
+            public void run() {
                 Gdx.app.exit();
             }
         });
 
-        table.add(titleLabel).padBottom(50).row();
-        table.add(newGameBtn).width(200).height(50).pad(10).row();
-        table.add(loadGameBtn).width(200).height(50).pad(10).row();
-        table.add(saveInfoLabel).padBottom(6).row();
-        table.add(clearSaveBtn).width(200).height(50).pad(10).row();
-        table.add(levelSelectBtn).width(200).height(50).pad(10).row();
-        table.add(multiplayerBtn).width(200).height(50).pad(10).row();
-        table.add(restoreMultiplayerBtn).width(220).height(50).pad(10).row();
-        table.add(settingsBtn).width(200).height(50).pad(10).row();
-        table.add(exitBtn).width(200).height(50).pad(10);
-        stage.addActor(table);
+        shell.add(title).padBottom(8f).row();
+        shell.add(subtitle).width(320f).height(52f).padBottom(18f).row();
+        shell.add(singleplayerButton).row();
+        shell.add(multiplayerButton).row();
+        shell.add(settingsButton).row();
+        shell.add(quitButton).row();
+
+        root.add(shell).pad(24f);
+        stage.addActor(root);
+    }
+
+    private TextButton createButton(String label, final Runnable action) {
+        TextButton button = new TextButton(label, skin);
+        button.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                soundManager.playClick();
+                action.run();
+            }
+        });
+        return button;
     }
 
     @Override

@@ -1,10 +1,11 @@
-package ee.eotv.echoes.ui;
+package ee.eotv.echoes.ui.theme;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.scenes.scene2d.utils.BaseDrawable;
@@ -55,6 +56,14 @@ public final class UiSkinFactory {
         buttonStyle.over = skin.newDrawable("white", overGray, overGray, overGray, alpha);
         buttonStyle.font = skin.getFont("default");
         skin.add("default", buttonStyle);
+
+        ScrollPane.ScrollPaneStyle scrollPaneStyle = new ScrollPane.ScrollPaneStyle();
+        scrollPaneStyle.background = skin.newDrawable("white", 0f, 0f, 0f, 0f);
+        scrollPaneStyle.vScrollKnob = skin.newDrawable("white", 0.65f, 0.75f, 0.85f, 0.85f);
+        scrollPaneStyle.vScroll = skin.newDrawable("white", 0.12f, 0.14f, 0.18f, 0.65f);
+        scrollPaneStyle.hScrollKnob = scrollPaneStyle.vScrollKnob;
+        scrollPaneStyle.hScroll = scrollPaneStyle.vScroll;
+        skin.add("default", scrollPaneStyle);
         return skin;
     }
 

@@ -8,14 +8,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.stream.Stream;
 
 final class RoomPersistenceManager {
     private static final Json JSON = new Json();
-    private static final int SAVE_VERSION = 2;
+    private static final int SAVE_VERSION = 3;
     private static final Path SAVE_DIRECTORY = Paths.get("server-saves");
 
-    RoomSnapshot load(int roomId) throws IOException {
-        Path path = getSavePath(roomId);
+    RoomSnapshot loadByRestoreCodeHash(String restoreCodeHash) throws IOException {
+        Path path = findSavePath(restoreCodeHash);
         if (!Files.exists(path)) {
             return null;
         }
@@ -24,37 +25,93 @@ final class RoomPersistenceManager {
         if (snapshot == null) {
             throw new IOException("Room save is unreadable.");
         }
-        if (snapshot.version != SAVE_VERSION) {
+        if (snapshot.version < 2 || snapshot.version > SAVE_VERSION) {
             throw new IOException("Room save is from an incompatible version.");
         }
         return snapshot;
     }
 
-    boolean hasSave(int roomId) {
-        return Files.exists(getSavePath(roomId));
+    RoomSnapshot loadByRestoreCode(String restoreCode) throws IOException {
+        return loadByRestoreCodeHash(hashForRestoreCode(restoreCode));
     }
 
-    void save(int roomId, RoomSnapshot snapshot) throws IOException {
+    void save(String restoreCodeHash, RoomSnapshot snapshot) throws IOException {
         if (snapshot == null) {
             return;
         }
         snapshot.version = SAVE_VERSION;
         Files.createDirectories(SAVE_DIRECTORY);
-        Files.write(getSavePath(roomId), JSON.toJson(snapshot).getBytes(StandardCharsets.UTF_8));
+        Files.write(getHashSavePath(restoreCodeHash), JSON.toJson(snapshot).getBytes(StandardCharsets.UTF_8));
+        deleteLegacySaveForHash(restoreCodeHash);
     }
 
-    boolean delete(int roomId) throws IOException {
-        Path path = getSavePath(roomId);
-        return Files.deleteIfExists(path);
+    boolean deleteByRestoreCodeHash(String restoreCodeHash) throws IOException {
+        boolean deleted = Files.deleteIfExists(getHashSavePath(restoreCodeHash));
+        Path legacyPath = findLegacySavePath(restoreCodeHash);
+        if (legacyPath != null) {
+            deleted = Files.deleteIfExists(legacyPath) || deleted;
+        }
+        return deleted;
     }
 
-    private Path getSavePath(int roomId) {
-        return SAVE_DIRECTORY.resolve("room-" + roomId + ".json");
+    private Path findSavePath(String restoreCodeHash) throws IOException {
+        Path hashPath = getHashSavePath(restoreCodeHash);
+        if (Files.exists(hashPath)) {
+            return hashPath;
+        }
+        Path legacyPath = findLegacySavePath(restoreCodeHash);
+        return legacyPath != null ? legacyPath : hashPath;
+    }
+
+    private Path getHashSavePath(String restoreCodeHash) {
+        return SAVE_DIRECTORY.resolve("save-" + restoreCodeHash + ".json");
+    }
+
+    private Path findLegacySavePath(String restoreCodeHash) throws IOException {
+        if (restoreCodeHash == null || restoreCodeHash.trim().isEmpty() || !Files.isDirectory(SAVE_DIRECTORY)) {
+            return null;
+        }
+        try (Stream<Path> paths = Files.list(SAVE_DIRECTORY)) {
+            return paths
+                .filter(path -> path.getFileName().toString().startsWith("room-"))
+                .filter(path -> path.getFileName().toString().endsWith(".json"))
+                .filter(path -> matchesRestoreCodeHash(path, restoreCodeHash))
+                .findFirst()
+                .orElse(null);
+        }
+    }
+
+    private void deleteLegacySaveForHash(String restoreCodeHash) throws IOException {
+        Path legacyPath = findLegacySavePath(restoreCodeHash);
+        if (legacyPath != null) {
+            Files.deleteIfExists(legacyPath);
+        }
+    }
+
+    private boolean matchesRestoreCodeHash(Path path, String restoreCodeHash) {
+        try {
+            String raw = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+            RoomSnapshot snapshot = JSON.fromJson(RoomSnapshot.class, raw);
+            return snapshot != null
+                && snapshot.restoreCodeHash != null
+                && snapshot.restoreCodeHash.equals(restoreCodeHash);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private String hashForRestoreCode(String restoreCode) {
+        String normalized = GameRoomRestoreCode.normalize(restoreCode);
+        if (normalized.length() != GameRoomRestoreCode.NORMALIZED_LENGTH) {
+            return "";
+        }
+        return GameRoomRestoreCode.hashNormalized(normalized);
     }
 
     static final class RoomSnapshot {
         public int version;
         public int currentLevelIndex;
+        public String restoreCodeHash;
         public PlayerSnapshot hostPlayer;
         public PlayerSnapshot guestPlayer;
         public WorldSnapshot world;

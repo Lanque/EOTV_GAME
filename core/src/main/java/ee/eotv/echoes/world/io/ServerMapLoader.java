@@ -1,6 +1,8 @@
-package ee.eotv.echoes.world;
+package ee.eotv.echoes.world.io;
 
 import ee.eotv.echoes.util.GameLog;
+import ee.eotv.echoes.world.level.GameLevelRegistry;
+import ee.eotv.echoes.world.level.LevelManager;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -11,19 +13,19 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import java.io.InputStream;
 
-final class ServerMapLoader {
+public final class ServerMapLoader {
     private static final String LOG_SOURCE = "LevelManager";
 
     private final LevelSpawnLoader spawnLoader = new LevelSpawnLoader();
     private final String assetMapPath;
     private final String fileMapPath;
 
-    ServerMapLoader(String assetMapPath, String fileMapPath) {
+    public ServerMapLoader(String assetMapPath, String fileMapPath) {
         this.assetMapPath = assetMapPath;
         this.fileMapPath = fileMapPath;
     }
 
-    void load(String requestedPath, LevelManager levelManager) {
+    public void load(String requestedPath, LevelManager levelManager) {
         try {
             File file = resolveMapFile(requestedPath);
             DocumentBuilder builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();

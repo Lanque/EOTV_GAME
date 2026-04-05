@@ -3,7 +3,7 @@ package ee.eotv.echoes.server.room.system;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.util.GameLog;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.LevelManager;
 
 public final class GameRoomSanitySystemSupport {
     public interface ScreamHandler {

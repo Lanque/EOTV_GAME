@@ -1,4 +1,4 @@
-package ee.eotv.echoes.world;
+package ee.eotv.echoes.world.level;
 
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.maps.MapLayer;
@@ -16,6 +16,10 @@ import box2dLight.RayHandler;
 import ee.eotv.echoes.entities.*;
 import ee.eotv.echoes.world.path.GridPathfinder;
 import ee.eotv.echoes.util.GameLog;
+import ee.eotv.echoes.world.io.LevelPersistenceApplier;
+import ee.eotv.echoes.world.io.LevelSpawnLoader;
+import ee.eotv.echoes.world.io.ServerMapLoader;
+import ee.eotv.echoes.world.physics.WorldContactListener;
 
 import java.util.ArrayList;
 
@@ -220,12 +224,12 @@ public class LevelManager {
         sanitySafeZones.add(new Rectangle(playerSpawnX - size * 0.5f, playerSpawnY - size * 0.5f, size, size));
     }
 
-    void addSafeZone(float x, float y, float width, float height) {
+    public void addSafeZone(float x, float y, float width, float height) {
         sanitySafeZones.add(new Rectangle(x, y, width, height));
         hasExplicitSafeZones = true;
     }
 
-    void addDoor(Door door) {
+    public void addDoor(Door door) {
         doors.add(door);
         registerNavigationBounds(door.getPosition().x, door.getPosition().y, door.getWidth(), door.getHeight());
     }
@@ -234,15 +238,15 @@ public class LevelManager {
         plateDoorMarkers.add(new float[]{x, y, pairingId});
     }
 
-    void setExitZone(ExitZone exitZone) {
+    public void setExitZone(ExitZone exitZone) {
         this.exitZone = exitZone;
     }
 
-    void setExitDoor(Door exitDoor) {
+    public void setExitDoor(Door exitDoor) {
         this.exitDoor = exitDoor;
     }
 
-    void setPlayerSpawn(float playerSpawnX, float playerSpawnY) {
+    public void setPlayerSpawn(float playerSpawnX, float playerSpawnY) {
         this.playerSpawnX = playerSpawnX;
         this.playerSpawnY = playerSpawnY;
     }
@@ -405,7 +409,7 @@ public class LevelManager {
         }
     }
 
-    void createWall(float x, float y, float w, float h) {
+    public void createWall(float x, float y, float w, float h) {
         navigationWalls.add(new Rectangle(x, y, w, h));
         registerNavigationBounds(x, y, w, h);
         BodyDef bdef = new BodyDef();

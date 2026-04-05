@@ -5,7 +5,7 @@ import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetMessages;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.LevelManager;
 
 public final class GameRoomReviveSystem {
     public static final class Timers {

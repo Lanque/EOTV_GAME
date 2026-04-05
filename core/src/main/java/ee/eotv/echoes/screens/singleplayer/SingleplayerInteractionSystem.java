@@ -16,8 +16,8 @@ import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.gameplay.GameplayRules;
 import ee.eotv.echoes.managers.SoundManager;
-import ee.eotv.echoes.ui.InteractionPromptOverlay;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.ui.overlay.InteractionPromptOverlay;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.ArrayList;
 import java.util.Iterator;

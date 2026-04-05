@@ -21,10 +21,10 @@ import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.NetworkClient;
 import ee.eotv.echoes.screens.gameplay.MultiplayerGameScreen;
-import ee.eotv.echoes.ui.Hud;
-import ee.eotv.echoes.ui.InteractionPromptOverlay;
-import ee.eotv.echoes.ui.WorldRenderer;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.ui.overlay.InteractionPromptOverlay;
+import ee.eotv.echoes.ui.render.Hud;
+import ee.eotv.echoes.ui.render.WorldRenderer;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.Queue;
 

@@ -10,7 +10,7 @@ import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.NetworkClient;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.HashMap;
 import java.util.Map;
