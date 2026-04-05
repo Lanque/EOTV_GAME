@@ -1,12 +1,12 @@
-package ee.eotv.echoes.server.room;
+package ee.eotv.echoes.server.room.system;
 
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.util.GameLog;
 import ee.eotv.echoes.world.LevelManager;
 
-final class GameRoomSanitySystemSupport {
-    interface ScreamHandler {
+public final class GameRoomSanitySystemSupport {
+    public interface ScreamHandler {
         void onScream(Player source, float radius);
     }
 
@@ -22,13 +22,13 @@ final class GameRoomSanitySystemSupport {
     private int sanitySamples = 0;
     private int screamEvents = 0;
 
-    GameRoomSanitySystemSupport(int roomId, SanitySystem sanitySystem, LevelManager levelManager) {
+    public GameRoomSanitySystemSupport(int roomId, SanitySystem sanitySystem, LevelManager levelManager) {
         this.roomId = roomId;
         this.sanitySystem = sanitySystem;
         this.levelManager = levelManager;
     }
 
-    void updateSanityForPlayers(float delta, Player primaryPlayer, Player secondaryPlayer, ScreamHandler screamHandler) {
+    public void updateSanityForPlayers(float delta, Player primaryPlayer, Player secondaryPlayer, ScreamHandler screamHandler) {
         if (primaryPlayer == null) {
             return;
         }
@@ -40,7 +40,7 @@ final class GameRoomSanitySystemSupport {
         }
     }
 
-    void sampleTelemetry(float delta, Player hostPlayer, Player guestPlayer) {
+    public void sampleTelemetry(float delta, Player hostPlayer, Player guestPlayer) {
         sanityTelemetryTimer += delta;
         if (hostPlayer != null) {
             sanityAccum += hostPlayer.getSanity();

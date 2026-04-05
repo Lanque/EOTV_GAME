@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.singleplayer;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
@@ -10,8 +10,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import ee.eotv.echoes.ui.MenuButtonFactory;
 
-final class SingleplayerMenuOverlay {
-    interface Actions {
+public final class SingleplayerMenuOverlay {
+    public interface Actions {
         void onResume();
         void onSave();
         void onLoad();
@@ -28,7 +28,7 @@ final class SingleplayerMenuOverlay {
     private final Table victoryTable;
     private final Table gameOverTable;
 
-    SingleplayerMenuOverlay(Stage stage, Skin skin, Actions actions) {
+    public SingleplayerMenuOverlay(Stage stage, Skin skin, Actions actions) {
         this.stage = stage;
         this.skin = skin;
         this.actions = actions;
@@ -37,19 +37,19 @@ final class SingleplayerMenuOverlay {
         this.gameOverTable = createGameOverMenu();
     }
 
-    Table getPauseTable() {
+    public Table getPauseTable() {
         return pauseTable;
     }
 
-    Table getVictoryTable() {
+    public Table getVictoryTable() {
         return victoryTable;
     }
 
-    Table getGameOverTable() {
+    public Table getGameOverTable() {
         return gameOverTable;
     }
 
-    void renderBlockingMenu(float delta, boolean paused, boolean developerMenuVisible, boolean victory, boolean gameOver) {
+    public void renderBlockingMenu(float delta, boolean paused, boolean developerMenuVisible, boolean victory, boolean gameOver) {
         if (!(paused || developerMenuVisible || victory || gameOver)) {
             return;
         }

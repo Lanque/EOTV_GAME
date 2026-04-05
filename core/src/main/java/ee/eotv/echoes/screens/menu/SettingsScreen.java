@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.menu;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;

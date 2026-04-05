@@ -1,4 +1,4 @@
-package ee.eotv.echoes.server.room;
+package ee.eotv.echoes.server.room.system;
 
 import com.badlogic.gdx.graphics.Color;
 import ee.eotv.echoes.entities.Enemy;
@@ -7,13 +7,13 @@ import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.world.LevelManager;
 
-final class GameRoomEnemySystem {
-    interface EventSink {
+public final class GameRoomEnemySystem {
+    public interface EventSink {
         void sendSound(NetMessages.SoundType type, float x, float y);
         void sendEcho(float x, float y, float radius, Color color);
     }
 
-    void updateEnemies(LevelManager levelManager, Player hostPlayer, Player guestPlayer, float delta) {
+    public void updateEnemies(LevelManager levelManager, Player hostPlayer, Player guestPlayer, float delta) {
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) {
                 continue;
@@ -22,7 +22,7 @@ final class GameRoomEnemySystem {
         }
     }
 
-    void updateSoloEnemies(LevelManager levelManager, Player guestPlayer, float delta) {
+    public void updateSoloEnemies(LevelManager levelManager, Player guestPlayer, float delta) {
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) {
                 continue;
@@ -36,7 +36,7 @@ final class GameRoomEnemySystem {
         }
     }
 
-    void triggerSanityScream(LevelManager levelManager, Player source, float radius, EventSink eventSink) {
+    public void triggerSanityScream(LevelManager levelManager, Player source, float radius, EventSink eventSink) {
         if (source == null) {
             return;
         }

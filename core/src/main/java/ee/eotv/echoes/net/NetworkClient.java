@@ -99,13 +99,18 @@ public class NetworkClient {
     }
 
     public void createLobby(Player.Role preferredRole) {
-        createLobby(preferredRole, 0);
+        createLobby(preferredRole, 0, false);
     }
 
     public void createLobby(Player.Role preferredRole, int requestedLobbyId) {
+        createLobby(preferredRole, requestedLobbyId, false);
+    }
+
+    public void createLobby(Player.Role preferredRole, int requestedLobbyId, boolean restoreSavedRoom) {
         NetMessages.CreateLobbyRequest req = new NetMessages.CreateLobbyRequest();
         req.preferredRole = Player.toNetRole(preferredRole);
         req.requestedLobbyId = Math.max(0, requestedLobbyId);
+        req.restoreSavedRoom = restoreSavedRoom;
         client.sendTCP(req);
     }
 

@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.gameplay;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -16,8 +16,9 @@ import ee.eotv.echoes.Main;
 import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.managers.SoundManager;
+import ee.eotv.echoes.screens.menu.LevelSelectScreen;
 
-final class LabEnemyTestScreen implements Screen {
+public final class LabEnemyTestScreen implements Screen {
     private static final float MOVE_RANGE = 2.2f;
     private static final float MOVE_SPEED = 1.8f;
     private static final float WIDTH_STEP = 0.02f;
@@ -43,7 +44,7 @@ final class LabEnemyTestScreen implements Screen {
     private float animTimer = 0f;
     private boolean animate = true;
 
-    LabEnemyTestScreen(Main game, SoundManager soundManager) {
+    public LabEnemyTestScreen(Main game, SoundManager soundManager) {
         this.game = game;
         this.soundManager = soundManager;
         this.camera = new OrthographicCamera();

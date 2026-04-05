@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.multiplayer;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
@@ -10,8 +10,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import ee.eotv.echoes.ui.MenuButtonFactory;
 
-final class MultiplayerMenuOverlay {
-    interface Actions {
+public final class MultiplayerMenuOverlay {
+    public interface Actions {
         void onResume();
         void onSettings();
         void onSave();
@@ -29,7 +29,7 @@ final class MultiplayerMenuOverlay {
     private final Table victoryTable;
     private final Label persistenceStatusLabel;
 
-    MultiplayerMenuOverlay(Stage stage, Skin skin, Actions actions) {
+    public MultiplayerMenuOverlay(Stage stage, Skin skin, Actions actions) {
         this.stage = stage;
         this.skin = skin;
         this.actions = actions;
@@ -39,24 +39,24 @@ final class MultiplayerMenuOverlay {
         this.victoryTable = createVictoryMenu();
     }
 
-    Table getPauseTable() { return pauseTable; }
-    Table getGameOverTable() { return gameOverTable; }
-    Table getVictoryTable() { return victoryTable; }
+    public Table getPauseTable() { return pauseTable; }
+    public Table getGameOverTable() { return gameOverTable; }
+    public Table getVictoryTable() { return victoryTable; }
 
-    void setPersistenceStatus(String text, boolean success) {
+    public void setPersistenceStatus(String text, boolean success) {
         persistenceStatusLabel.setText(text == null ? "" : text);
         persistenceStatusLabel.setColor(success ? Color.GREEN : Color.SALMON);
     }
 
-    void renderPause(float delta) {
+    public void renderPause(float delta) {
         renderTable(delta, pauseTable, gameOverTable, victoryTable);
     }
 
-    void renderGameOver(float delta) {
+    public void renderGameOver(float delta) {
         renderTable(delta, gameOverTable, pauseTable, victoryTable);
     }
 
-    void renderVictory(float delta) {
+    public void renderVictory(float delta) {
         renderTable(delta, victoryTable, pauseTable, gameOverTable);
     }
 

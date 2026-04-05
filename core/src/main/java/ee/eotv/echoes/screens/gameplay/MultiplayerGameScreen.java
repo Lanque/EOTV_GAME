@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.gameplay;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -22,6 +22,12 @@ import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.NetworkClient;
+import ee.eotv.echoes.screens.menu.MainMenuScreen;
+import ee.eotv.echoes.screens.menu.MultiplayerMenuScreen;
+import ee.eotv.echoes.screens.menu.SettingsScreen;
+import ee.eotv.echoes.screens.multiplayer.MultiplayerClientEffectsSystem;
+import ee.eotv.echoes.screens.multiplayer.MultiplayerMenuOverlay;
+import ee.eotv.echoes.screens.multiplayer.MultiplayerWorldStateApplier;
 import ee.eotv.echoes.ui.DeveloperMenuOverlay;
 import ee.eotv.echoes.ui.Hud;
 import ee.eotv.echoes.ui.InteractionPromptOverlay;

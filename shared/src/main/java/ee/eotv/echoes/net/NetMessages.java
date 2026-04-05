@@ -64,6 +64,7 @@ public class NetMessages {
     public static class CreateLobbyRequest {
         public Role preferredRole;
         public int requestedLobbyId;
+        public boolean restoreSavedRoom;
     }
 
     public static class JoinLobbyRequest {

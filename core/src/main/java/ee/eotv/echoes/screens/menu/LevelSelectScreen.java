@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.menu;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Screen;
@@ -14,6 +14,8 @@ import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
 import ee.eotv.echoes.managers.SoundManager;
+import ee.eotv.echoes.screens.gameplay.GameScreen;
+import ee.eotv.echoes.screens.gameplay.LabEnemyTestScreen;
 import ee.eotv.echoes.ui.UiSkinFactory;
 import ee.eotv.echoes.world.GameLevelRegistry;
 

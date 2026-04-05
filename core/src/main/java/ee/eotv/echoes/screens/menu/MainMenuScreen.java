@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.menu;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Screen;
@@ -16,6 +16,7 @@ import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
 import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.managers.SoundManager;
+import ee.eotv.echoes.screens.gameplay.GameScreen;
 import ee.eotv.echoes.ui.UiSkinFactory;
 
 public class MainMenuScreen implements Screen {
@@ -126,6 +127,16 @@ public class MainMenuScreen implements Screen {
             }
         });
 
+        TextButton restoreMultiplayerBtn = new TextButton("RESTORE MP ROOM", skin);
+        restoreMultiplayerBtn.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                soundManager.playClick();
+                soundManager.stopMenuMusic();
+                game.setScreen(new MultiplayerMenuScreen(game, true));
+            }
+        });
+
         TextButton exitBtn = new TextButton("EXIT", skin);
         exitBtn.addListener(new ClickListener() {
             @Override
@@ -142,6 +153,7 @@ public class MainMenuScreen implements Screen {
         table.add(clearSaveBtn).width(200).height(50).pad(10).row();
         table.add(levelSelectBtn).width(200).height(50).pad(10).row();
         table.add(multiplayerBtn).width(200).height(50).pad(10).row();
+        table.add(restoreMultiplayerBtn).width(220).height(50).pad(10).row();
         table.add(settingsBtn).width(200).height(50).pad(10).row();
         table.add(exitBtn).width(200).height(50).pad(10);
         stage.addActor(table);

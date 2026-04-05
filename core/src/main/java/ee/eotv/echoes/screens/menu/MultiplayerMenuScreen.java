@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.menu;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Screen;
@@ -17,6 +17,7 @@ import ee.eotv.echoes.Main;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetworkClient;
 import ee.eotv.echoes.net.NetMessages;
+import ee.eotv.echoes.screens.gameplay.MultiplayerGameScreen;
 import ee.eotv.echoes.ui.UiSkinFactory;
 
 import java.io.IOException;
@@ -24,6 +25,7 @@ import java.io.IOException;
 public class MultiplayerMenuScreen implements Screen {
     private final Main game;
     private final Stage stage;
+    private final boolean preferRestoreFlow;
     private Skin skin;
 
     private NetworkClient client;
@@ -34,6 +36,7 @@ public class MultiplayerMenuScreen implements Screen {
 
     private Label statusLabel;
     private TextButton hostBtn;
+    private TextButton restoreBtn;
     private TextButton joinBtn;
     private TextButton flashlightBtn;
     private TextButton stonesBtn;
@@ -43,7 +46,12 @@ public class MultiplayerMenuScreen implements Screen {
     private TextField lobbyField;
 
     public MultiplayerMenuScreen(Main game) {
+        this(game, false);
+    }
+
+    public MultiplayerMenuScreen(Main game, boolean preferRestoreFlow) {
         this.game = game;
+        this.preferRestoreFlow = preferRestoreFlow;
         stage = new Stage(new FitViewport(1280, 720));
         Gdx.input.setInputProcessor(stage);
         createMenu();
@@ -58,6 +66,11 @@ public class MultiplayerMenuScreen implements Screen {
         titleLabel.setFontScale(2.0f);
 
         statusLabel = new Label("", new Label.LabelStyle(skin.getFont("default"), Color.LIGHT_GRAY));
+        if (preferRestoreFlow) {
+            statusLabel.setText("Enter saved room ID and choose RESTORE SAVED ROOM.");
+        } else {
+            statusLabel.setText("CREATE LOBBY auto-restores if a save exists for that Lobby ID.");
+        }
 
         flashlightBtn = new TextButton("FLASHLIGHT", skin);
         stonesBtn = new TextButton("STONES", skin);
@@ -83,7 +96,15 @@ public class MultiplayerMenuScreen implements Screen {
         hostBtn.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
-                startHosting();
+                startHosting(false);
+            }
+        });
+
+        restoreBtn = new TextButton("RESTORE SAVED ROOM", skin);
+        restoreBtn.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                startHosting(true);
             }
         });
 
@@ -129,30 +150,34 @@ public class MultiplayerMenuScreen implements Screen {
         table.add(ipField).width(240).height(40).pad(6).row();
         table.add(lobbyField).width(240).height(40).pad(6).row();
         table.add(hostBtn).width(200).height(45).pad(6).row();
+        table.add(restoreBtn).width(240).height(45).pad(6).row();
         table.add(joinBtn).width(200).height(45).pad(6).row();
         table.add(statusLabel).padTop(20).row();
         table.add(cancelBtn).width(200).height(45).pad(6).row();
         table.add(backBtn).width(200).height(45).pad(6);
 
         stage.addActor(table);
+        if (preferRestoreFlow) {
+            stage.setKeyboardFocus(lobbyField);
+        }
     }
 
-    private void startHosting() {
+    private void startHosting(boolean restoreSavedRoom) {
         stopNetwork();
         isWaiting = true;
         lobbyReady = false;
-        statusLabel.setText("Connecting to server...");
+        statusLabel.setText(restoreSavedRoom ? "Restoring saved room..." : "Connecting to server...");
 
         client = new NetworkClient();
         try {
-            int requestedLobbyId = parseRequestedLobbyId(false);
+            int requestedLobbyId = parseRequestedLobbyId(restoreSavedRoom);
             client.connect(ipField.getText());
-            client.createLobby(selectedRole, requestedLobbyId);
+            client.createLobby(selectedRole, requestedLobbyId, restoreSavedRoom);
         } catch (NumberFormatException e) {
-            statusLabel.setText("Invalid lobby ID.");
+            statusLabel.setText(restoreSavedRoom ? "Saved room ID required." : "Invalid lobby ID.");
             isWaiting = false;
         } catch (IOException e) {
-            statusLabel.setText("Failed to create lobby: " + e.getMessage());
+            statusLabel.setText((restoreSavedRoom ? "Failed to restore room: " : "Failed to create lobby: ") + e.getMessage());
             isWaiting = false;
         }
     }
@@ -226,7 +251,9 @@ public class MultiplayerMenuScreen implements Screen {
                 } else if (response != null && response.success && !lobbyReady) {
                     lobbyReady = true;
                     lobbyField.setText(String.valueOf(response.lobbyId));
-                    if (response.isHost) {
+                    if (response.message != null && !response.message.trim().isEmpty()) {
+                        statusLabel.setText(response.message);
+                    } else if (response.isHost) {
                         statusLabel.setText("Lobby " + response.lobbyId + " created. Waiting for player...");
                     } else {
                         statusLabel.setText("Joined lobby " + response.lobbyId + ". Waiting to start...");

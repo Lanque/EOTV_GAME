@@ -93,6 +93,7 @@ public class DedicatedServer extends ApplicationAdapter {
     private void handleCreateLobby(Connection connection, NetMessages.CreateLobbyRequest req) {
         Player.Role preferredRole = req.preferredRole == null ? null : Player.fromNetRole(req.preferredRole);
         int requestedRoomId = req == null ? 0 : req.requestedLobbyId;
+        boolean restoreSavedRoom = req != null && req.restoreSavedRoom;
         int roomId = reserveRoomId(requestedRoomId);
         if (roomId <= 0) {
             NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
@@ -114,10 +115,26 @@ public class DedicatedServer extends ApplicationAdapter {
         }
 
         NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
-        response.success = true;
         response.lobbyId = room.getId();
         response.isHost = true;
-        // Send immediate success response so client does not timeout while waiting.
+        try {
+            boolean shouldRestoreSavedRoom = restoreSavedRoom || (requestedRoomId > 0 && room.hasSavedRoom());
+            if (shouldRestoreSavedRoom) {
+                room.restoreSavedRoom();
+                response.success = true;
+                response.message = "Saved room restored. Waiting for player...";
+            } else {
+                response.success = true;
+            }
+        } catch (Exception e) {
+            rooms.remove(room.getId());
+            emptyRoomSinceMs.remove(room.getId());
+            playerToRoomMap.remove(connection.getID(), room.getId());
+            response.success = false;
+            response.message = e.getMessage() == null || e.getMessage().trim().isEmpty()
+                ? "Unable to restore saved room."
+                : e.getMessage();
+        }
         connection.sendTCP(response);
     }
 

@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.gameplay;
 
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.Gdx;
@@ -37,6 +37,11 @@ import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.managers.SanitySystem;
+import ee.eotv.echoes.screens.menu.MainMenuScreen;
+import ee.eotv.echoes.screens.menu.SettingsScreen;
+import ee.eotv.echoes.screens.singleplayer.SingleplayerInteractionSystem;
+import ee.eotv.echoes.screens.singleplayer.SingleplayerMenuOverlay;
+import ee.eotv.echoes.screens.singleplayer.SingleplayerSanityEffectsSystem;
 import ee.eotv.echoes.world.GameLevelRegistry;
 
 import java.util.Iterator;

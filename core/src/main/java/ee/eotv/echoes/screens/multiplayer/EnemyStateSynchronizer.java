@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.multiplayer;
 
 import com.badlogic.gdx.math.Vector2;
 import ee.eotv.echoes.entities.Enemy;

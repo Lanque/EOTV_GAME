@@ -3,6 +3,7 @@ package ee.eotv.echoes.server.room;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
+import ee.eotv.echoes.server.room.state.RoomItemTracker;
 import ee.eotv.echoes.world.GameLevelRegistry;
 import ee.eotv.echoes.world.LevelManager;
 

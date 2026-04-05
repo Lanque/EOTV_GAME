@@ -30,6 +30,10 @@ final class RoomPersistenceManager {
         return snapshot;
     }
 
+    boolean hasSave(int roomId) {
+        return Files.exists(getSavePath(roomId));
+    }
+
     void save(int roomId, RoomSnapshot snapshot) throws IOException {
         if (snapshot == null) {
             return;

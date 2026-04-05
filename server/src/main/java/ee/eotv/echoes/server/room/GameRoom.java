@@ -13,6 +13,16 @@ import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
+import ee.eotv.echoes.server.room.state.RoomItemTracker;
+import ee.eotv.echoes.server.room.state.RoomStateAssembler;
+import ee.eotv.echoes.server.room.support.GameRoomDebugController;
+import ee.eotv.echoes.server.room.support.GameRoomEventHub;
+import ee.eotv.echoes.server.room.support.GameRoomInteractionResolver;
+import ee.eotv.echoes.server.room.support.GameRoomPlayerActionRelay;
+import ee.eotv.echoes.server.room.system.GameRoomEnemySystem;
+import ee.eotv.echoes.server.room.system.GameRoomObjectiveSystem;
+import ee.eotv.echoes.server.room.system.GameRoomReviveSystem;
+import ee.eotv.echoes.server.room.system.GameRoomSanitySystemSupport;
 import ee.eotv.echoes.util.GameLog;
 
 import java.util.Map;
@@ -55,6 +65,7 @@ public class GameRoom {
     private final Map<Integer, Player> players = new ConcurrentHashMap<>();
     private Player hostPlayerEntity;
     private Player guestPlayerEntity;
+    private RoomPersistenceManager.PlayerSnapshot pendingGuestSnapshot;
 
     private final Map<Integer, NetMessages.InputState> latestInputs = new ConcurrentHashMap<>();
     private final Map<Integer, Boolean> pendingToggleLight = new ConcurrentHashMap<>();
@@ -206,6 +217,10 @@ public class GameRoom {
 
         guestPlayerEntity = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnX + SPAWN_OFFSET_X, spawnY);
         guestPlayerEntity.setActionListener(createActionListener(levelManager));
+        if (pendingGuestSnapshot != null) {
+            applyPlayerSnapshot(guestPlayerEntity, pendingGuestSnapshot);
+            pendingGuestSnapshot = null;
+        }
         players.put(GUEST_ID, guestPlayerEntity);
     }
 
@@ -405,6 +420,18 @@ public class GameRoom {
                 : e.getMessage();
         }
         eventHub().broadcastTCP(response);
+    }
+
+    public synchronized void restoreSavedRoom() throws java.io.IOException {
+        RoomPersistenceManager.RoomSnapshot snapshot = persistenceManager.load(id);
+        if (snapshot == null) {
+            throw new java.io.IOException("No room save found.");
+        }
+        restoreSnapshot(snapshot);
+    }
+
+    public synchronized boolean hasSavedRoom() {
+        return persistenceManager.hasSave(id);
     }
 
     public synchronized void handleDeleteSaveRequest(int connectionId) {
@@ -820,6 +847,7 @@ public class GameRoom {
         currentLevelIndex = GameLevelRegistry.clampLevelIndex(snapshot.currentLevelIndex);
         hostRole = snapshot.hostPlayer != null && snapshot.hostPlayer.role != null ? snapshot.hostPlayer.role : hostRole;
         guestRole = snapshot.guestPlayer != null && snapshot.guestPlayer.role != null ? snapshot.guestPlayer.role : guestRole;
+        pendingGuestSnapshot = snapshot.guestPlayer;
         levelManager = levelCoordinator.createLevelManager(currentLevelIndex);
         stoneManager = createStoneManager(levelManager);
         if (snapshot.world != null) {
@@ -871,6 +899,7 @@ public class GameRoom {
         if (guestPlayerEntity != null) {
             applyPlayerSnapshot(guestPlayerEntity, snapshot.guestPlayer);
             players.put(GUEST_ID, guestPlayerEntity);
+            pendingGuestSnapshot = null;
         }
 
         gameOver = snapshot.gameOver;
