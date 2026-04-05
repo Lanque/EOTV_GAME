@@ -7,6 +7,7 @@ import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.LabEnemy;
@@ -33,13 +34,14 @@ final class MultiplayerClientEffectsSystem {
         void setMatchState(boolean gameOver, boolean victory);
     }
 
-    private static final float REVIVE_TIME_REQUIRED = 2.5f;
+    private static final float REVIVE_TIME_REQUIRED = GameConfig.Revive.TIME_REQUIRED;
     private static final float LEVER_PULL_TIME = 0.75f;
-    private static final float GENERATOR_REPAIR_TIME = 10f;
+    private static final float GENERATOR_REPAIR_TIME = GameConfig.Generator.REPAIR_TIME;
     private static final float ANTIDOTE_APPLY_TIME = 5f;
     private static final float ANTIDOTE_RANGE = 1.2f;
     private static final float INTERP_DELAY_SEC = 0.03f;
-    private static final float MAX_POWER = 2.0f;
+    private static final float MAX_POWER = GameConfig.Stone.MAX_POWER;
+    private static final float MIN_THROW_POWER = GameConfig.Stone.MIN_THROW_POWER;
 
     private final NetworkClient client;
     private final int localPlayerId;
@@ -56,6 +58,7 @@ final class MultiplayerClientEffectsSystem {
     private boolean pendingLocalToggle = false;
     private float lastLocalAimAngle = 0f;
     private float reviveDisplayTimer = 0f;
+    private float reviveGraceTimer = 0f;
     private float antidoteHoldTimer = 0f;
     private int currentLevelIndex;
 
@@ -123,12 +126,14 @@ final class MultiplayerClientEffectsSystem {
             updateAntidoteHoldTimer(delta, localPlayer, KeybindManager.isPressed(KeybindManager.Action.INTERACT));
         } else {
             reviveDisplayTimer = 0f;
+            reviveGraceTimer = 0f;
             antidoteHoldTimer = 0f;
         }
     }
 
     void renderRevivePrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
-                            boolean developerMenuVisible, Player localPlayer, Player remotePlayer) {
+                            boolean developerMenuVisible, Player localPlayer, Player remotePlayer,
+                            OrthographicCamera worldCamera) {
         if (paused || gameOver || victory || developerMenuVisible || localPlayer == null || remotePlayer == null) {
             return;
         }
@@ -136,18 +141,25 @@ final class MultiplayerClientEffectsSystem {
         boolean canRevive = !localPlayer.isDowned()
             && remotePlayer.isDowned()
             && localPlayer.getPosition().dst(remotePlayer.getPosition()) <= reviveRange;
-        if (!canRevive) {
+        boolean canShowGrace = !localPlayer.isDowned()
+            && remotePlayer.isDowned()
+            && reviveDisplayTimer > 0f
+            && localPlayer.getPosition().dst(remotePlayer.getPosition()) <= reviveRange + 0.6f;
+        if (!canRevive && !canShowGrace) {
             return;
         }
 
         float progress = Math.min(reviveDisplayTimer / REVIVE_TIME_REQUIRED, 1f);
-        overlay.renderPrompt("Hold E to revive", progress, true,
-            new Color(0.8f, 0.2f, 0.2f, 0.9f), 0.095f, 0.05f);
+        boolean holdingInteract = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
+        String text = canRevive && holdingInteract
+            ? "Hold E to revive"
+            : (progress > 0f ? "Press E to resume revive" : "Press E to revive");
+        overlay.renderPrompt(text, progress, true, new Color(0.8f, 0.2f, 0.2f, 0.9f), 0.17f, 0.135f);
     }
 
     void renderGeneratorPrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
                                boolean developerMenuVisible, Player localPlayer, Player remotePlayer,
-                               LevelManager levelManager) {
+                               LevelManager levelManager, OrthographicCamera worldCamera) {
         if (paused || gameOver || victory || developerMenuVisible || localPlayer == null || localPlayer.isDowned()) {
             return;
         }
@@ -164,12 +176,9 @@ final class MultiplayerClientEffectsSystem {
 
         Lever leverTarget = findLeverTarget(localPlayer, levelManager);
         if (leverTarget != null && !leverTarget.isActivated()) {
-            String text = isHoldingRepair ? "Pulling lever..." : "Hold E to pull lever";
+            String text = isHoldingRepair ? "Hold E to pull lever" : "Press E to pull lever";
             float progress = Math.min(leverTarget.getProgress() / LEVER_PULL_TIME, 1f);
-            if (!isHoldingRepair && progress <= 0f) {
-                return;
-            }
-            overlay.renderPrompt(text, progress, true, new Color(0.9f, 0.72f, 0.24f, 0.95f));
+            overlay.renderPrompt(text, progress, true, new Color(0.9f, 0.72f, 0.24f, 0.95f), 0.17f, 0.135f);
             return;
         }
 
@@ -178,16 +187,14 @@ final class MultiplayerClientEffectsSystem {
             return;
         }
 
-        String text = isHoldingRepair ? "Repairing generator..." : "Hold E to repair";
+        String text = isHoldingRepair ? "Hold E to repair" : "Press E to repair";
         float progress = Math.min(target.getRepairProgress() / GENERATOR_REPAIR_TIME, 1f);
-        if (!isHoldingRepair && progress <= 0f) {
-            return;
-        }
-        overlay.renderPrompt(text, progress, true, new Color(0.2f, 0.8f, 0.3f, 0.9f));
+        overlay.renderPrompt(text, progress, true, new Color(0.2f, 0.8f, 0.3f, 0.9f), 0.17f, 0.135f);
     }
 
     void renderAntidotePrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
-                              boolean developerMenuVisible, Player localPlayer, LevelManager levelManager) {
+                              boolean developerMenuVisible, Player localPlayer, LevelManager levelManager,
+                              OrthographicCamera worldCamera) {
         if (paused || gameOver || victory || developerMenuVisible || localPlayer == null || localPlayer.isDowned()) {
             return;
         }
@@ -197,11 +204,14 @@ final class MultiplayerClientEffectsSystem {
         }
         boolean holdingInteract = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
         float progress = Math.min(antidoteHoldTimer / ANTIDOTE_APPLY_TIME, 1f);
-        if (!holdingInteract && progress <= 0f) {
-            overlay.renderPrompt("Hold E to apply antidote", 0f, true, new Color(0.35f, 0.95f, 0.45f, 0.95f));
-            return;
-        }
-        overlay.renderPrompt("Applying antidote...", progress, true, new Color(0.35f, 0.95f, 0.45f, 0.95f));
+        overlay.renderPrompt(
+            holdingInteract ? "Hold E to apply antidote" : "Press E to apply antidote",
+            progress,
+            true,
+            new Color(0.35f, 0.95f, 0.45f, 0.95f),
+            0.17f,
+            0.135f
+        );
     }
 
     float computeChaseMusicIntensity(LevelManager levelManager, Player localPlayer, Player remotePlayer) {
@@ -293,16 +303,20 @@ final class MultiplayerClientEffectsSystem {
         if (!overlayOpen && localPlayer.canThrowStones() && !isRepairing) {
             if (Gdx.input.isButtonPressed(Input.Buttons.LEFT) && localPlayer.getAmmo() > 0) {
                 isCharging = true;
-                currentPower = Math.min(currentPower + 2.4f * Gdx.graphics.getDeltaTime(), MAX_POWER);
+                currentPower = computeStonePower(localPlayer, mouse.x, mouse.y);
             } else if (isCharging) {
-                NetMessages.ThrowStone throwStone = new NetMessages.ThrowStone();
-                throwStone.playerId = localPlayerId;
-                throwStone.targetX = mouse.x;
-                throwStone.targetY = mouse.y;
-                throwStone.power = currentPower;
-                client.sendThrow(throwStone);
-                Vector2 dir = new Vector2(mouse.x - localPlayer.getPosition().x, mouse.y - localPlayer.getPosition().y).nor();
-                worldRenderer.spawnStoneThrowParticles(localPlayer.getPosition().x, localPlayer.getPosition().y, dir.x, dir.y);
+                currentPower = computeStonePower(localPlayer, mouse.x, mouse.y);
+                Vector2 aimVector = new Vector2(mouse.x - localPlayer.getPosition().x, mouse.y - localPlayer.getPosition().y);
+                if (aimVector.len2() > 0.0001f && currentPower >= MIN_THROW_POWER) {
+                    NetMessages.ThrowStone throwStone = new NetMessages.ThrowStone();
+                    throwStone.playerId = localPlayerId;
+                    throwStone.targetX = mouse.x;
+                    throwStone.targetY = mouse.y;
+                    throwStone.power = currentPower;
+                    client.sendThrow(throwStone);
+                    Vector2 dir = aimVector.nor();
+                    worldRenderer.spawnStoneThrowParticles(localPlayer.getPosition().x, localPlayer.getPosition().y, dir.x, dir.y);
+                }
                 currentPower = 0f;
                 isCharging = false;
             }
@@ -361,6 +375,11 @@ final class MultiplayerClientEffectsSystem {
             .setCrankFlashlight(input.crank)
             .setAimAngle(input.aimAngle);
         localPlayer.updateFromInput(Gdx.graphics.getDeltaTime(), predicted, null, null);
+    }
+
+    private float computeStonePower(Player localPlayer, float targetX, float targetY) {
+        float distance = localPlayer.getPosition().dst(targetX, targetY);
+        return StoneManager.computeChargePower(distance, MAX_POWER);
     }
 
     private void handleEchoEvents(LevelManager levelManager) {
@@ -494,15 +513,25 @@ final class MultiplayerClientEffectsSystem {
     }
 
     private void updateReviveDisplayTimer(float delta, Player localPlayer, Player remotePlayer, boolean isHoldingRevive) {
-        boolean canRevive = localPlayer != null
+        boolean hasReviveTarget = localPlayer != null
             && remotePlayer != null
             && !localPlayer.isDowned()
-            && remotePlayer.isDowned()
-            && localPlayer.getPosition().dst(remotePlayer.getPosition()) <= reviveRange;
+            && remotePlayer.isDowned();
+        if (!hasReviveTarget) {
+            reviveDisplayTimer = 0f;
+            reviveGraceTimer = 0f;
+            return;
+        }
+
+        boolean canRevive = localPlayer.getPosition().dst(remotePlayer.getPosition()) <= reviveRange;
         if (canRevive && isHoldingRevive) {
             reviveDisplayTimer = Math.min(reviveDisplayTimer + delta, REVIVE_TIME_REQUIRED);
+            reviveGraceTimer = GameConfig.Revive.GRACE_WINDOW;
         } else {
-            reviveDisplayTimer = 0f;
+            reviveGraceTimer = Math.max(0f, reviveGraceTimer - delta);
+            if (reviveGraceTimer <= 0f) {
+                reviveDisplayTimer = 0f;
+            }
         }
     }
 

@@ -1,8 +1,10 @@
 package ee.eotv.echoes.screens;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
+import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.AntidoteStation;
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
@@ -110,7 +112,8 @@ final class SingleplayerInteractionSystem {
     }
 
     void renderInteractionPrompt(InteractionPromptOverlay overlay, boolean paused, boolean victory,
-                                 boolean gameOver, boolean developerMenuVisible, boolean holdingRepair) {
+                                 boolean gameOver, boolean developerMenuVisible, boolean holdingRepair,
+                                 OrthographicCamera worldCamera) {
         if (paused || victory || gameOver || developerMenuVisible || player.isDowned()) {
             return;
         }
@@ -118,39 +121,36 @@ final class SingleplayerInteractionSystem {
         LabEnemy antidoteTarget = findStunnedLabEnemy();
         if (antidoteTarget != null) {
             float progress = Math.min(antidoteHoldTimer / ANTIDOTE_APPLY_TIME, 1f);
-            if (holdingRepair || progress > 0f) {
-                overlay.renderPrompt(
-                    holdingRepair ? "Applying antidote..." : "Hold E to apply antidote",
-                    progress,
-                    true,
-                    new Color(0.35f, 0.95f, 0.45f, 0.95f)
-                );
-            }
+            overlay.renderPrompt(
+                holdingRepair ? "Hold E to apply antidote" : "Press E to apply antidote",
+                progress,
+                true,
+                new Color(0.35f, 0.95f, 0.45f, 0.95f),
+                0.17f,
+                0.135f
+            );
             return;
         }
 
         AntidoteStation stationTarget = findAntidoteStationTarget();
         if (stationTarget != null) {
             float progress = Math.min(stationTarget.getProgress() / ANTIDOTE_CRAFT_TIME, 1f);
-            if (holdingRepair || progress > 0f) {
-                overlay.renderPrompt(
-                    holdingRepair ? "Crafting antidote..." : "Hold E to craft antidote",
-                    progress,
-                    true,
-                    new Color(0.55f, 0.85f, 1f, 0.95f)
-                );
-            }
+            overlay.renderPrompt(
+                holdingRepair ? "Hold E to craft antidote" : "Press E to craft antidote",
+                progress,
+                true,
+                new Color(0.55f, 0.85f, 1f, 0.95f),
+                0.17f,
+                0.135f
+            );
             return;
         }
 
         Lever leverTarget = findLeverTarget();
         if (leverTarget != null && !leverTarget.isActivated()) {
-            String text = holdingRepair ? "Pulling lever..." : "Hold E to pull lever";
+            String text = holdingRepair ? "Hold E to pull lever" : "Press E to pull lever";
             float progress = Math.min(leverTarget.getProgress() / leverPullTime, 1f);
-            if (!holdingRepair && progress <= 0f) {
-                return;
-            }
-            overlay.renderPrompt(text, progress, true, new Color(0.9f, 0.72f, 0.24f, 0.95f));
+            overlay.renderPrompt(text, progress, true, new Color(0.9f, 0.72f, 0.24f, 0.95f), 0.17f, 0.135f);
             return;
         }
 
@@ -159,12 +159,9 @@ final class SingleplayerInteractionSystem {
             return;
         }
 
-        String text = holdingRepair ? "Repairing generator..." : "Hold E to repair";
+        String text = holdingRepair ? "Hold E to repair" : "Press E to repair";
         float progress = Math.min(target.getRepairProgress() / generatorRepairTime, 1f);
-        if (!holdingRepair && progress <= 0f) {
-            return;
-        }
-        overlay.renderPrompt(text, progress, true, new Color(0.2f, 0.8f, 0.3f, 0.9f));
+        overlay.renderPrompt(text, progress, true, new Color(0.2f, 0.8f, 0.3f, 0.9f), 0.17f, 0.135f);
     }
 
     private Generator findRepairTarget() {
@@ -278,12 +275,14 @@ final class SingleplayerInteractionSystem {
                 float next = generator.getRepairProgress() + delta;
                 if (next >= generatorRepairTime) {
                     generator.setRepaired(true);
+                    generator.resetRepairNoise();
                     lockLinkedPressurePlates(generator);
                 } else {
                     generator.setRepairProgress(next);
+                    emitRepairDangerPulse(generator, delta);
                 }
             } else {
-                generator.setRepairProgress(0f);
+                generator.resetRepairNoise();
             }
         }
 
@@ -312,6 +311,8 @@ final class SingleplayerInteractionSystem {
         positions.add(player.getPosition());
         for (PressurePlate plate : levelManager.getPressurePlates()) {
             plate.update(positions);
+            // In singleplayer, stepping on a plate must permanently unlock its door,
+            // otherwise remote plate-door setups become impossible to solve alone.
             if (plate.isPressed() && !plate.isLockedOpen()) {
                 plate.lockOpen();
             }
@@ -405,5 +406,20 @@ final class SingleplayerInteractionSystem {
             levelManager.getExitZone().constrainPlayer(player);
             exitHandler.onExitReached();
         }
+    }
+
+    private void emitRepairDangerPulse(Generator generator, float delta) {
+        if (!generator.advanceRepairNoise(delta)) {
+            return;
+        }
+
+        float x = generator.getPosition().x;
+        float y = generator.getPosition().y;
+        float listenerX = player.getPosition().x;
+        float listenerY = player.getPosition().y;
+        float radius = GameConfig.Generator.REPAIR_NOISE_RADIUS;
+        soundManager.playDynamoAt(x, y, listenerX, listenerY, 0.8f, radius + 4f);
+        levelManager.addEcho(x, y, radius, new Color(1f, 0.55f, 0.18f, 0.92f));
+        levelManager.alertEnemies(x, y, radius, GameConfig.Generator.REPAIR_NOISE_AGGRO_TIME);
     }
 }

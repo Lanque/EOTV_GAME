@@ -2,6 +2,7 @@ package ee.eotv.echoes.server.room;
 
 import com.badlogic.gdx.graphics.Color;
 import com.esotericsoftware.kryonet.Connection;
+import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.AntidoteStation;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
@@ -28,10 +29,10 @@ public class GameRoom {
     private static final String LOG_SOURCE = "GameRoom";
     private static final int HOST_ID = 1;
     private static final int GUEST_ID = 2;
-    private static final float REVIVE_TIME_REQUIRED = 2.5f;
-    private static final float REVIVE_RANGE = 1.8f;
-    private static final float GENERATOR_REPAIR_TIME = 10f;
-    private static final float GENERATOR_REPAIR_RANGE = 1.2f;
+    private static final float REVIVE_TIME_REQUIRED = GameConfig.Revive.TIME_REQUIRED;
+    private static final float REVIVE_RANGE = GameConfig.Revive.RANGE;
+    private static final float GENERATOR_REPAIR_TIME = GameConfig.Generator.REPAIR_TIME;
+    private static final float GENERATOR_REPAIR_RANGE = GameConfig.Generator.REPAIR_RANGE;
     private static final float LEVER_PULL_TIME = 0.75f;
     private static final float ANTIDOTE_CRAFT_TIME = 10f;
     private static final float ANTIDOTE_APPLY_RANGE = 1.2f;
@@ -82,6 +83,8 @@ public class GameRoom {
 
     private float reviveTimerHost = 0f;
     private float reviveTimerGuest = 0f;
+    private float reviveGraceHost = 0f;
+    private float reviveGraceGuest = 0f;
 
     /**
      * Creates a room with a host player.
@@ -261,6 +264,10 @@ public class GameRoom {
         antidoteTimers.remove(playerId);
         latestInputs.remove(playerId);
         pendingToggleLight.remove(playerId);
+        reviveTimerHost = 0f;
+        reviveTimerGuest = 0f;
+        reviveGraceHost = 0f;
+        reviveGraceGuest = 0f;
         if (playerId == GUEST_ID) {
             latestInputs.remove(GUEST_ID);
             pendingToggleLight.remove(GUEST_ID);
@@ -464,10 +471,14 @@ public class GameRoom {
             hostInput,
             guestInput,
             reviveTimerHost,
-            reviveTimerGuest
+            reviveTimerGuest,
+            reviveGraceHost,
+            reviveGraceGuest
         );
-        reviveTimerHost = timers.getHostTimer();
-        reviveTimerGuest = timers.getGuestTimer();
+        reviveTimerHost = timers.getHostProgress();
+        reviveTimerGuest = timers.getGuestProgress();
+        reviveGraceHost = timers.getHostGrace();
+        reviveGraceGuest = timers.getGuestGrace();
         sanitySupport.updateSanityForPlayers(delta, hostPlayerEntity, guestPlayerEntity, this::triggerSanityScream);
         objectiveSystem.updateLevers(delta, interactionTargets.getHostLever(), interactionTargets.getGuestLever());
         objectiveSystem.updateGenerators(delta, interactionTargets.getHostGenerator(), interactionTargets.getGuestGenerator());
@@ -499,6 +510,8 @@ public class GameRoom {
 
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
+        reviveGraceHost = 0f;
+        reviveGraceGuest = 0f;
         sanitySupport.updateSanityForPlayers(delta, guestPlayerEntity, null, this::triggerSanityScream);
         objectiveSystem.updateLevers(delta, null, interactionTargets.getGuestLever());
         objectiveSystem.updateGenerators(delta, null, interactionTargets.getGuestGenerator());
@@ -635,7 +648,7 @@ public class GameRoom {
 
     private StoneManager createStoneManager(LevelManager manager) {
         StoneManager managerInstance = new StoneManager(manager.getWorld(), manager, null);
-        managerInstance.setMaxPower(2.0f);
+        managerInstance.setMaxPower(GameConfig.Stone.MAX_POWER);
         managerInstance.setImpactListener(this::sendStoneImpact);
         managerInstance.setThrowListener((x, y, dirX, dirY, power) -> sendSoundEvent(NetMessages.SoundType.THROW, x, y));
         managerInstance.setFlightListener(this::sendStoneFlight);
@@ -674,6 +687,8 @@ public class GameRoom {
         victory = false;
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
+        reviveGraceHost = 0f;
+        reviveGraceGuest = 0f;
         antidoteTimers.clear();
         pendingToggleLight.clear();
         latestInputs.clear();
@@ -862,6 +877,8 @@ public class GameRoom {
         victory = snapshot.victory;
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
+        reviveGraceHost = 0f;
+        reviveGraceGuest = 0f;
         antidoteTimers.clear();
         pendingToggleLight.clear();
         latestInputs.clear();

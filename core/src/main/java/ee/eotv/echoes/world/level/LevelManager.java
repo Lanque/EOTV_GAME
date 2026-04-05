@@ -533,6 +533,70 @@ public class LevelManager {
         return true;
     }
 
+    public int getRepairedGeneratorCount() {
+        int count = 0;
+        for (Generator generator : generators) {
+            if (generator.isRepaired()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getActivatedLeverCount() {
+        int count = 0;
+        for (Lever lever : levers) {
+            if (lever.isActivated()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getActivatedSoundPlateCount() {
+        int count = 0;
+        for (SoundPlate plate : soundPlates) {
+            if (plate.isActivated()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getLockedPressurePlateCount() {
+        int count = 0;
+        for (PressurePlate plate : pressurePlates) {
+            if (plate.isLockedOpen()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getKilledLabEnemyCount() {
+        int count = 0;
+        for (Enemy enemy : enemies) {
+            if (enemy instanceof LabEnemy && ((LabEnemy) enemy).isDead()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getCompletedObjectiveCount() {
+        if (totalLabEnemies > 0) {
+            return getKilledLabEnemyCount();
+        }
+        return getRepairedGeneratorCount() + getActivatedLeverCount() + getActivatedSoundPlateCount();
+    }
+
+    public int getTotalObjectiveCount() {
+        if (totalLabEnemies > 0) {
+            return totalLabEnemies;
+        }
+        return generators.size() + levers.size() + soundPlates.size();
+    }
+
     public boolean areAllObjectivesCompleted() {
         if (totalLabEnemies > 0) {
             return areAllLabEnemiesKilled();

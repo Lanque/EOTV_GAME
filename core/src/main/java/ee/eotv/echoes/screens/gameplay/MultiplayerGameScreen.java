@@ -14,6 +14,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
+import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.managers.SanitySystem;
@@ -66,8 +67,8 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
     private final MultiplayerClientEffectsSystem clientEffectsSystem;
     private MultiplayerMenuOverlay menuOverlay;
 
-    private float reviveRange = 1.8f;
-    private float generatorRepairRange = 1.2f;
+    private float reviveRange = GameConfig.Revive.RANGE;
+    private float generatorRepairRange = GameConfig.Generator.REPAIR_RANGE;
     private float leverInteractRange = 1.25f;
 
     private boolean isGameOver = false;
@@ -160,7 +161,7 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
         pauseTable = menuOverlay.getPauseTable();
         gameOverTable = menuOverlay.getGameOverTable();
         victoryTable = menuOverlay.getVictoryTable();
-        overlayFont = UiFontFactory.createUiFont(22);
+        overlayFont = UiFontFactory.createUiFont(16);
         interactionPromptOverlay = new InteractionPromptOverlay(stage, game.getBatch(), overlayFont, overlayRenderer);
         missionBrief = new MissionBriefOverlay(INTRO_PAGE_COUNT, introAutoHideSeconds);
         developerMenu = new DeveloperMenuOverlay(stage, skin, this::handleDeveloperAction);
@@ -240,7 +241,7 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
 
         worldRenderer.render(camera, localPlayer, remotePlayer, trajectoryManager, showTrajectory);
 
-        hud.render(localPlayer, camera, sanityHint);
+        hud.render(localPlayer, camera, sanityHint, levelManager);
         if (!missionBrief.isVisible()) {
             renderRevivePrompt();
             renderGeneratorPrompt();
@@ -349,7 +350,8 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
             isVictory,
             developerMenu.isVisible(),
             localPlayer,
-            remotePlayer
+            remotePlayer,
+            camera
         );
     }
 
@@ -362,7 +364,8 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
             developerMenu.isVisible(),
             localPlayer,
             remotePlayer,
-            levelManager
+            levelManager,
+            camera
         );
     }
 
@@ -374,7 +377,8 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
             isVictory,
             developerMenu.isVisible(),
             localPlayer,
-            levelManager
+            levelManager,
+            camera
         );
     }
 

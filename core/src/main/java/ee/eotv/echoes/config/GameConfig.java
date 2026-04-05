@@ -31,6 +31,10 @@ public final class GameConfig {
         public static final float WALK_ANIM_FRAME = 0.15f;
         public static final float RUN_ECHO_RADIUS = 32f;
         public static final float WALK_ECHO_RADIUS = 18f;
+        public static final float FLASHLIGHT_MAX_CHARGE = 140f;
+        public static final float FLASHLIGHT_DRAIN_PER_SECOND = 6.2f;
+        public static final float FLASHLIGHT_CHARGE_PER_SECOND = 30f;
+        public static final float DYNAMO_PULSE_RADIUS = 15f;
 
         public static final float MOVE_EPSILON = 0.1f;
         private Player() {}
@@ -56,18 +60,24 @@ public final class GameConfig {
     public static final class Revive {
         public static final float TIME_REQUIRED = 2.5f;
         public static final float RANGE = 1.8f;
+        public static final float GRACE_WINDOW = 0.85f;
         private Revive() {}
     }
 
     public static final class Generator {
-        public static final float REPAIR_TIME = 10f;
+        public static final float REPAIR_TIME = 7.5f;
         public static final float REPAIR_RANGE = 1.2f;
+        public static final float REPAIR_NOISE_INTERVAL = 1.1f;
+        public static final float REPAIR_NOISE_RADIUS = 18f;
+        public static final float REPAIR_NOISE_AGGRO_TIME = 2.5f;
         private Generator() {}
     }
 
     public static final class Stone {
         public static final float MAX_POWER = 1.2f;
-        public static final float CHARGE_RATE = 1.5f;
+        public static final float MIN_THROW_DISTANCE = 0.45f;
+        public static final float POWER_PER_WORLD_UNIT = 0.3f;
+        public static final float MIN_THROW_POWER = 0.12f;
         public static final float TRAVEL_TIME = 0.6f;
         public static final float BODY_RADIUS = 0.1f;
         public static final float DENSITY = 2.0f;

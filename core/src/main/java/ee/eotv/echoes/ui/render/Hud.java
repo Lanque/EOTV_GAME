@@ -11,18 +11,27 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
+import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.world.LevelManager;
 
 public class Hud implements Disposable {
-    private static final Color PANEL_BG = new Color(0.12f, 0.09f, 0.07f, 0.88f);
-    private static final Color PANEL_HEAD = new Color(0.26f, 0.18f, 0.12f, 0.96f);
-    private static final Color PANEL_BORDER = new Color(0.55f, 0.40f, 0.22f, 0.95f);
-    private static final Color BAR_BG = new Color(0.18f, 0.14f, 0.11f, 1f);
-    private static final Color STAMINA = new Color(0.36f, 0.74f, 0.32f, 1f);
-    private static final Color SANITY = new Color(0.70f, 0.32f, 0.30f, 1f);
-    private static final Color DYNAMO = new Color(0.88f, 0.73f, 0.28f, 1f);
+    private static final Color CHIP_BG = new Color(0.03f, 0.03f, 0.04f, 0.34f);
+    private static final Color CHIP_BORDER = new Color(1f, 1f, 1f, 0.08f);
+    private static final Color BAR_BG = new Color(0.05f, 0.05f, 0.06f, 0.48f);
+    private static final Color SANITY = new Color(0.78f, 0.34f, 0.32f, 0.96f);
+    private static final Color DYNAMO = new Color(0.90f, 0.78f, 0.34f, 0.94f);
+    private static final Color STAMINA = new Color(0.42f, 0.78f, 0.38f, 0.92f);
+    private static final Color SAFE = new Color(0.62f, 0.88f, 0.58f, 0.95f);
+    private static final Color DANGER = new Color(0.96f, 0.42f, 0.36f, 0.95f);
+    private static final Color CLEAR = new Color(0.86f, 0.84f, 0.78f, 0.88f);
+    private static final Color OBJECTIVE = new Color(0.94f, 0.82f, 0.42f, 0.96f);
+    private static final Color STONE_ICON = new Color(0.78f, 0.80f, 0.84f, 0.95f);
+    private static final Color STONE_SHADOW = new Color(0.18f, 0.20f, 0.24f, 0.55f);
     private static final float BLINK_DURATION = 3.0f;
     private static final float BLINK_SPEED = 8.0f;
+    private static final float OBJECTIVE_BANNER_DURATION = 4.5f;
+    private static final int MAX_VISIBLE_STONE_ICONS = 6;
 
     private final ShapeRenderer shapeRenderer = new ShapeRenderer();
     private final SpriteBatch textBatch = new SpriteBatch();
@@ -34,22 +43,157 @@ public class Hud implements Disposable {
     private int lastTitlePx = -1;
     private int lastBodyPx = -1;
 
-    private Texture slingshotTex;
     private Texture antidoteTex;
     private float slingshotBlinkTimer = 0f;
     private float antidoteBlinkTimer = 0f;
     private boolean prevHasSlingshot = false;
     private boolean prevHasAntidote = false;
 
+    private String lastObjectiveBannerText = null;
+    private float objectiveBannerTimer = 0f;
+    private boolean objectiveBannerPrimed = false;
+
     public Hud() {
         loadItemTextures();
     }
 
     public void render(Player player, OrthographicCamera camera, SanityHint hint) {
+        render(player, camera, hint, null);
+    }
+
+    public void render(Player player, OrthographicCamera camera, SanityHint hint, LevelManager levelManager) {
         ensureFonts();
         float delta = Gdx.graphics.getDeltaTime();
         uiProjection.setToOrtho2D(0f, 0f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        updateBlinkState(player, delta);
+        updateObjectiveBanner(levelManager, delta);
 
+        float scale = Math.max(0.85f, Math.min(1.22f, Gdx.graphics.getHeight() / 900f));
+        float pad = 18f * scale;
+        float barWidth = 176f * scale;
+        float barHeight = 7f * scale;
+        float barGap = 24f * scale;
+        float chipHeight = 24f * scale;
+        float topY = Gdx.graphics.getHeight() - pad - 22f * scale;
+        float leftX = pad;
+
+        boolean showDynamo = player.canUseFlashlight();
+        boolean showStamina = player.isRunning() || safeRatio(player.getStamina(), player.getMaxStamina()) < 0.985f;
+        boolean showStones = shouldShowStoneChip(player);
+        boolean showKeycard = shouldShowKeycardChip(player, levelManager);
+        boolean showAntidote = shouldShowAntidoteChip(player);
+
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+
+        shapeRenderer.setProjectionMatrix(uiProjection);
+        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        float currentY = topY;
+        drawStatusBar(leftX, currentY, barWidth, barHeight, safeRatio(player.getSanity(), player.getMaxSanity()), SANITY);
+        currentY -= barGap;
+
+        if (showDynamo) {
+            drawStatusBar(leftX, currentY, barWidth, barHeight, player.getFlashlightChargeRatio(), DYNAMO);
+            currentY -= barGap;
+        }
+
+        if (showStamina) {
+            drawStatusBar(leftX, currentY, barWidth, barHeight, safeRatio(player.getStamina(), player.getMaxStamina()), STAMINA);
+        }
+
+        float chipY = pad;
+        int ammoCount = Math.max(0, player.getAmmo());
+        int visibleStoneIcons = Math.min(ammoCount, MAX_VISIBLE_STONE_ICONS);
+        int extraStoneCount = Math.max(0, ammoCount - visibleStoneIcons);
+        float stoneChipWidth = computeStoneChipWidth(scale, visibleStoneIcons, extraStoneCount);
+        if (showStones) {
+            drawChip(leftX, chipY, stoneChipWidth, chipHeight);
+            drawStoneAmmo(leftX, chipY, chipHeight, scale, visibleStoneIcons);
+        }
+        if (showKeycard) {
+            float chipX = leftX + (showStones ? stoneChipWidth + 8f * scale : 0f);
+            drawChip(chipX, chipY, 112f * scale, chipHeight);
+        }
+        if (showAntidote) {
+            float antidoteX = Gdx.graphics.getWidth() - pad - 44f * scale;
+            drawChip(antidoteX, chipY, 44f * scale, chipHeight);
+        }
+
+        if (objectiveBannerTimer > 0f && lastObjectiveBannerText != null) {
+            float alpha = Math.min(1f, objectiveBannerTimer) * 0.92f;
+            float bannerWidth = Math.max(180f * scale, Gdx.graphics.getWidth() * 0.18f);
+            float bannerHeight = 28f * scale;
+            float bannerX = Gdx.graphics.getWidth() * 0.5f - bannerWidth * 0.5f;
+            float bannerY = Gdx.graphics.getHeight() - 52f * scale;
+            shapeRenderer.setColor(0.02f, 0.02f, 0.03f, 0.28f * alpha);
+            shapeRenderer.rect(bannerX, bannerY, bannerWidth, bannerHeight);
+            shapeRenderer.setColor(1f, 1f, 1f, 0.07f * alpha);
+            shapeRenderer.rect(bannerX, bannerY + bannerHeight - 1.5f * scale, bannerWidth, 1.5f * scale);
+        }
+        shapeRenderer.end();
+
+        textBatch.setProjectionMatrix(uiProjection);
+        textBatch.begin();
+        bodyFont.setColor(resolveHintColor(hint));
+        drawRightText(resolveHintText(hint), leftX + barWidth, topY + 28f * scale);
+
+        bodyFont.setColor(0.90f, 0.88f, 0.84f, 0.96f);
+        bodyFont.draw(textBatch, "SANITY", leftX, topY + 11f * scale);
+        drawRightText(percent(safeRatio(player.getSanity(), player.getMaxSanity())), leftX + barWidth, topY + 11f * scale);
+
+        float textY = topY - barGap + 11f * scale;
+        if (showDynamo) {
+            bodyFont.setColor(0.92f, 0.90f, 0.84f, 0.92f);
+            bodyFont.draw(textBatch, "DYNAMO", leftX, textY);
+            drawRightText(String.format("%.1fs", player.getFlashlightSecondsLeft()), leftX + barWidth, textY);
+            textY -= barGap;
+        }
+        if (showStamina) {
+            bodyFont.setColor(0.86f, 0.90f, 0.84f, 0.88f);
+            bodyFont.draw(textBatch, "STAMINA", leftX, textY);
+            drawRightText(percent(safeRatio(player.getStamina(), player.getMaxStamina())), leftX + barWidth, textY);
+        }
+
+        if (showStones && extraStoneCount > 0) {
+            bodyFont.setColor(0.92f, 0.90f, 0.86f, 0.88f);
+            bodyFont.draw(textBatch, "+" + extraStoneCount, leftX + stoneChipWidth - 16f * scale, chipY + 17f * scale);
+        }
+
+        if (showKeycard) {
+            float chipX = leftX + (showStones ? stoneChipWidth + 8f * scale : 0f);
+            bodyFont.setColor(player.hasKeycard()
+                ? new Color(0.96f, 0.88f, 0.54f, 0.95f)
+                : new Color(0.88f, 0.86f, 0.82f, 0.72f));
+            bodyFont.draw(textBatch, player.hasKeycard() ? "KEYCARD READY" : "KEYCARD NEEDED", chipX + 8f * scale, chipY + 17f * scale);
+        }
+
+        if (showAntidote) {
+            float antidoteX = Gdx.graphics.getWidth() - pad - 44f * scale;
+            textBatch.setColor(1f, 1f, 1f, computeBlinkAlpha(antidoteBlinkTimer, player.hasAntidote));
+            if (antidoteTex != null) {
+                textBatch.draw(antidoteTex, antidoteX + 12f * scale, chipY + 4f * scale, 15f * scale, 15f * scale);
+            }
+            textBatch.setColor(1f, 1f, 1f, 1f);
+        }
+
+        if (objectiveBannerTimer > 0f && lastObjectiveBannerText != null) {
+            float alpha = Math.min(1f, objectiveBannerTimer);
+            titleFont.setColor(OBJECTIVE.r, OBJECTIVE.g, OBJECTIVE.b, alpha);
+            titleFont.draw(
+                textBatch,
+                lastObjectiveBannerText,
+                0f,
+                Gdx.graphics.getHeight() - 32f * scale,
+                Gdx.graphics.getWidth(),
+                com.badlogic.gdx.utils.Align.center,
+                false
+            );
+        }
+        textBatch.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    private void updateBlinkState(Player player, float delta) {
         if (player.hasSlingshot && !prevHasSlingshot) {
             slingshotBlinkTimer = BLINK_DURATION;
         }
@@ -66,128 +210,120 @@ public class Hud implements Disposable {
         prevHasAntidote = player.hasAntidote;
         slingshotBlinkTimer = Math.max(0f, slingshotBlinkTimer - delta);
         antidoteBlinkTimer = Math.max(0f, antidoteBlinkTimer - delta);
+    }
 
-        float slingshotAlpha = computeBlinkAlpha(slingshotBlinkTimer, player.hasSlingshot);
-        float antidoteAlpha = computeBlinkAlpha(antidoteBlinkTimer, player.hasAntidote);
-        float scale = Math.max(0.85f, Math.min(1.25f, Gdx.graphics.getHeight() / 900f));
-        boolean showDynamo = player.canUseFlashlight();
-
-        float panelX = 16f * scale;
-        float panelW = 340f * scale;
-        float panelH = (showDynamo ? 184f : 148f) * scale;
-        float panelY = Gdx.graphics.getHeight() - (18f * scale) - panelH;
-        float headH = 36f * scale;
-        float pad = 14f * scale;
-        float barH = 10f * scale;
-        float rowStep = 38f * scale;
-        float barX = panelX + pad;
-        float barW = panelW - pad * 2f;
-        float row1Y = panelY + panelH - headH - 24f * scale;
-        float row2Y = row1Y - rowStep;
-        float row3Y = row2Y - rowStep;
-
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-
-        shapeRenderer.setProjectionMatrix(uiProjection);
-        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled);
-        shapeRenderer.setColor(0f, 0f, 0f, 0.28f);
-        shapeRenderer.rect(panelX + 3f * scale, panelY - 3f * scale, panelW, panelH);
-        shapeRenderer.setColor(PANEL_BG);
-        shapeRenderer.rect(panelX, panelY, panelW, panelH);
-        shapeRenderer.setColor(PANEL_HEAD);
-        shapeRenderer.rect(panelX, panelY + panelH - headH, panelW, headH);
-
-        float border = 2f * scale;
-        shapeRenderer.setColor(PANEL_BORDER);
-        shapeRenderer.rect(panelX, panelY + panelH - border, panelW, border);
-        shapeRenderer.rect(panelX, panelY, panelW, border);
-        shapeRenderer.rect(panelX, panelY, border, panelH);
-        shapeRenderer.rect(panelX + panelW - border, panelY, border, panelH);
-
-        drawBar(barX, row1Y, barW, barH, safeRatio(player.getStamina(), player.getMaxStamina()), STAMINA);
-        drawBar(barX, row2Y, barW, barH, safeRatio(player.getSanity(), player.getMaxSanity()), SANITY);
-        if (showDynamo) {
-            drawBar(barX, row3Y, barW, barH, player.getFlashlightChargeRatio(), DYNAMO);
+    private void updateObjectiveBanner(LevelManager levelManager, float delta) {
+        objectiveBannerTimer = Math.max(0f, objectiveBannerTimer - delta);
+        String nextText = buildObjectiveBannerText(levelManager);
+        if (!objectiveBannerPrimed) {
+            objectiveBannerPrimed = true;
+            lastObjectiveBannerText = nextText;
+            if (nextText != null) {
+                objectiveBannerTimer = OBJECTIVE_BANNER_DURATION;
+            }
+            return;
         }
-        shapeRenderer.end();
-
-        textBatch.setProjectionMatrix(uiProjection);
-        textBatch.begin();
-        titleFont.setColor(0.94f, 0.86f, 0.64f, 1f);
-        titleFont.draw(textBatch, "SURVIVAL KIT", panelX + pad - 1f, panelY + panelH - 10f * scale);
-
-        bodyFont.setColor(0.93f, 0.90f, 0.84f, 1f);
-        bodyFont.draw(textBatch, "Stamina", barX, row1Y + 17f * scale);
-        bodyFont.draw(textBatch, "Sanity", barX, row2Y + 17f * scale);
-        if (showDynamo) {
-            bodyFont.draw(textBatch, "Dynamo", barX, row3Y + 17f * scale);
+        boolean changed = nextText != null && !nextText.equals(lastObjectiveBannerText);
+        if (changed) {
+            lastObjectiveBannerText = nextText;
+            objectiveBannerTimer = OBJECTIVE_BANNER_DURATION;
         }
+    }
 
-        drawRightText(percent(safeRatio(player.getStamina(), player.getMaxStamina())), panelX + panelW - pad, row1Y + 17f * scale);
-        drawRightText(percent(safeRatio(player.getSanity(), player.getMaxSanity())), panelX + panelW - pad, row2Y + 17f * scale);
-        if (showDynamo) {
-            drawRightText(String.format("%.1fs", player.getFlashlightSecondsLeft()), panelX + panelW - pad, row3Y + 17f * scale);
+    private String buildObjectiveBannerText(LevelManager levelManager) {
+        if (levelManager == null) {
+            return null;
         }
-
-        float infoY = panelY + 18f * scale;
-        float iconSize = 18f * scale;
-        boolean isStones = player.getRole() == Player.Role.STONES || player.getRole() == Player.Role.ALL;
-        if (isStones && player.hasSlingshot && slingshotTex != null) {
-            textBatch.setColor(1f, 1f, 1f, slingshotAlpha);
-            textBatch.draw(slingshotTex, barX, infoY - iconSize * 0.15f, iconSize, iconSize);
-            textBatch.setColor(1f, 1f, 1f, 1f);
-            bodyFont.setColor(0.88f, 0.82f, 0.70f, 1f);
-            bodyFont.draw(textBatch, "x" + player.getAmmo(), barX + iconSize + 4f * scale, infoY + 14f * scale);
-        } else {
-            bodyFont.setColor(0.88f, 0.82f, 0.70f, 1f);
-            bodyFont.draw(textBatch, "Stones: " + player.getAmmo(), barX, infoY);
+        if (levelManager.areAllObjectivesCompleted()) {
+            return levelManager.isExitUnlocked() ? "EXIT UNLOCKED" : "OBJECTIVES COMPLETE";
         }
-
-        if (player.canUseFlashlight() && player.hasAntidote && antidoteTex != null) {
-            float iconX = panelX + panelW - pad - iconSize;
-            textBatch.setColor(1f, 1f, 1f, antidoteAlpha);
-            textBatch.draw(antidoteTex, iconX, infoY - iconSize * 0.15f, iconSize, iconSize);
-            textBatch.setColor(1f, 1f, 1f, 1f);
-
-            String cardText = player.hasKeycard() ? "Keycard OK" : "No Keycard";
-            bodyFont.setColor(player.hasKeycard()
-                ? new Color(0.95f, 0.82f, 0.40f, 1f)
-                : new Color(0.66f, 0.56f, 0.45f, 1f));
-            glyphLayout.setText(bodyFont, cardText);
-            float cardX = iconX - glyphLayout.width - 6f * scale;
-            bodyFont.draw(textBatch, cardText, cardX, infoY + 14f * scale);
-        } else {
-            String cardText = player.hasKeycard() ? "Keycard: Collected" : "Keycard: Not Found";
-            bodyFont.setColor(player.hasKeycard()
-                ? new Color(0.95f, 0.82f, 0.40f, 1f)
-                : new Color(0.66f, 0.56f, 0.45f, 1f));
-            drawRightText(cardText, panelX + panelW - pad, infoY);
+        if (levelManager.getTotalLabEnemies() > 0) {
+            return "LAB TARGETS " + levelManager.getKilledLabEnemyCount() + "/" + levelManager.getTotalLabEnemies();
         }
-
-        if (hint != null) {
-            String state = hint.isSafeZone() ? "SAFE" : (hint.isInDarkness() ? "DANGER" : "CLEAR");
-            Color stateColor = hint.isSafeZone()
-                ? new Color(0.56f, 0.84f, 0.50f, 1f)
-                : (hint.isInDarkness()
-                ? new Color(0.90f, 0.35f, 0.32f, 1f)
-                : new Color(0.86f, 0.78f, 0.58f, 1f));
-            bodyFont.setColor(stateColor);
-            drawRightText(state, panelX + panelW - pad, panelY + panelH - headH + 12f * scale);
+        int total = levelManager.getTotalObjectiveCount();
+        if (total <= 0) {
+            return null;
         }
-        textBatch.end();
-        Gdx.gl.glDisable(GL20.GL_BLEND);
+        return "OBJECTIVES " + levelManager.getCompletedObjectiveCount() + "/" + total;
+    }
+
+    private boolean shouldShowStoneChip(Player player) {
+        return (player.getRole() == Player.Role.STONES || player.getRole() == Player.Role.ALL)
+            && (player.getAmmo() > 0 || player.hasSlingshot || slingshotBlinkTimer > 0f);
+    }
+
+    private boolean shouldShowKeycardChip(Player player, LevelManager levelManager) {
+        if (player.hasKeycard()) {
+            return true;
+        }
+        if (levelManager == null) {
+            return false;
+        }
+        for (Door door : levelManager.getDoors()) {
+            if (!door.isOpen() && player.getPosition().dst(door.getCenter()) <= 2.2f) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean shouldShowAntidoteChip(Player player) {
+        return player.hasAntidote || antidoteBlinkTimer > 0f;
+    }
+
+    private void drawStatusBar(float x, float topY, float width, float height, float ratio, Color color) {
+        float y = topY - height;
+        shapeRenderer.setColor(CHIP_BG);
+        shapeRenderer.rect(x - 4f, y - 7f, width + 8f, height + 14f);
+        shapeRenderer.setColor(BAR_BG);
+        shapeRenderer.rect(x, y, width, height);
+        shapeRenderer.setColor(color);
+        shapeRenderer.rect(x, y, width * Math.max(0f, Math.min(1f, ratio)), height);
+        shapeRenderer.setColor(CHIP_BORDER);
+        shapeRenderer.rect(x, y + height, width, 1f);
+    }
+
+    private void drawChip(float x, float y, float width, float height) {
+        shapeRenderer.setColor(CHIP_BG);
+        shapeRenderer.rect(x, y, width, height);
+        shapeRenderer.setColor(CHIP_BORDER);
+        shapeRenderer.rect(x, y + height - 1f, width, 1f);
+    }
+
+    private float computeStoneChipWidth(float scale, int visibleStoneIcons, int extraStoneCount) {
+        if (visibleStoneIcons <= 0 && extraStoneCount <= 0) {
+            return 32f * scale;
+        }
+        float iconSpacing = 10f * scale;
+        float width = 14f * scale + visibleStoneIcons * iconSpacing;
+        if (extraStoneCount > 0) {
+            width += 20f * scale;
+        }
+        return Math.max(32f * scale, width);
+    }
+
+    private void drawStoneAmmo(float chipX, float chipY, float chipHeight, float scale, int visibleStoneIcons) {
+        if (visibleStoneIcons <= 0) {
+            return;
+        }
+        float centerY = chipY + chipHeight * 0.5f;
+        float startX = chipX + 8f * scale;
+        float iconSpacing = 10f * scale;
+        float radius = 2.9f * scale;
+
+        for (int i = 0; i < visibleStoneIcons; i++) {
+            float x = startX + i * iconSpacing + radius;
+            shapeRenderer.setColor(STONE_SHADOW);
+            shapeRenderer.circle(x + 0.9f * scale, centerY - 0.8f * scale, radius + 0.5f * scale, 12);
+            shapeRenderer.setColor(STONE_ICON);
+            shapeRenderer.circle(x, centerY + 0.4f * scale, radius, 12);
+            shapeRenderer.circle(x + 2.2f * scale, centerY - 1.0f * scale, radius * 0.72f, 10);
+        }
     }
 
     private void loadItemTextures() {
         if (Gdx.gl == null) {
             return;
-        }
-        try {
-            slingshotTex = new Texture(Gdx.files.internal("images/slingshot.png"));
-            slingshotTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
-        } catch (Exception ignored) {
-            slingshotTex = null;
         }
         try {
             antidoteTex = new Texture(Gdx.files.internal("images/antidote.png"));
@@ -208,14 +344,6 @@ public class Hud implements Disposable {
         return 0.35f + 0.65f * (sin * 0.5f + 0.5f);
     }
 
-    private void drawBar(float x, float y, float w, float h, float ratio, Color fill) {
-        float value = Math.max(0f, Math.min(1f, ratio));
-        shapeRenderer.setColor(BAR_BG);
-        shapeRenderer.rect(x, y, w, h);
-        shapeRenderer.setColor(fill);
-        shapeRenderer.rect(x, y, w * value, h);
-    }
-
     private void drawRightText(String text, float rightX, float y) {
         glyphLayout.setText(bodyFont, text);
         bodyFont.draw(textBatch, text, rightX - glyphLayout.width, y);
@@ -232,9 +360,35 @@ public class Hud implements Disposable {
         return Math.round(Math.max(0f, Math.min(1f, ratio)) * 100f) + "%";
     }
 
+    private String resolveHintText(SanityHint hint) {
+        if (hint == null) {
+            return "";
+        }
+        if (hint.isSafeZone()) {
+            return "SAFE";
+        }
+        if (hint.isInDarkness()) {
+            return "DANGER";
+        }
+        return "CLEAR";
+    }
+
+    private Color resolveHintColor(SanityHint hint) {
+        if (hint == null) {
+            return CLEAR;
+        }
+        if (hint.isSafeZone()) {
+            return SAFE;
+        }
+        if (hint.isInDarkness()) {
+            return DANGER;
+        }
+        return CLEAR;
+    }
+
     private void ensureFonts() {
-        int targetTitle = Math.max(18, Math.min(30, Math.round(Gdx.graphics.getHeight() / 45f)));
-        int targetBody = Math.max(14, Math.min(24, Math.round(Gdx.graphics.getHeight() / 60f)));
+        int targetTitle = Math.max(16, Math.min(24, Math.round(Gdx.graphics.getHeight() / 52f)));
+        int targetBody = Math.max(12, Math.min(18, Math.round(Gdx.graphics.getHeight() / 72f)));
         if (targetTitle == lastTitlePx && targetBody == lastBodyPx && titleFont != null && bodyFont != null) {
             return;
         }
@@ -259,9 +413,6 @@ public class Hud implements Disposable {
         }
         if (bodyFont != null) {
             bodyFont.dispose();
-        }
-        if (slingshotTex != null) {
-            slingshotTex.dispose();
         }
         if (antidoteTex != null) {
             antidoteTex.dispose();
