@@ -15,6 +15,7 @@ import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.ui.effects.ParticleEffects;
+import ee.eotv.echoes.world.level.GameLevelRegistry;
 import ee.eotv.echoes.world.level.LevelManager;
 
 public class WorldRenderer {
@@ -81,9 +82,12 @@ public class WorldRenderer {
             item.render(shapeRenderer);
         }
 
-        // Render generators
-        for (Generator generator : levelManager.getGenerators()) {
-            generator.render(shapeRenderer);
+        // Render generators (skip computers with pairingId > 0)
+        if (GameLevelRegistry.shouldRenderGenerators(levelManager.getLevelIndex())) {
+            for (Generator generator : levelManager.getGenerators()) {
+                if (generator.getPairingId() > 0) continue; // Computer, not a visual generator
+                generator.render(shapeRenderer);
+            }
         }
 
         renderObjectiveHighlights();
@@ -121,7 +125,6 @@ public class WorldRenderer {
         // ===== STEP 4: APPLY LIGHTING OVERLAY =====
         // This darkens everything except where lights shine
         if (levelManager.isLightingEnabled() && levelManager.getRayHandler() != null) {
-            // CRITICAL: The lighting system needs to multiply/darken what's already rendered
             levelManager.getRayHandler().setCombinedMatrix(
                 camera.combined,
                 camera.position.x,

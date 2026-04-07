@@ -187,6 +187,23 @@ public class Player {
             body.getPosition().x - 0.5f,
             body.getPosition().y - 0.5f,
             1f, 1f);
+
+        // [NEW] Render slingshot on player if equipped
+        if (hasSlingshot) {
+            TextureRegion slingshotRegion = Item.getSlingshotRegion();
+            if (slingshotRegion != null) {
+                float slingshotSize = 0.6f;
+                float offsetX = facingRight ? 0.35f : -0.35f;
+                float offsetY = 0.2f;
+                float drawX = body.getPosition().x + offsetX - slingshotSize * 0.5f;
+                float drawY = body.getPosition().y + offsetY - slingshotSize * 0.5f;
+                if (facingRight) {
+                    batch.draw(slingshotRegion, drawX, drawY, slingshotSize, slingshotSize);
+                } else {
+                    batch.draw(slingshotRegion, drawX + slingshotSize, drawY, -slingshotSize, slingshotSize);
+                }
+            }
+        }
     }
 
     /**

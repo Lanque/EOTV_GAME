@@ -55,6 +55,9 @@ public class Enemy {
     private float width = 1.0f;
     private float height = 1.0f;
     private boolean active = true;
+    protected boolean stunned = false;
+    protected float stunTimer = 0f;
+    protected static final float STUN_DURATION = 4f;
 
     private float drawOffsetX = 0f;
     private float drawOffsetY = 0.1f;
@@ -122,9 +125,32 @@ public class Enemy {
         update(player, null, delta);
     }
 
+    public void stun() {
+        stunned = true;
+        stunTimer = STUN_DURATION;
+        forceReturnToPatrol();
+        body.setLinearVelocity(0, 0);
+    }
+
+    public boolean isStunned() {
+        return stunned;
+    }
+
     public void update(Player primaryPlayer, Player secondaryPlayer, float delta) {
         if (!active) {
             return;
+        }
+
+        // Handle stun timer
+        if (stunned) {
+            stunTimer -= delta;
+            if (stunTimer <= 0f) {
+                stunned = false;
+                stunTimer = 0f;
+            } else {
+                body.setLinearVelocity(0, 0);
+                return; // Skip all AI while stunned
+            }
         }
 
         updateState(primaryPlayer, secondaryPlayer, delta);

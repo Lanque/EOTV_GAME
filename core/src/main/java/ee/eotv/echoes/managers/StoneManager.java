@@ -8,7 +8,11 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.physics.box2d.*;
+import com.badlogic.gdx.physics.box2d.Body;
+import com.badlogic.gdx.physics.box2d.BodyDef;
+import com.badlogic.gdx.physics.box2d.CircleShape;
+import com.badlogic.gdx.physics.box2d.FixtureDef;
+import com.badlogic.gdx.physics.box2d.World;
 import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Item;
@@ -38,7 +42,8 @@ public class StoneManager {
         float timeAlive = 0;
         float trailTimer = 0;
         Player thrower;
-        public Stone(Body b, Player thrower) {
+
+        Stone(Body b, Player thrower) {
             this.body = b;
             this.thrower = thrower;
         }
@@ -70,8 +75,9 @@ public class StoneManager {
     }
 
     public void setImpactListener(StoneImpactListener listener) { this.impactListener = listener; }
-    public void setThrowListener(StoneThrowListener listener)   { this.throwListener = listener; }
+    public void setThrowListener(StoneThrowListener listener) { this.throwListener = listener; }
     public void setFlightListener(StoneFlightListener listener) { this.flightListener = listener; }
+
     public void setChargeState(float power, boolean charging) {
         currentPower = Math.max(0f, Math.min(power, maxPower));
         isCharging = charging;
@@ -150,8 +156,12 @@ public class StoneManager {
             shapeRenderer.circle(dotX, dotY, size, 8);
         }
         shapeRenderer.setColor(1, 1, 1, 0.8f);
-        shapeRenderer.circle(startPos.x + dir.x * (distance + 0.7f),
-            startPos.y + dir.y * (distance + 0.7f), 0.15f, 10);
+        shapeRenderer.circle(
+            startPos.x + dir.x * (distance + 0.7f),
+            startPos.y + dir.y * (distance + 0.7f),
+            0.15f,
+            10
+        );
         shapeRenderer.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
     }
@@ -265,15 +275,6 @@ public class StoneManager {
         }
     }
 
-    /**
-     * Kontrollib kas kivi tabas vaenlast.
-     *
-     * LabEnemy stun tingimused:
-     *   - STONES roll + hasSlingshot → stun (multiplayer normaalne)
-     *   - ALL roll (singleplayer)    → stun alati, slingshot pole nõutud
-     *   - FLASHLIGHT roll            → ei stuni (vale roll)
-     *   - thrower == null            → stun alati (server-side kivi, roll pole teada)
-     */
     private boolean handleEnemyImpact(float x, float y, Player thrower) {
         if (levelManager == null) return false;
         boolean hit = false;
@@ -287,19 +288,20 @@ public class StoneManager {
 
                 boolean canStun;
                 if (thrower == null) {
-                    // Server-side — luba alati
-                    canStun = true;
-                } else if (thrower.getRole() == Player.Role.ALL) {
-                    // Singleplayer — luba alati (slingshot pole nõutud)
                     canStun = true;
                 } else {
-                    // Multiplayer STONES roll — vajab slingshot'i
-                    canStun = thrower.hasSlingshot;
+                    canStun = thrower.hasSlingshot
+                        && (thrower.getRole() == Player.Role.STONES || thrower.getRole() == Player.Role.ALL);
                 }
 
                 if (canStun) {
                     lab.stun();
                     GameLog.debug("StoneManager", "LabEnemy stunned at (" + x + ", " + y + ").");
+                }
+            } else {
+                if (thrower != null && thrower.getRole() == Player.Role.ALL && thrower.hasSlingshot) {
+                    enemy.stun();
+                    System.out.println("Regular Enemy stunned at (" + x + "," + y + ")");
                 }
             }
         }
