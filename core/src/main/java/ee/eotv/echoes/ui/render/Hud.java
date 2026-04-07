@@ -17,6 +17,7 @@ import ee.eotv.echoes.ui.theme.UiFontFactory;
 import ee.eotv.echoes.world.level.LevelManager;
 
 public class Hud implements Disposable {
+    private static final float LOW_DYNAMO_WARNING_SECONDS = 5f;
     private static final Color CHIP_BG = new Color(0.03f, 0.03f, 0.04f, 0.34f);
     private static final Color CHIP_BORDER = new Color(1f, 1f, 1f, 0.08f);
     private static final Color BAR_BG = new Color(0.05f, 0.05f, 0.06f, 0.48f);
@@ -144,9 +145,12 @@ public class Hud implements Disposable {
 
         float textY = topY - barGap + 11f * scale;
         if (showDynamo) {
-            bodyFont.setColor(0.92f, 0.90f, 0.84f, 0.92f);
+            float flashlightSecondsLeft = player.getFlashlightSecondsLeft();
+            bodyFont.setColor(flashlightSecondsLeft < LOW_DYNAMO_WARNING_SECONDS
+                ? new Color(0.96f, 0.42f, 0.36f, 0.95f)
+                : new Color(0.92f, 0.90f, 0.84f, 0.92f));
             bodyFont.draw(textBatch, "DYNAMO", leftX, textY);
-            drawRightText(String.format("%.1fs", player.getFlashlightSecondsLeft()), leftX + barWidth, textY);
+            drawRightText(String.format("%.1fs", flashlightSecondsLeft), leftX + barWidth, textY);
             textY -= barGap;
         }
         if (showStamina) {

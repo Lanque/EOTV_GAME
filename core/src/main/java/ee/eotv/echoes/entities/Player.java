@@ -76,12 +76,14 @@ public class Player {
     private float flashlightCharge = GameConfig.Player.FLASHLIGHT_MAX_CHARGE;
     private float flashlightDrainPerSecond = GameConfig.Player.FLASHLIGHT_DRAIN_PER_SECOND;
     private float flashlightChargePerSecond = GameConfig.Player.FLASHLIGHT_CHARGE_PER_SECOND;
+    private static final float FLASHLIGHT_RELIGHT_THRESHOLD_SECONDS = 5f;
     private boolean infiniteFlashlight = false;
     private float crankPulseTimer = 0f;
     private float crankPulseInterval = 0.45f;
     private boolean lowBatteryFlickerOn = false;
     private float lowBatteryFlickerTimer = 0f;
     private float lowBatteryFlickerDuration = 0f;
+    private boolean relightOnCharge = false;
 
     // Animation state
     private Texture texture;
@@ -382,6 +384,9 @@ public class Player {
 
     public void setLightOn(boolean lightOn) {
         isLightOn = lightOn && canUseFlashlight() && flashlightCharge > 0f;
+        if (isLightOn) {
+            relightOnCharge = true;
+        }
         if (!isLightOn) {
             if (flashlight != null) {
                 flashlight.remove();
@@ -529,6 +534,7 @@ public class Player {
         this.infiniteFlashlight = infiniteFlashlight;
         if (infiniteFlashlight) {
             flashlightCharge = maxFlashlightCharge;
+            relightOnCharge = true;
             if (canUseFlashlight()) setLightOn(true);
         }
     }
@@ -592,10 +598,18 @@ public class Player {
         }
         if (isLightOn) {
             flashlightCharge = Math.max(0f, flashlightCharge - flashlightDrainPerSecond * delta);
-            if (flashlightCharge <= 0f) setLightOn(false);
+            if (flashlightCharge <= 0f) {
+                relightOnCharge = true;
+                setLightOn(false);
+            }
         }
         if (cranking) {
             flashlightCharge = Math.min(maxFlashlightCharge, flashlightCharge + flashlightChargePerSecond * delta);
+            if (!isLightOn && relightOnCharge
+                && getFlashlightSecondsLeft() >= FLASHLIGHT_RELIGHT_THRESHOLD_SECONDS
+                && canUseFlashlight()) {
+                setLightOn(true);
+            }
         }
         updateLowBatteryFlicker(delta);
     }
