@@ -1,4 +1,4 @@
-package ee.eotv.echoes.server.room;
+package ee.eotv.echoes.server.room.system;
 
 import com.badlogic.gdx.graphics.Color;
 import ee.eotv.echoes.config.GameConfig;
@@ -10,33 +10,34 @@ import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.net.NetMessages;
-import ee.eotv.echoes.world.GameLevelRegistry;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.server.room.state.RoomItemTracker;
+import ee.eotv.echoes.world.level.GameLevelRegistry;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.ArrayList;
 import java.util.Iterator;
 
-final class GameRoomObjectiveSystem {
-    interface EventSink {
+public final class GameRoomObjectiveSystem {
+    public interface EventSink {
         void sendSound(NetMessages.SoundType type, float x, float y);
         void sendEcho(float x, float y, float radius, Color color);
         void loadNextLevel();
     }
 
-    static final class Outcome {
+    public static final class Outcome {
         private final boolean gameOver;
         private final boolean victory;
 
-        Outcome(boolean gameOver, boolean victory) {
+        public Outcome(boolean gameOver, boolean victory) {
             this.gameOver = gameOver;
             this.victory = victory;
         }
 
-        boolean isGameOver() {
+        public boolean isGameOver() {
             return gameOver;
         }
 
-        boolean isVictory() {
+        public boolean isVictory() {
             return victory;
         }
     }
@@ -47,8 +48,8 @@ final class GameRoomObjectiveSystem {
     private final float leverPullTime;
     private final float generatorRepairTime;
 
-    GameRoomObjectiveSystem(LevelManager levelManager, RoomItemTracker itemTracker, EventSink eventSink,
-                            float leverPullTime, float generatorRepairTime) {
+    public GameRoomObjectiveSystem(LevelManager levelManager, RoomItemTracker itemTracker, EventSink eventSink,
+                                   float leverPullTime, float generatorRepairTime) {
         this.levelManager = levelManager;
         this.itemTracker = itemTracker;
         this.eventSink = eventSink;
@@ -56,7 +57,7 @@ final class GameRoomObjectiveSystem {
         this.generatorRepairTime = generatorRepairTime;
     }
 
-    void updateLevers(float delta, Lever hostTarget, Lever guestTarget) {
+    public void updateLevers(float delta, Lever hostTarget, Lever guestTarget) {
         for (Lever lever : levelManager.getLevers()) {
             if (lever.isActivated()) {
                 lever.setProgress(0f);
@@ -82,7 +83,7 @@ final class GameRoomObjectiveSystem {
         levelManager.checkObjectiveCompletion();
     }
 
-    void updateGenerators(float delta, Generator hostTarget, Generator guestTarget) {
+    public void updateGenerators(float delta, Generator hostTarget, Generator guestTarget) {
         for (Generator generator : levelManager.getGenerators()) {
             if (generator.isRepaired()) {
                 lockLinkedPressurePlates(generator);
@@ -110,7 +111,7 @@ final class GameRoomObjectiveSystem {
         }
     }
 
-    void updatePressurePlates(Player hostPlayer, Player guestPlayer) {
+    public void updatePressurePlates(Player hostPlayer, Player guestPlayer) {
         if (levelManager.getPressurePlates().isEmpty()) {
             return;
         }
@@ -134,13 +135,13 @@ final class GameRoomObjectiveSystem {
         }
     }
 
-    void updateCollectiblesAndDoors(Player primaryPlayer, Player secondaryPlayer) {
+    public void updateCollectiblesAndDoors(Player primaryPlayer, Player secondaryPlayer) {
         collectNearbyItems(primaryPlayer, secondaryPlayer);
         openNearbyDoors(primaryPlayer, secondaryPlayer);
     }
 
-    Outcome evaluateEndState(Player hostPlayer, Player guestPlayer, int currentLevelIndex,
-                             boolean currentGameOver, boolean currentVictory) {
+    public Outcome evaluateEndState(Player hostPlayer, Player guestPlayer, int currentLevelIndex,
+                                    boolean currentGameOver, boolean currentVictory) {
         boolean nextGameOver = currentGameOver;
         boolean nextVictory = currentVictory;
         boolean hasGuest = guestPlayer != null;

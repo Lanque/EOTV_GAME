@@ -1,39 +1,39 @@
-package ee.eotv.echoes.server.room;
+package ee.eotv.echoes.server.room.support;
 
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.gameplay.GameplayRules;
 import ee.eotv.echoes.net.NetMessages;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.LevelManager;
 
-final class GameRoomInteractionResolver {
-    static final class Targets {
+public final class GameRoomInteractionResolver {
+    public static final class Targets {
         private final Generator hostGenerator;
         private final Generator guestGenerator;
         private final Lever hostLever;
         private final Lever guestLever;
 
-        Targets(Generator hostGenerator, Generator guestGenerator, Lever hostLever, Lever guestLever) {
+        public Targets(Generator hostGenerator, Generator guestGenerator, Lever hostLever, Lever guestLever) {
             this.hostGenerator = hostGenerator;
             this.guestGenerator = guestGenerator;
             this.hostLever = hostLever;
             this.guestLever = guestLever;
         }
 
-        Generator getHostGenerator() {
+        public Generator getHostGenerator() {
             return hostGenerator;
         }
 
-        Generator getGuestGenerator() {
+        public Generator getGuestGenerator() {
             return guestGenerator;
         }
 
-        Lever getHostLever() {
+        public Lever getHostLever() {
             return hostLever;
         }
 
-        Lever getGuestLever() {
+        public Lever getGuestLever() {
             return guestLever;
         }
     }
@@ -42,15 +42,15 @@ final class GameRoomInteractionResolver {
     private final float generatorRepairRange;
     private final float leverInteractRange;
 
-    GameRoomInteractionResolver(float reviveRange, float generatorRepairRange, float leverInteractRange) {
+    public GameRoomInteractionResolver(float reviveRange, float generatorRepairRange, float leverInteractRange) {
         this.reviveRange = reviveRange;
         this.generatorRepairRange = generatorRepairRange;
         this.leverInteractRange = leverInteractRange;
     }
 
-    Targets resolve(Player hostPlayer, Player guestPlayer,
-                    NetMessages.InputState hostInput, NetMessages.InputState guestInput,
-                    LevelManager levelManager) {
+    public Targets resolve(Player hostPlayer, Player guestPlayer,
+                           NetMessages.InputState hostInput, NetMessages.InputState guestInput,
+                           LevelManager levelManager) {
         boolean hasGuest = guestPlayer != null;
         boolean hostHoldRepair = hostInput != null && hostInput.revive;
         boolean guestHoldRepair = guestInput != null && guestInput.revive;
@@ -84,7 +84,7 @@ final class GameRoomInteractionResolver {
         return new Targets(hostTarget, guestTarget, hostLeverTarget, guestLeverTarget);
     }
 
-    Targets resolveSolo(Player player, NetMessages.InputState input, LevelManager levelManager) {
+    public Targets resolveSolo(Player player, NetMessages.InputState input, LevelManager levelManager) {
         boolean holdRepair = input != null && input.revive;
         Generator generatorTarget = (!player.isDowned() && holdRepair)
             ? GameplayRules.findRepairTarget(player, levelManager.getGenerators(), generatorRepairRange) : null;

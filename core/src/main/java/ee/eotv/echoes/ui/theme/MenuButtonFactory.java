@@ -1,4 +1,4 @@
-package ee.eotv.echoes.ui;
+package ee.eotv.echoes.ui.theme;
 
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Touchable;

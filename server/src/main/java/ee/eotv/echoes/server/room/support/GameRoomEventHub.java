@@ -1,19 +1,19 @@
-package ee.eotv.echoes.server.room;
+package ee.eotv.echoes.server.room.support;
 
 import com.badlogic.gdx.graphics.Color;
 import com.esotericsoftware.kryonet.Connection;
 import ee.eotv.echoes.net.NetMessages;
 
-final class GameRoomEventHub {
+public final class GameRoomEventHub {
     private final Connection hostConnection;
     private final Connection guestConnection;
 
-    GameRoomEventHub(Connection hostConnection, Connection guestConnection) {
+    public GameRoomEventHub(Connection hostConnection, Connection guestConnection) {
         this.hostConnection = hostConnection;
         this.guestConnection = guestConnection;
     }
 
-    void sendStoneImpact(float x, float y, float radius, Color color) {
+    public void sendStoneImpact(float x, float y, float radius, Color color) {
         NetMessages.EchoEvent event = new NetMessages.EchoEvent();
         event.x = x;
         event.y = y;
@@ -27,7 +27,7 @@ final class GameRoomEventHub {
         sendSound(NetMessages.SoundType.HIT, x, y);
     }
 
-    void sendEcho(float x, float y, float radius, Color color) {
+    public void sendEcho(float x, float y, float radius, Color color) {
         NetMessages.EchoEvent event = new NetMessages.EchoEvent();
         event.x = x;
         event.y = y;
@@ -39,7 +39,7 @@ final class GameRoomEventHub {
         broadcastTCP(event);
     }
 
-    void sendSound(NetMessages.SoundType type, float x, float y) {
+    public void sendSound(NetMessages.SoundType type, float x, float y) {
         NetMessages.SoundEvent event = new NetMessages.SoundEvent();
         event.type = type;
         event.x = x;
@@ -47,7 +47,7 @@ final class GameRoomEventHub {
         broadcastTCP(event);
     }
 
-    void sendStoneFlight(float x, float y, float vx, float vy) {
+    public void sendStoneFlight(float x, float y, float vx, float vy) {
         NetMessages.StoneFlightEvent event = new NetMessages.StoneFlightEvent();
         event.x = x;
         event.y = y;
@@ -56,7 +56,7 @@ final class GameRoomEventHub {
         broadcastUDP(event);
     }
 
-    void broadcastTCP(Object obj) {
+    public void broadcastTCP(Object obj) {
         if (hostConnection != null) {
             hostConnection.sendTCP(obj);
         }
@@ -65,7 +65,7 @@ final class GameRoomEventHub {
         }
     }
 
-    void broadcastUDP(Object obj) {
+    public void broadcastUDP(Object obj) {
         if (hostConnection != null) {
             hostConnection.sendUDP(obj);
         }

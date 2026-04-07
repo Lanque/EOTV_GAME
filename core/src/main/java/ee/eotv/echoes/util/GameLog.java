@@ -29,5 +29,8 @@ public final class GameLog {
 
     public static void error(String source, String message, Throwable error) {
         error(source, message + " (" + error.getClass().getSimpleName() + ": " + error.getMessage() + ")");
+        if (error != null) {
+            error.printStackTrace(System.err);
+        }
     }
 }

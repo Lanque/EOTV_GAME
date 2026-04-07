@@ -1,4 +1,4 @@
-package ee.eotv.echoes.server.room;
+package ee.eotv.echoes.server.room.state;
 
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
@@ -7,7 +7,7 @@ import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.net.NetMessages;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.LevelManager;
 import ee.eotv.echoes.entities.PressurePlate;
 
 import java.util.ArrayList;
@@ -15,13 +15,13 @@ import java.util.ArrayList;
 /**
  * Builds {@link NetMessages.WorldState} payloads from live room entities.
  */
-final class RoomStateAssembler {
-    static final long ITEM_SNAPSHOT_INTERVAL_TICKS = 120L;
+public final class RoomStateAssembler {
+    public static final long ITEM_SNAPSHOT_INTERVAL_TICKS = 120L;
 
     /**
      * Builds a full world state suitable for UDP replication.
      */
-    NetMessages.WorldState assemble(
+    public NetMessages.WorldState assemble(
         long tick,
         int currentLevelIndex,
         Player hostPlayer,

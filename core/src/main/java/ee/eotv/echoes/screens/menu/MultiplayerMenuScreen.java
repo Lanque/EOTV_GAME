@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.menu;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Screen;
@@ -6,154 +6,283 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
+import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
 import ee.eotv.echoes.entities.Player;
-import ee.eotv.echoes.net.NetworkClient;
 import ee.eotv.echoes.net.NetMessages;
-import ee.eotv.echoes.ui.UiSkinFactory;
+import ee.eotv.echoes.net.NetworkClient;
+import ee.eotv.echoes.screens.gameplay.MultiplayerGameScreen;
+import ee.eotv.echoes.ui.theme.UiSkinFactory;
 
 import java.io.IOException;
 
 public class MultiplayerMenuScreen implements Screen {
+    private enum Mode { HOST, JOIN }
+
+    private static final float SHELL_WIDTH = 360f;
+    private static final Color SUBTLE_TEXT = new Color(0.82f, 0.88f, 0.95f, 1f);
+
     private final Main game;
     private final Stage stage;
+
     private Skin skin;
-
     private NetworkClient client;
-
     private Player.Role selectedRole = Player.Role.FLASHLIGHT;
+    private Mode activeMode = Mode.HOST;
     private boolean isWaiting = false;
     private boolean lobbyReady = false;
 
     private Label statusLabel;
-    private TextButton hostBtn;
-    private TextButton joinBtn;
-    private TextButton flashlightBtn;
-    private TextButton stonesBtn;
-    private TextButton backBtn;
-    private TextButton cancelBtn;
+    private TextButton flashlightButton;
+    private TextButton stonesButton;
+    private TextButton hostModeButton;
+    private TextButton joinModeButton;
+    private TextButton createButton;
+    private TextButton joinButton;
+    private TextButton copyCodeButton;
+    private TextButton cancelButton;
+
     private TextField ipField;
-    private TextField lobbyField;
+    private TextField hostLobbyField;
+    private TextField restoreCodeInputField;
+    private TextField joinLobbyField;
+    private Label restoreCodeDisplayLabel;
+
+    private Table hostSection;
+    private Table joinSection;
+    private Table modeContent;
+    private String currentRestoreCode = "";
 
     public MultiplayerMenuScreen(Main game) {
         this.game = game;
-        stage = new Stage(new FitViewport(1280, 720));
+        this.stage = new Stage(new FitViewport(1280, 720));
         Gdx.input.setInputProcessor(stage);
         createMenu();
     }
 
     private void createMenu() {
-        skin = createBasicSkin();
-        Table table = new Table();
-        table.setFillParent(true);
+        skin = UiSkinFactory.createMenuSkin(20, true);
+        UiSkinFactory.addTitleFont(skin, 48);
+        UiSkinFactory.addDefaultTextFieldStyle(skin, 0.1f, 1f, 10f, 8f);
 
-        Label titleLabel = new Label("MULTIPLAYER", new Label.LabelStyle(skin.getFont("default"), Color.CYAN));
-        titleLabel.setFontScale(2.0f);
+        ipField = createField("127.0.0.1", "Server IP");
+        hostLobbyField = createField("", "Optional lobby ID");
+        restoreCodeInputField = createField("", "Secret code to restore (optional)");
+        joinLobbyField = createField("", "Lobby ID or secret code");
+        restoreCodeDisplayLabel = new Label("Restore code appears here", new Label.LabelStyle(skin.getFont("default"), Color.WHITE));
+        restoreCodeDisplayLabel.setWrap(true);
+        restoreCodeDisplayLabel.setAlignment(Align.center);
 
-        statusLabel = new Label("", new Label.LabelStyle(skin.getFont("default"), Color.LIGHT_GRAY));
+        flashlightButton = createRoleButton("FLASHLIGHT", Player.Role.FLASHLIGHT);
+        stonesButton = createRoleButton("STONES", Player.Role.STONES);
+        hostModeButton = createModeButton("HOST", Mode.HOST);
+        joinModeButton = createModeButton("JOIN", Mode.JOIN);
 
-        flashlightBtn = new TextButton("FLASHLIGHT", skin);
-        stonesBtn = new TextButton("STONES", skin);
-        updateRoleButtonColors();
-
-        flashlightBtn.addListener(new ClickListener() {
+        createButton = createActionButton("CREATE LOBBY", new Runnable() {
             @Override
-            public void clicked(InputEvent event, float x, float y) {
-                selectedRole = Player.Role.FLASHLIGHT;
-                updateRoleButtonColors();
-            }
-        });
-
-        stonesBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
-                selectedRole = Player.Role.STONES;
-                updateRoleButtonColors();
-            }
-        });
-
-        hostBtn = new TextButton("CREATE LOBBY", skin);
-        hostBtn.addListener(new ClickListener() {
-            @Override
-            public void clicked(InputEvent event, float x, float y) {
+            public void run() {
                 startHosting();
             }
         });
-
-        joinBtn = new TextButton("JOIN", skin);
-        joinBtn.addListener(new ClickListener() {
+        joinButton = createActionButton("JOIN LOBBY", new Runnable() {
             @Override
-            public void clicked(InputEvent event, float x, float y) {
+            public void run() {
                 startJoining();
             }
         });
-
-        ipField = new TextField("127.0.0.1", skin);
-        ipField.setMessageText("Server IP");
-
-        lobbyField = new TextField("1", skin);
-        lobbyField.setMessageText("Lobby ID");
-
-        cancelBtn = new TextButton("CANCEL", skin);
-        cancelBtn.addListener(new ClickListener() {
+        copyCodeButton = createActionButton("COPY CODE", new Runnable() {
             @Override
-            public void clicked(InputEvent event, float x, float y) {
-                stopNetwork();
-                isWaiting = false;
-                lobbyReady = false;
-                statusLabel.setText("");
+            public void run() {
+                copyRestoreCode();
+            }
+        });
+        cancelButton = createActionButton("CANCEL", new Runnable() {
+            @Override
+            public void run() {
+                resetConnectionState("Cancelled.");
             }
         });
 
-        backBtn = new TextButton("BACK", skin);
-        backBtn.addListener(new ClickListener() {
+        Table root = new Table();
+        root.setFillParent(true);
+
+        Table shell = new Table();
+        shell.setBackground(skin.newDrawable("white", 0.08f, 0.1f, 0.14f, 0.88f));
+        shell.pad(24f, 24f, 24f, 24f);
+        shell.defaults().pad(6f);
+
+        Table content = new Table();
+        content.defaults().pad(6f);
+
+        Label title = new Label("MULTIPLAYER", new Label.LabelStyle(skin.getFont("title"), Color.CYAN));
+        Label subtitle = new Label("Host or join a lobby.", new Label.LabelStyle(skin.getFont("default"), SUBTLE_TEXT));
+        subtitle.setWrap(true);
+        subtitle.setAlignment(Align.center);
+
+        Table roleRow = new Table();
+        roleRow.defaults().width(210f).height(46f).pad(4f);
+        roleRow.add(flashlightButton);
+        roleRow.add(stonesButton);
+
+        Table modeRow = new Table();
+        modeRow.defaults().width(160f).height(44f).pad(4f);
+        modeRow.add(hostModeButton);
+        modeRow.add(joinModeButton);
+
+        hostSection = buildHostSection();
+        joinSection = buildJoinSection();
+        modeContent = new Table();
+
+        statusLabel = new Label("Create a lobby or join an existing one.", new Label.LabelStyle(skin.getFont("default"), SUBTLE_TEXT));
+        statusLabel.setWrap(true);
+        statusLabel.setAlignment(Align.center);
+
+        Table footer = new Table();
+        footer.defaults().width(140f).height(46f).pad(4f);
+        footer.add(cancelButton);
+        footer.add(createActionButton("BACK", new Runnable() {
             @Override
-            public void clicked(InputEvent event, float x, float y) {
+            public void run() {
                 stopNetwork();
                 game.setScreen(new MainMenuScreen(game));
             }
+        }));
+
+        content.add(title).padBottom(4f).row();
+        content.add(subtitle).width(SHELL_WIDTH).padBottom(10f).row();
+        content.add(roleRow).row();
+        content.add(ipField).width(SHELL_WIDTH).height(44f).padTop(4f).row();
+        content.add(modeRow).padTop(2f).row();
+        content.add(modeContent).width(SHELL_WIDTH).padTop(4f).row();
+        content.add(statusLabel).width(SHELL_WIDTH).padTop(6f).row();
+        content.add(footer).padTop(2f).row();
+
+        ScrollPane scrollPane = new ScrollPane(content, skin);
+        scrollPane.setFadeScrollBars(false);
+        scrollPane.setScrollingDisabled(true, false);
+        scrollPane.setOverscroll(false, false);
+
+        shell.add(scrollPane).width(SHELL_WIDTH + 40f).maxHeight(620f).growY();
+        root.add(shell).pad(24f);
+        stage.addActor(root);
+        stage.setScrollFocus(scrollPane);
+        stage.setKeyboardFocus(ipField);
+
+        updateRoleButtonColors();
+        updateModeButtonColors();
+        refreshModeVisibility();
+        updateCopyButtonState();
+        setActionButtonsDisabled(false);
+    }
+
+    private Table buildHostSection() {
+        Table host = new Table();
+        host.defaults().pad(5f);
+
+        host.add(hostLobbyField).width(SHELL_WIDTH).height(44f).row();
+        host.add(restoreCodeInputField).width(SHELL_WIDTH).height(44f).row();
+        host.add(createButton).width(SHELL_WIDTH).height(46f).row();
+        host.add(new Label("Current secret code", new Label.LabelStyle(skin.getFont("default"), SUBTLE_TEXT))).padTop(6f).row();
+        host.add(buildRestoreCodeBox()).width(SHELL_WIDTH).minHeight(44f).row();
+        host.add(copyCodeButton).width(SHELL_WIDTH).height(46f).row();
+        return host;
+    }
+
+    private Table buildJoinSection() {
+        Table join = new Table();
+        join.defaults().pad(5f);
+
+        join.add(joinLobbyField).width(SHELL_WIDTH).height(44f).row();
+        join.add(joinButton).width(SHELL_WIDTH).height(46f).row();
+        return join;
+    }
+
+    private TextField createField(String text, String placeholder) {
+        TextField field = new TextField(text, skin);
+        field.setMessageText(placeholder);
+        return field;
+    }
+
+    private TextButton createRoleButton(String label, final Player.Role role) {
+        TextButton button = new TextButton(label, skin);
+        button.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                selectedRole = role;
+                updateRoleButtonColors();
+            }
         });
+        return button;
+    }
 
-        table.add(titleLabel).padBottom(30).row();
-        table.add(new Label("ROLE", skin)).padBottom(10).row();
-        table.add(flashlightBtn).width(200).height(45).pad(6).row();
-        table.add(stonesBtn).width(200).height(45).pad(6).row();
-        table.add(new Label("CONNECT", skin)).padTop(20).padBottom(10).row();
-        table.add(ipField).width(240).height(40).pad(6).row();
-        table.add(lobbyField).width(240).height(40).pad(6).row();
-        table.add(hostBtn).width(200).height(45).pad(6).row();
-        table.add(joinBtn).width(200).height(45).pad(6).row();
-        table.add(statusLabel).padTop(20).row();
-        table.add(cancelBtn).width(200).height(45).pad(6).row();
-        table.add(backBtn).width(200).height(45).pad(6);
+    private TextButton createModeButton(String label, final Mode mode) {
+        TextButton button = new TextButton(label, skin);
+        button.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                activeMode = mode;
+                updateModeButtonColors();
+                refreshModeVisibility();
+                setActionButtonsDisabled(isWaiting);
+            }
+        });
+        return button;
+    }
 
-        stage.addActor(table);
+    private TextButton createActionButton(String label, final Runnable action) {
+        TextButton button = new TextButton(label, skin);
+        button.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                action.run();
+            }
+        });
+        return button;
+    }
+
+    private Table buildRestoreCodeBox() {
+        Table box = new Table();
+        box.setBackground(skin.newDrawable("white", 0.1f, 0.1f, 0.1f, 1f));
+        box.pad(10f, 12f, 10f, 12f);
+        box.add(restoreCodeDisplayLabel).width(SHELL_WIDTH - 24f);
+        return box;
+    }
+
+    private void refreshModeVisibility() {
+        modeContent.clearChildren();
+        Table activeSection = activeMode == Mode.HOST ? hostSection : joinSection;
+        modeContent.add(activeSection).width(SHELL_WIDTH);
     }
 
     private void startHosting() {
         stopNetwork();
         isWaiting = true;
         lobbyReady = false;
-        statusLabel.setText("Connecting to server...");
+        setRestoreCode(null);
+        setActionButtonsDisabled(true);
 
         client = new NetworkClient();
         try {
-            int requestedLobbyId = parseRequestedLobbyId(false);
-            client.connect(ipField.getText());
-            client.createLobby(selectedRole, requestedLobbyId);
-        } catch (NumberFormatException e) {
-            statusLabel.setText("Invalid lobby ID.");
-            isWaiting = false;
+            int requestedLobbyId = parseOptionalLobbyId(hostLobbyField);
+            String restoreCode = readField(restoreCodeInputField);
+            boolean restoreSavedRoom = !restoreCode.isEmpty();
+
+            statusLabel.setText(restoreSavedRoom ? "Restoring saved lobby..." : "Creating lobby...");
+            client.connect(ipField.getText().trim());
+            client.createLobby(selectedRole, requestedLobbyId, restoreSavedRoom, restoreSavedRoom ? restoreCode : null);
+        } catch (IllegalArgumentException e) {
+            handleImmediateFailure(e.getMessage());
         } catch (IOException e) {
-            statusLabel.setText("Failed to create lobby: " + e.getMessage());
-            isWaiting = false;
+            handleImmediateFailure("Failed to create lobby: " + e.getMessage());
         }
     }
 
@@ -161,89 +290,188 @@ public class MultiplayerMenuScreen implements Screen {
         stopNetwork();
         isWaiting = true;
         lobbyReady = false;
-        statusLabel.setText("Connecting...");
+        setRestoreCode(null);
+        statusLabel.setText("Joining lobby...");
+        setActionButtonsDisabled(true);
+
         client = new NetworkClient();
         try {
-            int lobbyId = parseRequestedLobbyId(true);
-            client.connect(ipField.getText());
-            client.joinLobby(lobbyId, selectedRole);
-        } catch (NumberFormatException e) {
-            statusLabel.setText("Invalid lobby ID.");
-            isWaiting = false;
+            String joinValue = readField(joinLobbyField);
+            if (joinValue.isEmpty()) {
+                throw new IllegalArgumentException("Lobby ID or secret code is required.");
+            }
+            Integer lobbyId = tryParsePositiveInt(joinValue);
+            client.connect(ipField.getText().trim());
+            if (lobbyId != null) {
+                client.joinLobby(lobbyId, selectedRole);
+            } else {
+                client.joinLobby(0, joinValue, selectedRole);
+            }
+        } catch (IllegalArgumentException e) {
+            handleImmediateFailure(e.getMessage());
         } catch (IOException e) {
-            statusLabel.setText("Failed to connect: " + e.getMessage());
-            isWaiting = false;
+            handleImmediateFailure("Failed to connect: " + e.getMessage());
+        }
+    }
+
+    private void handleImmediateFailure(String message) {
+        setRestoreCode(null);
+        statusLabel.setText(message);
+        isWaiting = false;
+        setActionButtonsDisabled(false);
+    }
+
+    private int parseOptionalLobbyId(TextField field) {
+        String raw = readField(field);
+        if (raw.isEmpty()) {
+            return 0;
+        }
+        return parsePositiveInt(raw, "Lobby ID must be positive.");
+    }
+
+    private int parseRequiredLobbyId(TextField field, String invalidMessage) {
+        String raw = readField(field);
+        if (raw.isEmpty()) {
+            throw new IllegalArgumentException("Lobby ID is required.");
+        }
+        try {
+            return parsePositiveInt(raw, invalidMessage);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(invalidMessage);
+        }
+    }
+
+    private String readField(TextField field) {
+        return field.getText() == null ? "" : field.getText().trim();
+    }
+
+    private int parsePositiveInt(String raw, String message) {
+        try {
+            int value = Integer.parseInt(raw);
+            if (value <= 0) {
+                throw new IllegalArgumentException(message);
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(message);
+        }
+    }
+
+    private Integer tryParsePositiveInt(String raw) {
+        try {
+            int value = Integer.parseInt(raw);
+            return value > 0 ? value : null;
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 
     private void updateRoleButtonColors() {
         Color active = Color.WHITE;
         Color inactive = Color.LIGHT_GRAY;
-        flashlightBtn.getLabel().setColor(selectedRole == Player.Role.FLASHLIGHT ? active : inactive);
-        stonesBtn.getLabel().setColor(selectedRole == Player.Role.STONES ? active : inactive);
+        flashlightButton.getLabel().setColor(selectedRole == Player.Role.FLASHLIGHT ? active : inactive);
+        stonesButton.getLabel().setColor(selectedRole == Player.Role.STONES ? active : inactive);
     }
 
-    private int parseRequestedLobbyId(boolean required) {
-        String raw = lobbyField.getText() == null ? "" : lobbyField.getText().trim();
-        if (raw.isEmpty()) {
-            if (required) {
-                throw new NumberFormatException("Lobby ID required");
-            }
-            return 0;
-        }
-        int lobbyId = Integer.parseInt(raw);
-        if (lobbyId <= 0) {
-            throw new NumberFormatException("Lobby ID must be positive");
-        }
-        return lobbyId;
+    private void updateModeButtonColors() {
+        Color active = Color.WHITE;
+        Color inactive = Color.LIGHT_GRAY;
+        hostModeButton.getLabel().setColor(activeMode == Mode.HOST ? active : inactive);
+        joinModeButton.getLabel().setColor(activeMode == Mode.JOIN ? active : inactive);
     }
 
-    private Skin createBasicSkin() {
-        Skin skin = UiSkinFactory.createBasicSkin(18, 0.2f, 0.4f, 0.3f, 1f, true);
-        UiSkinFactory.addDefaultTextFieldStyle(skin, 0.1f, 1f, 10f, 8f);
-        return skin;
+    private void copyRestoreCode() {
+        if (currentRestoreCode.isEmpty()) {
+            return;
+        }
+        try {
+            Gdx.app.getClipboard().setContents(currentRestoreCode);
+            statusLabel.setText("Restore code copied to clipboard.");
+        } catch (RuntimeException e) {
+            statusLabel.setText("Failed to access clipboard.");
+        }
+    }
+
+    private void setRestoreCode(String restoreCode) {
+        currentRestoreCode = restoreCode == null ? "" : restoreCode;
+        restoreCodeDisplayLabel.setText(currentRestoreCode.isEmpty() ? "Restore code appears here" : currentRestoreCode);
+        updateCopyButtonState();
+    }
+
+    private void updateCopyButtonState() {
+        boolean hasCode = !currentRestoreCode.isEmpty();
+        copyCodeButton.setDisabled(!hasCode);
+        copyCodeButton.setTouchable(hasCode ? Touchable.enabled : Touchable.disabled);
+    }
+
+    private void setActionButtonsDisabled(boolean disabled) {
+        createButton.setDisabled(disabled);
+        joinButton.setDisabled(disabled);
+        cancelButton.setDisabled(!disabled);
+        cancelButton.setTouchable(disabled ? Touchable.enabled : Touchable.disabled);
+    }
+
+    private void resetConnectionState(String message) {
+        stopNetwork();
+        isWaiting = false;
+        lobbyReady = false;
+        if (activeMode != Mode.HOST) {
+            setRestoreCode(null);
+        }
+        statusLabel.setText(message);
+        setActionButtonsDisabled(false);
     }
 
     @Override
     public void render(float delta) {
-        if (isWaiting) {
-            if (client != null) {
-                if (client.isDisconnected()) {
-                    statusLabel.setText("Disconnected from server.");
-                    isWaiting = false;
-                    stopNetwork();
-                    Gdx.gl.glClearColor(0.05f, 0.05f, 0.12f, 1);
-                    Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-                    stage.act(delta);
-                    stage.draw();
-                    return;
-                }
-
-                NetMessages.LobbyJoinedResponse response = client.getLobbyResponse();
+        if (isWaiting && client != null) {
+            NetworkClient currentClient = client;
+            if (currentClient.isDisconnected()) {
+                resetConnectionState("Disconnected from server.");
+            } else {
+                NetMessages.LobbyJoinedResponse response = currentClient.getLobbyResponse();
                 if (response != null && !response.success) {
-                    statusLabel.setText(response.message == null ? "Lobby join failed." : response.message);
-                    isWaiting = false;
+                    resetConnectionState(response.message == null ? "Lobby request failed." : response.message);
                 } else if (response != null && response.success && !lobbyReady) {
                     lobbyReady = true;
-                    lobbyField.setText(String.valueOf(response.lobbyId));
+                    setActionButtonsDisabled(false);
                     if (response.isHost) {
-                        statusLabel.setText("Lobby " + response.lobbyId + " created. Waiting for player...");
-                    } else {
-                        statusLabel.setText("Joined lobby " + response.lobbyId + ". Waiting to start...");
+                        activeMode = Mode.HOST;
+                        updateModeButtonColors();
+                        refreshModeVisibility();
+                        if (response.lobbyId > 0) {
+                            hostLobbyField.setText(String.valueOf(response.lobbyId));
+                        }
+                        if (response.restoreCode != null && !response.restoreCode.trim().isEmpty()) {
+                            setRestoreCode(response.restoreCode.trim());
+                        }
                     }
+                    statusLabel.setText(resolveLobbyStatus(response));
                 }
 
-                NetMessages.StartGame startGame = client.getStartGame();
-                if (startGame != null) {
-                    game.setScreen(new MultiplayerGameScreen(game, client, startGame));
+                if (client != null) {
+                    NetMessages.StartGame startGame = currentClient.getStartGame();
+                    if (startGame != null) {
+                        game.setScreen(new MultiplayerGameScreen(game, currentClient, startGame, currentRestoreCode));
+                    }
                 }
             }
         }
 
-        Gdx.gl.glClearColor(0.05f, 0.05f, 0.12f, 1);
+        Gdx.gl.glClearColor(0.05f, 0.05f, 0.12f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
         stage.act(delta);
         stage.draw();
+    }
+
+    private String resolveLobbyStatus(NetMessages.LobbyJoinedResponse response) {
+        if (response.message != null && !response.message.trim().isEmpty()) {
+            return response.message;
+        }
+        if (response.isHost) {
+            return "Lobby " + response.lobbyId + " ready. Share lobby ID, keep secret code private.";
+        }
+        return "Joined lobby " + response.lobbyId + ". Waiting for host to start...";
     }
 
     private void stopNetwork() {
@@ -254,10 +482,10 @@ public class MultiplayerMenuScreen implements Screen {
     }
 
     @Override public void resize(int width, int height) { stage.getViewport().update(width, height, true); }
-    @Override public void show() {}
-    @Override public void pause() {}
-    @Override public void resume() {}
-    @Override public void hide() {}
+    @Override public void show() { }
+    @Override public void pause() { }
+    @Override public void resume() { }
+    @Override public void hide() { }
 
     @Override
     public void dispose() {

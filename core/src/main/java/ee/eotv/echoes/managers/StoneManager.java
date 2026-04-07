@@ -14,7 +14,8 @@ import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Player;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.util.GameLog;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -298,7 +299,7 @@ public class StoneManager {
 
                 if (canStun) {
                     lab.stun();
-                    System.out.println("LabEnemy stunned at (" + x + "," + y + ")");
+                    GameLog.debug("StoneManager", "LabEnemy stunned at (" + x + ", " + y + ").");
                 }
             }
         }

@@ -1,4 +1,4 @@
-package ee.eotv.echoes.world;
+package ee.eotv.echoes.world.physics;
 
 import com.badlogic.gdx.physics.box2d.*;
 import ee.eotv.echoes.util.GameLog;

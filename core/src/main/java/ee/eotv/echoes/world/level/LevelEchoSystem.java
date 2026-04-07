@@ -1,4 +1,4 @@
-package ee.eotv.echoes.world;
+package ee.eotv.echoes.world.level;
 
 import box2dLight.PointLight;
 import box2dLight.RayHandler;

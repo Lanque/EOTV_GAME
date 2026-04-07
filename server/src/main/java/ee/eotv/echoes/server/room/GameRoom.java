@@ -13,14 +13,25 @@ import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
+import ee.eotv.echoes.server.room.state.RoomItemTracker;
+import ee.eotv.echoes.server.room.state.RoomStateAssembler;
+import ee.eotv.echoes.server.room.support.GameRoomDebugController;
+import ee.eotv.echoes.server.room.support.GameRoomEventHub;
+import ee.eotv.echoes.server.room.support.GameRoomInteractionResolver;
+import ee.eotv.echoes.server.room.support.GameRoomPlayerActionRelay;
+import ee.eotv.echoes.server.room.system.GameRoomEnemySystem;
+import ee.eotv.echoes.server.room.system.GameRoomObjectiveSystem;
+import ee.eotv.echoes.server.room.system.GameRoomReviveSystem;
+import ee.eotv.echoes.server.room.system.GameRoomSanitySystemSupport;
 import ee.eotv.echoes.util.GameLog;
 
+import java.io.IOException;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import ee.eotv.echoes.world.GameLevelRegistry;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.GameLevelRegistry;
+import ee.eotv.echoes.world.level.LevelManager;
 
 /**
  * Authoritative server-side game simulation for one multiplayer room.
@@ -55,6 +66,9 @@ public class GameRoom {
     private final Map<Integer, Player> players = new ConcurrentHashMap<>();
     private Player hostPlayerEntity;
     private Player guestPlayerEntity;
+    private String restoreCode;
+    private String restoreCodeHash;
+    private RoomPersistenceManager.PlayerSnapshot pendingGuestSnapshot;
 
     private final Map<Integer, NetMessages.InputState> latestInputs = new ConcurrentHashMap<>();
     private final Map<Integer, Boolean> pendingToggleLight = new ConcurrentHashMap<>();
@@ -74,6 +88,7 @@ public class GameRoom {
     private final RoomPersistenceManager persistenceManager = new RoomPersistenceManager();
     private GameRoomObjectiveSystem objectiveSystem;
     private GameRoomSanitySystemSupport sanitySupport;
+    private GameRoomAntidoteSystem antidoteSystem;
     private int currentLevelIndex = GameLevelRegistry.getFirstLevelIndex();
 
     private boolean gameStarted = false;
@@ -93,6 +108,8 @@ public class GameRoom {
         this.id = id;
         this.hostConnection = host;
         this.hostRole = role;
+        this.restoreCode = GameRoomRestoreCode.generate();
+        this.restoreCodeHash = GameRoomRestoreCode.hashNormalized(GameRoomRestoreCode.normalize(restoreCode));
         this.connectionToPlayerId.put(host.getID(), HOST_ID);
         this.levelCoordinator = new GameRoomLevelCoordinator(this::buildPlayer, this::createStoneManager);
         this.debugController = new GameRoomDebugController(
@@ -149,6 +166,14 @@ public class GameRoom {
             GENERATOR_REPAIR_TIME
         );
         sanitySupport = new GameRoomSanitySystemSupport(id, sanitySystem, levelManager);
+        antidoteSystem = new GameRoomAntidoteSystem(
+            levelManager,
+            antidoteTimers,
+            ANTIDOTE_CRAFT_TIME,
+            ANTIDOTE_APPLY_RANGE,
+            ANTIDOTE_APPLY_TIME,
+            this::sendSoundEvent
+        );
     }
 
     /**
@@ -206,6 +231,10 @@ public class GameRoom {
 
         guestPlayerEntity = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnX + SPAWN_OFFSET_X, spawnY);
         guestPlayerEntity.setActionListener(createActionListener(levelManager));
+        if (pendingGuestSnapshot != null) {
+            GameRoomSnapshotSupport.applyPlayerSnapshot(guestPlayerEntity, pendingGuestSnapshot);
+            pendingGuestSnapshot = null;
+        }
         players.put(GUEST_ID, guestPlayerEntity);
     }
 
@@ -230,6 +259,7 @@ public class GameRoom {
         response.success = true;
         response.lobbyId = id;
         response.isHost = isHost;
+        response.restoreCode = isHost ? restoreCode : null;
         target.sendTCP(response);
     }
 
@@ -354,7 +384,7 @@ public class GameRoom {
         if (!connectionToPlayerId.containsKey(connectionId)) {
             return;
         }
-        if (!isHostRequester(connectionId)) {
+        if (!canManagePersistence(connectionId)) {
             sendPersistenceResponse(connectionId, NetMessages.PersistenceAction.SAVE, false,
                 "Only the host can save the room.");
             return;
@@ -363,7 +393,18 @@ public class GameRoom {
         NetMessages.RoomPersistenceResponse response = new NetMessages.RoomPersistenceResponse();
         response.action = NetMessages.PersistenceAction.SAVE;
         try {
-            persistenceManager.save(id, captureSnapshot());
+            persistenceManager.save(
+                restoreCodeHash,
+                GameRoomSnapshotSupport.capture(
+                    currentLevelIndex,
+                    restoreCodeHash,
+                    hostPlayerEntity,
+                    guestPlayerEntity,
+                    levelManager,
+                    gameOver,
+                    victory
+                )
+            );
             response.success = true;
             response.message = "Room saved.";
         } catch (Exception e) {
@@ -378,7 +419,7 @@ public class GameRoom {
         if (!connectionToPlayerId.containsKey(connectionId)) {
             return;
         }
-        if (!isHostRequester(connectionId)) {
+        if (!canManagePersistence(connectionId)) {
             sendPersistenceResponse(connectionId, NetMessages.PersistenceAction.LOAD, false,
                 "Only the host can load the room.");
             return;
@@ -387,7 +428,7 @@ public class GameRoom {
         NetMessages.RoomPersistenceResponse response = new NetMessages.RoomPersistenceResponse();
         response.action = NetMessages.PersistenceAction.LOAD;
         try {
-            RoomPersistenceManager.RoomSnapshot snapshot = persistenceManager.load(id);
+            RoomPersistenceManager.RoomSnapshot snapshot = persistenceManager.loadByRestoreCodeHash(restoreCodeHash);
             if (snapshot == null) {
                 response.success = false;
                 response.message = "No room save found.";
@@ -407,11 +448,50 @@ public class GameRoom {
         eventHub().broadcastTCP(response);
     }
 
+    public synchronized void restoreSavedRoom() throws java.io.IOException {
+        throw new java.io.IOException("Restore code required.");
+    }
+
+    public synchronized void restoreSavedRoom(String providedRestoreCode) throws IOException {
+        String normalizedCode = GameRoomRestoreCode.normalize(providedRestoreCode);
+        if (normalizedCode.length() != GameRoomRestoreCode.NORMALIZED_LENGTH) {
+            throw new IOException("Restore code is invalid.");
+        }
+        String providedRestoreCodeHash = GameRoomRestoreCode.hashNormalized(normalizedCode);
+        RoomPersistenceManager.RoomSnapshot snapshot = persistenceManager.loadByRestoreCodeHash(providedRestoreCodeHash);
+        if (snapshot == null) {
+            throw new IOException("No room save found.");
+        }
+        if (snapshot.restoreCodeHash == null || snapshot.restoreCodeHash.trim().isEmpty()) {
+            throw new IOException(
+                "Saved room is from an older version. Load it in-game once and save again to get a restore code."
+            );
+        }
+        if (!snapshot.restoreCodeHash.equals(providedRestoreCodeHash)) {
+            throw new IOException("Restore code is incorrect.");
+        }
+        restoreSnapshot(snapshot);
+        restoreCode = GameRoomRestoreCode.format(normalizedCode);
+        restoreCodeHash = snapshot.restoreCodeHash;
+    }
+
+    public synchronized String getRestoreCode() {
+        return restoreCode;
+    }
+
+    public synchronized boolean matchesRestoreCode(String providedRestoreCode) {
+        String normalizedCode = GameRoomRestoreCode.normalize(providedRestoreCode);
+        if (normalizedCode.length() != GameRoomRestoreCode.NORMALIZED_LENGTH) {
+            return false;
+        }
+        return GameRoomRestoreCode.hashNormalized(normalizedCode).equals(restoreCodeHash);
+    }
+
     public synchronized void handleDeleteSaveRequest(int connectionId) {
         if (!connectionToPlayerId.containsKey(connectionId)) {
             return;
         }
-        if (!isHostRequester(connectionId)) {
+        if (!canManagePersistence(connectionId)) {
             sendPersistenceResponse(connectionId, NetMessages.PersistenceAction.DELETE, false,
                 "Only the host can delete the room save.");
             return;
@@ -420,7 +500,7 @@ public class GameRoom {
         NetMessages.RoomPersistenceResponse response = new NetMessages.RoomPersistenceResponse();
         response.action = NetMessages.PersistenceAction.DELETE;
         try {
-            boolean deleted = persistenceManager.delete(id);
+            boolean deleted = persistenceManager.deleteByRestoreCodeHash(restoreCodeHash);
             response.success = deleted;
             response.message = deleted ? "Room save deleted." : "No room save found.";
         } catch (Exception e) {
@@ -484,8 +564,8 @@ public class GameRoom {
         objectiveSystem.updateGenerators(delta, interactionTargets.getHostGenerator(), interactionTargets.getGuestGenerator());
         objectiveSystem.updatePressurePlates(hostPlayerEntity, guestPlayerEntity);
         objectiveSystem.updateCollectiblesAndDoors(hostPlayerEntity, guestPlayerEntity);
-        updateAntidoteStations(delta, hostInput, guestInput);
-        updateAntidoteApplication(delta, hostInput, guestInput);
+        antidoteSystem.updateStations(delta, hostInput, guestInput, hostPlayerEntity, guestPlayerEntity);
+        antidoteSystem.updateApplications(delta, hostInput, guestInput, hostPlayerEntity, guestPlayerEntity);
         GameRoomObjectiveSystem.Outcome roomOutcome =
             objectiveSystem.evaluateEndState(hostPlayerEntity, guestPlayerEntity, currentLevelIndex, gameOver, victory);
         gameOver = roomOutcome.isGameOver();
@@ -517,8 +597,8 @@ public class GameRoom {
         objectiveSystem.updateGenerators(delta, null, interactionTargets.getGuestGenerator());
         objectiveSystem.updatePressurePlates(guestPlayerEntity, null);
         objectiveSystem.updateCollectiblesAndDoors(guestPlayerEntity, null);
-        updateAntidoteStations(delta, null, guestInput);
-        updateAntidoteApplication(delta, null, guestInput);
+        antidoteSystem.updateStations(delta, null, guestInput, null, guestPlayerEntity);
+        antidoteSystem.updateApplications(delta, null, guestInput, null, guestPlayerEntity);
 
         gameOver = guestPlayerEntity.isDowned();
         victory = false;
@@ -695,114 +775,6 @@ public class GameRoom {
         throwQueue.clear();
     }
 
-    private RoomPersistenceManager.RoomSnapshot captureSnapshot() {
-        RoomPersistenceManager.RoomSnapshot snapshot = new RoomPersistenceManager.RoomSnapshot();
-        snapshot.currentLevelIndex = currentLevelIndex;
-        snapshot.hostPlayer = capturePlayer(hostPlayerEntity);
-        snapshot.guestPlayer = capturePlayer(guestPlayerEntity);
-        snapshot.world = captureWorld();
-        snapshot.enemies = captureEnemies();
-        snapshot.gameOver = gameOver;
-        snapshot.victory = victory;
-        return snapshot;
-    }
-
-    private RoomPersistenceManager.PlayerSnapshot capturePlayer(Player player) {
-        if (player == null) {
-            return null;
-        }
-        RoomPersistenceManager.PlayerSnapshot snapshot = new RoomPersistenceManager.PlayerSnapshot();
-        snapshot.x = player.getPosition().x;
-        snapshot.y = player.getPosition().y;
-        snapshot.vx = player.getVelocity().x;
-        snapshot.vy = player.getVelocity().y;
-        snapshot.role = player.getRole();
-        snapshot.lightOn = player.isLightOn();
-        snapshot.running = player.isRunning();
-        snapshot.moving = player.isMoving();
-        snapshot.stamina = player.getStamina();
-        snapshot.sanity = player.getSanity();
-        snapshot.ammo = player.getAmmo();
-        snapshot.hasKeycard = player.hasKeycard();
-        snapshot.aimAngle = player.getAimAngle();
-        snapshot.downed = player.isDowned();
-        snapshot.flashlightCharge = player.getFlashlightCharge();
-        snapshot.infiniteFlashlight = player.isInfiniteFlashlight();
-        snapshot.hasSlingshot = player.hasSlingshot;
-        snapshot.hasAntidote = player.hasAntidote;
-        return snapshot;
-    }
-
-    private RoomPersistenceManager.WorldSnapshot captureWorld() {
-        RoomPersistenceManager.WorldSnapshot snapshot = new RoomPersistenceManager.WorldSnapshot();
-        snapshot.itemActiveStates = new boolean[levelManager.getItems().size()];
-        for (int i = 0; i < levelManager.getItems().size(); i++) {
-            snapshot.itemActiveStates[i] = levelManager.getItems().get(i).isActive();
-        }
-        snapshot.doorOpenStates = new boolean[levelManager.getDoors().size()];
-        for (int i = 0; i < levelManager.getDoors().size(); i++) {
-            snapshot.doorOpenStates[i] = levelManager.getDoors().get(i).isOpen();
-        }
-        snapshot.generatorRepairedStates = new boolean[levelManager.getGenerators().size()];
-        snapshot.generatorProgressStates = new float[levelManager.getGenerators().size()];
-        for (int i = 0; i < levelManager.getGenerators().size(); i++) {
-            Generator generator = levelManager.getGenerators().get(i);
-            snapshot.generatorRepairedStates[i] = generator.isRepaired();
-            snapshot.generatorProgressStates[i] = generator.getRepairProgress();
-        }
-        snapshot.leverActivatedStates = new boolean[levelManager.getLevers().size()];
-        snapshot.leverProgressStates = new float[levelManager.getLevers().size()];
-        for (int i = 0; i < levelManager.getLevers().size(); i++) {
-            Lever lever = levelManager.getLevers().get(i);
-            snapshot.leverActivatedStates[i] = lever.isActivated();
-            snapshot.leverProgressStates[i] = lever.getProgress();
-        }
-        snapshot.soundPlateActivatedStates = new boolean[levelManager.getSoundPlates().size()];
-        for (int i = 0; i < levelManager.getSoundPlates().size(); i++) {
-            snapshot.soundPlateActivatedStates[i] = levelManager.getSoundPlates().get(i).isActivated();
-        }
-        snapshot.enemyActiveStates = new boolean[levelManager.getEnemies().size()];
-        for (int i = 0; i < levelManager.getEnemies().size(); i++) {
-            snapshot.enemyActiveStates[i] = levelManager.getEnemies().get(i).isActive();
-        }
-        snapshot.pressurePlatePressedStates = new boolean[levelManager.getPressurePlates().size()];
-        snapshot.pressurePlateLockedStates = new boolean[levelManager.getPressurePlates().size()];
-        for (int i = 0; i < levelManager.getPressurePlates().size(); i++) {
-            PressurePlate pressurePlate = levelManager.getPressurePlates().get(i);
-            snapshot.pressurePlatePressedStates[i] = pressurePlate.isPressed();
-            snapshot.pressurePlateLockedStates[i] = pressurePlate.isLockedOpen();
-        }
-        snapshot.antidoteStationUsedStates = new boolean[levelManager.getAntidoteStations().size()];
-        snapshot.antidoteStationProgressStates = new float[levelManager.getAntidoteStations().size()];
-        for (int i = 0; i < levelManager.getAntidoteStations().size(); i++) {
-            AntidoteStation antidoteStation = levelManager.getAntidoteStations().get(i);
-            snapshot.antidoteStationUsedStates[i] = antidoteStation.isUsed();
-            snapshot.antidoteStationProgressStates[i] = antidoteStation.getProgress();
-        }
-        snapshot.exitUnlocked = levelManager.isExitUnlocked();
-        return snapshot;
-    }
-
-    private RoomPersistenceManager.EnemySnapshot[] captureEnemies() {
-        RoomPersistenceManager.EnemySnapshot[] snapshots =
-            new RoomPersistenceManager.EnemySnapshot[levelManager.getEnemies().size()];
-        for (int i = 0; i < levelManager.getEnemies().size(); i++) {
-            Enemy enemy = levelManager.getEnemies().get(i);
-            RoomPersistenceManager.EnemySnapshot snapshot = new RoomPersistenceManager.EnemySnapshot();
-            snapshot.index = i;
-            snapshot.x = enemy.getPosition().x;
-            snapshot.y = enemy.getPosition().y;
-            snapshot.vx = enemy.getVelocity().x;
-            snapshot.vy = enemy.getVelocity().y;
-            snapshot.facingRight = enemy.isFacingRight();
-            snapshot.active = enemy.isActive();
-            snapshot.chasing = enemy.isChasing();
-            snapshot.stunned = enemy instanceof LabEnemy && ((LabEnemy) enemy).isStunned();
-            snapshots[i] = snapshot;
-        }
-        return snapshots;
-    }
-
     private void restoreSnapshot(RoomPersistenceManager.RoomSnapshot snapshot) {
         if (snapshot == null) {
             return;
@@ -820,6 +792,7 @@ public class GameRoom {
         currentLevelIndex = GameLevelRegistry.clampLevelIndex(snapshot.currentLevelIndex);
         hostRole = snapshot.hostPlayer != null && snapshot.hostPlayer.role != null ? snapshot.hostPlayer.role : hostRole;
         guestRole = snapshot.guestPlayer != null && snapshot.guestPlayer.role != null ? snapshot.guestPlayer.role : guestRole;
+        pendingGuestSnapshot = snapshot.guestPlayer;
         levelManager = levelCoordinator.createLevelManager(currentLevelIndex);
         stoneManager = createStoneManager(levelManager);
         if (snapshot.world != null) {
@@ -839,7 +812,7 @@ public class GameRoom {
                 snapshot.world.exitUnlocked
             );
         }
-        restoreEnemies(snapshot.enemies);
+        GameRoomSnapshotSupport.restoreEnemies(levelManager, snapshot.enemies);
         itemTracker = new RoomItemTracker(
             levelManager.getItems(),
             snapshot.world == null ? null : snapshot.world.itemActiveStates
@@ -857,7 +830,7 @@ public class GameRoom {
             null
         );
         if (hostPlayerEntity != null) {
-            applyPlayerSnapshot(hostPlayerEntity, snapshot.hostPlayer);
+            GameRoomSnapshotSupport.applyPlayerSnapshot(hostPlayerEntity, snapshot.hostPlayer);
             players.put(HOST_ID, hostPlayerEntity);
         }
 
@@ -869,8 +842,9 @@ public class GameRoom {
             null
         );
         if (guestPlayerEntity != null) {
-            applyPlayerSnapshot(guestPlayerEntity, snapshot.guestPlayer);
+            GameRoomSnapshotSupport.applyPlayerSnapshot(guestPlayerEntity, snapshot.guestPlayer);
             players.put(GUEST_ID, guestPlayerEntity);
+            pendingGuestSnapshot = null;
         }
 
         gameOver = snapshot.gameOver;
@@ -886,38 +860,42 @@ public class GameRoom {
         tick = 0L;
     }
 
-    private void applyPlayerSnapshot(Player player, RoomPersistenceManager.PlayerSnapshot snapshot) {
-        if (player == null || snapshot == null) {
-            return;
+    public synchronized void dispose() {
+        if (hostPlayerEntity != null) {
+            hostPlayerEntity.dispose();
+            hostPlayerEntity = null;
         }
-        if (snapshot.role != null) {
-            player.setRole(snapshot.role);
+        if (guestPlayerEntity != null) {
+            guestPlayerEntity.dispose();
+            guestPlayerEntity = null;
         }
-        player.setNetworkState(
-            snapshot.x,
-            snapshot.y,
-            snapshot.vx,
-            snapshot.vy,
-            snapshot.lightOn,
-            snapshot.running,
-            snapshot.moving,
-            snapshot.stamina,
-            snapshot.sanity,
-            snapshot.ammo,
-            snapshot.hasKeycard,
-            snapshot.aimAngle,
-            player.getRole(),
-            snapshot.downed,
-            snapshot.flashlightCharge,
-            snapshot.infiniteFlashlight,
-            snapshot.hasSlingshot,
-            snapshot.hasAntidote
-        );
+        if (levelManager != null) {
+            levelManager.dispose();
+            levelManager = null;
+        }
+        players.clear();
+        latestInputs.clear();
+        pendingToggleLight.clear();
+        throwQueue.clear();
+        antidoteTimers.clear();
+        pendingGuestSnapshot = null;
+        antidoteSystem = null;
     }
 
     private boolean isHostRequester(int connectionId) {
         Integer playerId = connectionToPlayerId.get(connectionId);
         return playerId != null && playerId == HOST_ID;
+    }
+
+    private boolean canManagePersistence(int connectionId) {
+        Integer playerId = connectionToPlayerId.get(connectionId);
+        if (playerId == null) {
+            return false;
+        }
+        if (playerId == HOST_ID) {
+            return true;
+        }
+        return playerId == GUEST_ID && hostConnection == null && guestConnection != null;
     }
 
     private void sendPersistenceResponse(int connectionId, NetMessages.PersistenceAction action,
@@ -942,29 +920,6 @@ public class GameRoom {
         return null;
     }
 
-    private void restoreEnemies(RoomPersistenceManager.EnemySnapshot[] snapshots) {
-        if (snapshots == null) {
-            return;
-        }
-        for (RoomPersistenceManager.EnemySnapshot snapshot : snapshots) {
-            if (snapshot == null || snapshot.index < 0 || snapshot.index >= levelManager.getEnemies().size()) {
-                continue;
-            }
-            levelManager.getEnemies().get(snapshot.index).restoreState(
-                snapshot.x,
-                snapshot.y,
-                snapshot.vx,
-                snapshot.vy,
-                snapshot.facingRight,
-                snapshot.active,
-                snapshot.chasing
-            );
-            Enemy restoredEnemy = levelManager.getEnemies().get(snapshot.index);
-            if (restoredEnemy instanceof LabEnemy) {
-                ((LabEnemy) restoredEnemy).setNetworkStunned(snapshot.active && snapshot.stunned);
-            }
-        }
-    }
 
     private Player buildPlayer(LevelManager manager, float x, float y, Player.Role role,
                                GameRoomLevelCoordinator.PlayerStateSnapshot snapshot) {
@@ -979,94 +934,4 @@ public class GameRoom {
         return player;
     }
 
-    private void updateAntidoteStations(float delta, NetMessages.InputState hostInput, NetMessages.InputState guestInput) {
-        boolean hostHoldInteract = hostInput != null && hostInput.revive;
-        boolean guestHoldInteract = guestInput != null && guestInput.revive;
-
-        for (AntidoteStation station : levelManager.getAntidoteStations()) {
-            if (!station.isAvailable()) {
-                continue;
-            }
-
-            Player crafter = null;
-            if (hostHoldInteract && canCraftAntidote(hostPlayerEntity, station)) {
-                crafter = hostPlayerEntity;
-            } else if (guestHoldInteract && canCraftAntidote(guestPlayerEntity, station)) {
-                crafter = guestPlayerEntity;
-            }
-
-            if (crafter == null) {
-                station.setProgress(0f);
-                continue;
-            }
-
-            float next = station.getProgress() + delta;
-            if (next >= ANTIDOTE_CRAFT_TIME) {
-                crafter.hasAntidote = true;
-                station.markUsed();
-                sendSoundEvent(NetMessages.SoundType.COLLECT, crafter.getPosition().x, crafter.getPosition().y);
-            } else {
-                station.setProgress(next);
-            }
-        }
-    }
-
-    private boolean canCraftAntidote(Player player, AntidoteStation station) {
-        return player != null
-            && !player.isDowned()
-            && !player.hasAntidote
-            && (player.getRole() == Player.Role.FLASHLIGHT || player.getRole() == Player.Role.ALL)
-            && player.getPosition().dst(station.getPosition()) <= ANTIDOTE_APPLY_RANGE;
-    }
-
-    private void updateAntidoteApplication(float delta, NetMessages.InputState hostInput, NetMessages.InputState guestInput) {
-        boolean hostHoldInteract = hostInput != null && hostInput.revive;
-        boolean guestHoldInteract = guestInput != null && guestInput.revive;
-        updateAntidoteForPlayer(HOST_ID, hostPlayerEntity, hostHoldInteract, delta);
-        updateAntidoteForPlayer(GUEST_ID, guestPlayerEntity, guestHoldInteract, delta);
-    }
-
-    private void updateAntidoteForPlayer(int playerId, Player player, boolean holdingInteract, float delta) {
-        if (player == null || player.isDowned() || !player.hasAntidote) {
-            antidoteTimers.remove(playerId);
-            return;
-        }
-        if (player.getRole() != Player.Role.FLASHLIGHT && player.getRole() != Player.Role.ALL) {
-            antidoteTimers.remove(playerId);
-            return;
-        }
-
-        LabEnemy target = null;
-        float bestDistance = ANTIDOTE_APPLY_RANGE;
-        for (Enemy enemy : levelManager.getEnemies()) {
-            if (!(enemy instanceof LabEnemy) || !enemy.isActive()) {
-                continue;
-            }
-            LabEnemy labEnemy = (LabEnemy) enemy;
-            if (!labEnemy.isStunned()) {
-                continue;
-            }
-            float distance = player.getPosition().dst(labEnemy.getPosition());
-            if (distance <= bestDistance) {
-                bestDistance = distance;
-                target = labEnemy;
-            }
-        }
-
-        if (target == null || !holdingInteract) {
-            antidoteTimers.remove(playerId);
-            return;
-        }
-
-        float timer = antidoteTimers.getOrDefault(playerId, 0f) + delta;
-        if (timer >= ANTIDOTE_APPLY_TIME) {
-            player.hasAntidote = false;
-            target.applyAntidote();
-            antidoteTimers.remove(playerId);
-            levelManager.checkObjectiveCompletion();
-            sendSoundEvent(NetMessages.SoundType.COLLECT, player.getPosition().x, player.getPosition().y);
-        } else {
-            antidoteTimers.put(playerId, timer);
-        }
-    }
 }

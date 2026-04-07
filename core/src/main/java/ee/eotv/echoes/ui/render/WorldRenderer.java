@@ -1,4 +1,4 @@
-package ee.eotv.echoes.ui;
+package ee.eotv.echoes.ui.render;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
@@ -14,7 +14,8 @@ import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.managers.StoneManager;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.ui.effects.ParticleEffects;
+import ee.eotv.echoes.world.level.LevelManager;
 
 public class WorldRenderer {
 

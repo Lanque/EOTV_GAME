@@ -64,10 +64,13 @@ public class NetMessages {
     public static class CreateLobbyRequest {
         public Role preferredRole;
         public int requestedLobbyId;
+        public boolean restoreSavedRoom;
+        public String restoreCode;
     }
 
     public static class JoinLobbyRequest {
         public int lobbyId;
+        public String restoreCode;
         public Role preferredRole;
     }
 
@@ -79,6 +82,7 @@ public class NetMessages {
         public int lobbyId;
         public boolean isHost;
         public String message;
+        public String restoreCode;
     }
 
     public static class StartGame {

@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.gameplay;
 
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.Gdx;
@@ -24,20 +24,25 @@ import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.managers.StoneManager;
-import ee.eotv.echoes.world.LevelManager;
-import ee.eotv.echoes.ui.Hud;
-import ee.eotv.echoes.ui.DeveloperMenuOverlay;
-import ee.eotv.echoes.ui.InteractionPromptOverlay;
-import ee.eotv.echoes.ui.MissionBriefOverlay;
-import ee.eotv.echoes.ui.MissionBriefPages;
-import ee.eotv.echoes.ui.UiFontFactory;
-import ee.eotv.echoes.ui.UiSkinFactory;
-import ee.eotv.echoes.ui.WorldRenderer;
+import ee.eotv.echoes.ui.overlay.DeveloperMenuOverlay;
+import ee.eotv.echoes.ui.overlay.InteractionPromptOverlay;
+import ee.eotv.echoes.ui.overlay.MissionBriefOverlay;
+import ee.eotv.echoes.ui.overlay.MissionBriefPages;
+import ee.eotv.echoes.ui.render.Hud;
+import ee.eotv.echoes.ui.render.WorldRenderer;
+import ee.eotv.echoes.ui.theme.UiFontFactory;
+import ee.eotv.echoes.ui.theme.UiSkinFactory;
+import ee.eotv.echoes.world.level.GameLevelRegistry;
+import ee.eotv.echoes.world.level.LevelManager;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.managers.SanitySystem;
-import ee.eotv.echoes.world.GameLevelRegistry;
+import ee.eotv.echoes.screens.menu.MainMenuScreen;
+import ee.eotv.echoes.screens.menu.SettingsScreen;
+import ee.eotv.echoes.screens.singleplayer.SingleplayerInteractionSystem;
+import ee.eotv.echoes.screens.singleplayer.SingleplayerMenuOverlay;
+import ee.eotv.echoes.screens.singleplayer.SingleplayerSanityEffectsSystem;
 
 import java.util.Iterator;
 public class GameScreen implements Screen {
@@ -217,12 +222,20 @@ public class GameScreen implements Screen {
     private void handleGlobalShortcuts() {
         if (!missionBrief.isVisible() && !missionBrief.isInputBlocked()
             && !isVictory && !isGameOverState
-            && KeybindManager.isJustPressed(KeybindManager.Action.PAUSE)) {
-            togglePause();
-        }
-        if (!missionBrief.isVisible() && !missionBrief.isInputBlocked()
-            && !isVictory && !isGameOverState && Gdx.input.isKeyJustPressed(Input.Keys.F10)) {
+            && Gdx.input.isKeyJustPressed(Input.Keys.F10)) {
             toggleDeveloperMenu();
+            return;
+        }
+        boolean pausePressed = !missionBrief.isVisible()
+            && !missionBrief.isInputBlocked()
+            && !isVictory
+            && !isGameOverState
+            && !Gdx.input.isKeyJustPressed(Input.Keys.F10)
+            && KeybindManager.isJustPressed(KeybindManager.Action.PAUSE);
+        if (!missionBrief.isVisible() && !missionBrief.isInputBlocked()
+            && !isVictory && !isGameOverState
+            && pausePressed) {
+            togglePause();
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.L)) {
             debugDisableLighting = !debugDisableLighting;

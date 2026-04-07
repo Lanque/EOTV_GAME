@@ -3,7 +3,7 @@ package ee.eotv.echoes;
 import com.badlogic.gdx.Game;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import ee.eotv.echoes.managers.DisplayModeManager;
-import ee.eotv.echoes.screens.MainMenuScreen;
+import ee.eotv.echoes.screens.menu.MainMenuScreen;
 
 public class Main extends Game {
     private SpriteBatch batch;

@@ -1,14 +1,14 @@
-package ee.eotv.echoes.server.room;
+package ee.eotv.echoes.server.room.support;
 
 import com.badlogic.gdx.graphics.Color;
 import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetMessages;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.LevelManager;
 
-final class GameRoomPlayerActionRelay {
-    interface EventSink {
+public final class GameRoomPlayerActionRelay {
+    public interface EventSink {
         void sendSound(NetMessages.SoundType type, float x, float y);
         void sendEcho(float x, float y, float radius, Color color);
     }
@@ -16,12 +16,12 @@ final class GameRoomPlayerActionRelay {
     private final LevelManager levelManager;
     private final EventSink eventSink;
 
-    GameRoomPlayerActionRelay(LevelManager levelManager, EventSink eventSink) {
+    public GameRoomPlayerActionRelay(LevelManager levelManager, EventSink eventSink) {
         this.levelManager = levelManager;
         this.eventSink = eventSink;
     }
 
-    Player.ActionListener create() {
+    public Player.ActionListener create() {
         return new Player.ActionListener() {
             @Override
             public void onStep(Player player) {
