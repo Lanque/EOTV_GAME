@@ -235,6 +235,9 @@ final class GameRoomObjectiveSystem {
     }
 
     private boolean tryOpenDoor(Door door, Player player) {
+        if (door == null || !door.isKeycardControlled()) {
+            return false;
+        }
         if (player == null || !player.hasKeycard() || player.getPosition().dst(door.getCenter()) >= 1.5f) {
             return false;
         }
@@ -247,12 +250,45 @@ final class GameRoomObjectiveSystem {
         if (generator.getPairingId() <= 0) {
             return;
         }
+        openLinkedSoftwareDoors(generator);
         for (PressurePlate plate : levelManager.getPressurePlates()) {
             if (plate.getPairingId() == generator.getPairingId() && !plate.isLockedOpen()) {
                 plate.lockOpen();
                 setPlateDoorOpen(plate, true);
             }
         }
+    }
+
+    private void openLinkedSoftwareDoors(Generator generator) {
+        Door nearestClosedSoftwareDoor = null;
+        float nearestDistanceSquared = Float.MAX_VALUE;
+        boolean openedMatchedDoor = false;
+        for (Door door : levelManager.getDoors()) {
+            if (!door.isSoftwareControlled() || door.isOpen()) {
+                continue;
+            }
+            float distanceSquared = door.getCenter().dst2(generator.getPosition());
+            if (distanceSquared < nearestDistanceSquared) {
+                nearestDistanceSquared = distanceSquared;
+                nearestClosedSoftwareDoor = door;
+            }
+            if (door.getPairingId() != generator.getPairingId()) {
+                continue;
+            }
+            openSoftwareDoor(door);
+            openedMatchedDoor = true;
+        }
+        if (!openedMatchedDoor && nearestClosedSoftwareDoor != null) {
+            openSoftwareDoor(nearestClosedSoftwareDoor);
+        }
+    }
+
+    private void openSoftwareDoor(Door door) {
+        if (door == null || door.isOpen()) {
+            return;
+        }
+        door.open();
+        eventSink.sendSound(NetMessages.SoundType.DOOR, door.getCenter().x, door.getCenter().y);
     }
 
     private void emitRepairDangerPulse(Generator generator, float delta) {

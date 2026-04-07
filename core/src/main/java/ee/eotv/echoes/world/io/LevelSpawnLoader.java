@@ -11,8 +11,16 @@ import ee.eotv.echoes.util.GameLog;
 
 final class LevelSpawnLoader {
     private static final String LOG_SOURCE = "LevelManager";
+    private int nextComputerPairingId = 1;
+    private int nextComputerDoorPairingId = 1;
+
+    void beginLoad() {
+        nextComputerPairingId = 1;
+        nextComputerDoorPairingId = 1;
+    }
 
     void load(TiledMap map, LevelManager levelManager) {
+        beginLoad();
         MapLayer spawnLayer = map.getLayers().get("Spawns");
         if (spawnLayer == null) {
             spawnLayer = map.getLayers().get("Objects");
@@ -90,13 +98,16 @@ final class LevelSpawnLoader {
                 break;
 
             case "door":
-                levelManager.addDoor(new Door(levelManager.getWorld(), x, y, width, height));
+                Door keycardDoor = new Door(levelManager.getWorld(), x, y, width, height);
+                keycardDoor.setControlType(Door.ControlType.KEYCARD);
+                levelManager.addDoor(keycardDoor);
                 GameLog.debug(LOG_SOURCE, "Spawned door at (" + centerX + ", " + centerY + ").");
                 break;
 
             case "locked_door":
             case "exit_door":
                 Door exitDoor = new Door(levelManager.getWorld(), x, y, width, height);
+                exitDoor.setControlType(Door.ControlType.EXIT);
                 levelManager.setExitDoor(exitDoor);
                 levelManager.addDoor(exitDoor);
                 GameLog.debug(LOG_SOURCE, "Spawned exit door at (" + centerX + ", " + centerY + ").");
@@ -110,8 +121,17 @@ final class LevelSpawnLoader {
             case "computer":
             case "terminal":
                 levelManager.spawnGenerator(centerX, centerY);
-                levelManager.getGenerators().get(levelManager.getGenerators().size() - 1).setPairingId(pairingId);
+                levelManager.getGenerators().get(levelManager.getGenerators().size() - 1)
+                    .setPairingId(resolveComputerPairingId(pairingId));
                 GameLog.debug(LOG_SOURCE, "Spawned paired computer at (" + centerX + ", " + centerY + ").");
+                break;
+
+            case "computer_door":
+                Door computerDoor = new Door(levelManager.getWorld(), x, y, width, height);
+                computerDoor.setControlType(Door.ControlType.SOFTWARE);
+                computerDoor.setPairingId(resolveComputerDoorPairingId(pairingId));
+                levelManager.addDoor(computerDoor);
+                GameLog.debug(LOG_SOURCE, "Spawned computer door at (" + centerX + ", " + centerY + ").");
                 break;
 
             case "lever":
@@ -170,6 +190,7 @@ final class LevelSpawnLoader {
 
             case "plate_door":
                 Door plateDoor = new Door(levelManager.getWorld(), x, y, width, height);
+                plateDoor.setControlType(Door.ControlType.PRESSURE_PLATE);
                 plateDoor.setPairingId(pairingId);
                 levelManager.addDoor(plateDoor);
                 levelManager.getPlateDoors().add(plateDoor);
@@ -187,5 +208,19 @@ final class LevelSpawnLoader {
                 GameLog.warn(LOG_SOURCE, "Unknown spawn type '" + normalizedType + "' at (" + centerX + ", " + centerY + ").");
                 break;
         }
+    }
+
+    private int resolveComputerPairingId(int pairingId) {
+        if (pairingId > 0) {
+            return pairingId;
+        }
+        return nextComputerPairingId++;
+    }
+
+    private int resolveComputerDoorPairingId(int pairingId) {
+        if (pairingId > 0) {
+            return pairingId;
+        }
+        return nextComputerDoorPairingId++;
     }
 }

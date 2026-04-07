@@ -13,6 +13,8 @@ import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.Door;
+import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.gameplay.GameplayRules;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.managers.SanitySystem;
@@ -39,6 +41,14 @@ final class MultiplayerClientEffectsSystem {
     private static final float GENERATOR_REPAIR_TIME = GameConfig.Generator.REPAIR_TIME;
     private static final float ANTIDOTE_APPLY_TIME = 5f;
     private static final float ANTIDOTE_RANGE = 1.2f;
+    private static final float KEYCARD_DOOR_HINT_RANGE = 1.5f;
+    private static final String KEYCARD_DOOR_HINT_TEXT = "This door needs a keycard";
+    private static final float SOFTWARE_DOOR_HINT_RANGE = 1.5f;
+    private static final String SOFTWARE_DOOR_HINT_TEXT =
+        "Door interface offline. Awaiting software activation.";
+    private static final float PLATE_DOOR_HINT_RANGE = 1.5f;
+    private static final String PLATE_DOOR_HINT_TEXT =
+        "The door mechanism seems linked to something on the floor...";
     private static final float INTERP_DELAY_SEC = 0.03f;
     private static final float MAX_POWER = GameConfig.Stone.MAX_POWER;
     private static final float MIN_THROW_POWER = GameConfig.Stone.MIN_THROW_POWER;
@@ -179,6 +189,45 @@ final class MultiplayerClientEffectsSystem {
             String text = isHoldingRepair ? "Hold E to pull lever" : "Press E to pull lever";
             float progress = Math.min(leverTarget.getProgress() / LEVER_PULL_TIME, 1f);
             overlay.renderPrompt(text, progress, true, new Color(0.9f, 0.72f, 0.24f, 0.95f), 0.17f, 0.135f);
+            return;
+        }
+
+        Door blockedKeycardDoor = findBlockedKeycardDoorHintTarget(localPlayer, levelManager);
+        if (blockedKeycardDoor != null) {
+            overlay.renderPrompt(
+                KEYCARD_DOOR_HINT_TEXT,
+                0f,
+                false,
+                new Color(0.95f, 0.85f, 0.35f, 0.95f),
+                0.17f,
+                0.135f
+            );
+            return;
+        }
+
+        Door blockedSoftwareDoor = findBlockedSoftwareDoorHintTarget(localPlayer, levelManager);
+        if (blockedSoftwareDoor != null) {
+            overlay.renderPrompt(
+                SOFTWARE_DOOR_HINT_TEXT,
+                0f,
+                false,
+                new Color(0.55f, 0.8f, 0.95f, 0.95f),
+                0.17f,
+                0.135f
+            );
+            return;
+        }
+
+        Door blockedPlateDoor = findBlockedPlateDoorHintTarget(localPlayer, levelManager);
+        if (blockedPlateDoor != null) {
+            overlay.renderPrompt(
+                PLATE_DOOR_HINT_TEXT,
+                0f,
+                false,
+                new Color(0.72f, 0.82f, 0.95f, 0.95f),
+                0.17f,
+                0.135f
+            );
             return;
         }
 
@@ -548,7 +597,7 @@ final class MultiplayerClientEffectsSystem {
     }
 
     private Generator findRepairTarget(Player player, LevelManager levelManager) {
-        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), generatorRepairRange);
+        return GameplayRules.findRepairTarget(player, levelManager.getRepairTargets(), generatorRepairRange);
     }
 
     private Lever findLeverTarget(Player player, LevelManager levelManager) {
@@ -572,6 +621,80 @@ final class MultiplayerClientEffectsSystem {
             }
         }
         return null;
+    }
+
+    private Door findBlockedKeycardDoorHintTarget(Player player, LevelManager levelManager) {
+        if (player == null || levelManager == null || player.hasKeycard()) {
+            return null;
+        }
+        for (Door door : levelManager.getDoors()) {
+            if (door.isOpen() || !door.isKeycardControlled()) {
+                continue;
+            }
+            if (player.getPosition().dst(door.getCenter()) <= KEYCARD_DOOR_HINT_RANGE) {
+                return door;
+            }
+        }
+        return null;
+    }
+
+    private Door findBlockedSoftwareDoorHintTarget(Player player, LevelManager levelManager) {
+        if (player == null || levelManager == null) {
+            return null;
+        }
+        for (Door door : levelManager.getDoors()) {
+            if (door.isOpen() || !door.isSoftwareControlled()) {
+                continue;
+            }
+            if (player.getPosition().dst(door.getCenter()) > SOFTWARE_DOOR_HINT_RANGE) {
+                continue;
+            }
+            if (isSoftwareDoorActivated(door, levelManager)) {
+                continue;
+            }
+            return door;
+        }
+        return null;
+    }
+
+    private boolean isSoftwareDoorActivated(Door door, LevelManager levelManager) {
+        if (door == null || levelManager == null || !door.isSoftwareControlled() || door.getPairingId() <= 0) {
+            return false;
+        }
+        for (Generator generator : levelManager.getGenerators()) {
+            if (generator.getPairingId() == door.getPairingId() && generator.isRepaired()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Door findBlockedPlateDoorHintTarget(Player player, LevelManager levelManager) {
+        if (player == null || levelManager == null) {
+            return null;
+        }
+        for (Door door : levelManager.getPlateDoors()) {
+            if (door.isOpen() || !door.isPaired()) {
+                continue;
+            }
+            if (player.getPosition().dst(door.getCenter()) > PLATE_DOOR_HINT_RANGE) {
+                continue;
+            }
+            if (isPlateDoorCurrentlyUnlocking(door.getPairingId(), levelManager)) {
+                continue;
+            }
+            return door;
+        }
+        return null;
+    }
+
+    private boolean isPlateDoorCurrentlyUnlocking(int pairingId, LevelManager levelManager) {
+        for (PressurePlate plate : levelManager.getPressurePlates()) {
+            if (plate.getPairingId() == pairingId && (plate.isPressed() || plate.isLockedOpen())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void updateSanityEffects(float delta, Player localPlayer, Player remotePlayer, LevelManager levelManager,

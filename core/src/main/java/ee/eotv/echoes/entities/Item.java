@@ -104,6 +104,16 @@ public class Item {
         return null;
     }
 
+    public static TextureRegion getSlingshotRegion() {
+        ensureTilesLoaded();
+        return slingshotRegion;
+    }
+
+    public static TextureRegion getAntidoteRegion() {
+        ensureTilesLoaded();
+        return antidoteRegion;
+    }
+
     private static void ensureTilesLoaded() {
         if (slingshotRegion != null && antidoteRegion != null) return;
         if (Gdx.gl == null) return;

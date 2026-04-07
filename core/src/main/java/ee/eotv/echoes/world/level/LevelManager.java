@@ -73,6 +73,7 @@ public class LevelManager {
     private float playerSpawnY = 5f;
     private final String assetMapPath;
     private final String fileMapPath;
+    private final int levelIndex;
 
     private TiledMap map;
     private float physicsAccumulator = 0f;
@@ -135,6 +136,7 @@ public class LevelManager {
         world.setContactListener(contactListener);
         this.assetMapPath = assetMapPath;
         this.fileMapPath = fileMapPath;
+        this.levelIndex = GameLevelRegistry.findLevelIndexByAssetPath(assetMapPath);
 
         lightingEnabled = enableLighting;
 
@@ -378,11 +380,22 @@ public class LevelManager {
     public ArrayList<Door>      getDoors()           { return doors; }
     public ArrayList<Enemy>     getEnemies()         { return enemies; }
     public ArrayList<Generator> getGenerators()      { return generators; }
+    public ArrayList<Generator> getRepairTargets() {
+        ArrayList<Generator> repairTargets = new ArrayList<>();
+        boolean computerObjectiveLevel = GameLevelRegistry.isComputerObjectiveLevel(levelIndex);
+        for (Generator generator : generators) {
+            if (!computerObjectiveLevel || generator.isPaired()) {
+                repairTargets.add(generator);
+            }
+        }
+        return repairTargets;
+    }
     public ArrayList<Lever>     getLevers()          { return levers; }
     public ArrayList<SoundPlate> getSoundPlates()    { return soundPlates; }
     public ArrayList<AntidoteStation> getAntidoteStations() { return antidoteStations; }
     public ArrayList<PressurePlate> getPressurePlates() { return pressurePlates; }
     public ArrayList<Door> getPlateDoors() { return plateDoors; }
+    public int getLevelIndex() { return levelIndex; }
     public ExitZone             getExitZone()        { return exitZone; }
     public Door                 getExitDoor()        { return exitDoor; }
     public boolean              isExitUnlocked()     { return exitUnlocked; }
@@ -510,8 +523,9 @@ public class LevelManager {
     }
 
     public boolean areAllGeneratorsRepaired() {
-        if (generators.isEmpty()) return true;
-        for (Generator g : generators) {
+        ArrayList<Generator> repairTargets = getRepairTargets();
+        if (repairTargets.isEmpty()) return true;
+        for (Generator g : repairTargets) {
             if (!g.isRepaired()) return false;
         }
         return true;
@@ -535,7 +549,7 @@ public class LevelManager {
 
     public int getRepairedGeneratorCount() {
         int count = 0;
-        for (Generator generator : generators) {
+        for (Generator generator : getRepairTargets()) {
             if (generator.isRepaired()) {
                 count++;
             }
@@ -594,7 +608,7 @@ public class LevelManager {
         if (totalLabEnemies > 0) {
             return totalLabEnemies;
         }
-        return generators.size() + levers.size() + soundPlates.size();
+        return getRepairTargets().size() + levers.size() + soundPlates.size();
     }
 
     public boolean areAllObjectivesCompleted() {
