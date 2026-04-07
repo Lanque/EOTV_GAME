@@ -61,9 +61,9 @@ public final class GameRoomInteractionResolver {
             && GameplayRules.isAttemptingRevive(guestPlayer, hostPlayer, guestHoldRepair, reviveRange);
 
         Generator hostTarget = (!hostPlayer.isDowned() && hostHoldRepair && !hostAttemptRevive)
-            ? GameplayRules.findRepairTarget(hostPlayer, levelManager.getRepairTargets(), generatorRepairRange) : null;
+            ? GameplayRules.findRepairTarget(hostPlayer, levelManager.getInteractiveRepairTargets(), generatorRepairRange) : null;
         Generator guestTarget = (hasGuest && !guestPlayer.isDowned() && guestHoldRepair && !guestAttemptRevive)
-            ? GameplayRules.findRepairTarget(guestPlayer, levelManager.getRepairTargets(), generatorRepairRange) : null;
+            ? GameplayRules.findRepairTarget(guestPlayer, levelManager.getInteractiveRepairTargets(), generatorRepairRange) : null;
         Lever hostLeverTarget = (!hostPlayer.isDowned() && hostHoldRepair && !hostAttemptRevive)
             ? GameplayRules.findLeverTarget(hostPlayer, levelManager.getLevers(), leverInteractRange) : null;
         Lever guestLeverTarget = (hasGuest && !guestPlayer.isDowned() && guestHoldRepair && !guestAttemptRevive)
@@ -87,7 +87,7 @@ public final class GameRoomInteractionResolver {
     public Targets resolveSolo(Player player, NetMessages.InputState input, LevelManager levelManager) {
         boolean holdRepair = input != null && input.revive;
         Generator generatorTarget = (!player.isDowned() && holdRepair)
-            ? GameplayRules.findRepairTarget(player, levelManager.getRepairTargets(), generatorRepairRange) : null;
+            ? GameplayRules.findRepairTarget(player, levelManager.getInteractiveRepairTargets(), generatorRepairRange) : null;
         Lever leverTarget = (!player.isDowned() && holdRepair)
             ? GameplayRules.findLeverTarget(player, levelManager.getLevers(), leverInteractRange) : null;
         if (leverTarget != null) {

@@ -68,6 +68,9 @@ public final class GameRoomDebugController {
             case TOGGLE_KEYCARD:
                 player.setHasKeycard(!player.hasKeycard());
                 break;
+            case TOGGLE_GOD_MODE:
+                player.setGodMode(!player.isGodMode());
+                break;
             case REFILL_FLASHLIGHT:
                 player.setFlashlightCharge(player.getMaxFlashlightCharge());
                 player.setLightOn(true);

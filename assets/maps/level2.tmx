@@ -301,10 +301,10 @@
   <object id="28" x="1057.33" y="180" width="550.667" height="12.6667"/>
   <object id="29" x="1600.67" y="96.6667" width="6" height="92"/>
   <object id="30" x="1600.67" y="0" width="6" height="32"/>
-  <object id="31" x="1591.33" y="188.667" width="8.66667" height="130"/>
+  <object id="31" x="1583.33" y="188.667" width="8.66667" height="130"/>
   <object id="32" x="1237.33" y="391.333" width="17.3333" height="83.3333"/>
-  <object id="33" x="1250" y="457.333" width="29.3333" height="17.3333"/>
-  <object id="34" x="1292" y="454" width="44" height="18"/>
+  <object id="33" x="1250" y="457.333" width="18" height="17.3333"/>
+  <object id="34" x="1304" y="454" width="32" height="18"/>
   <object id="35" x="1320.67" y="394.667" width="18" height="71.3333"/>
   <object id="36" x="1592.5" y="309" width="199.5" height="12"/>
   <object id="37" x="1880.5" y="128" width="8.5" height="104"/>
@@ -349,8 +349,8 @@
   <object id="76" x="2108" y="446" width="14" height="129"/>
   <object id="77" x="2166" y="446" width="14" height="127"/>
   <object id="78" x="2171" y="447" width="202" height="8"/>
-  <object id="79" x="2366" y="445.5" width="10" height="97"/>
-  <object id="80" x="2424.5" y="447.5" width="6" height="95"/>
+  <object id="79" x="2364" y="445.5" width="8" height="68"/>
+  <object id="80" x="2426.5" y="447.5" width="4" height="68"/>
   <object id="81" x="2429" y="446.5" width="201.5" height="6"/>
   <object id="82" x="2623.5" y="447" width="7.5" height="128.5"/>
   <object id="83" x="2934" y="568" width="265.5" height="7.5"/>
@@ -364,7 +364,7 @@
   <object id="93" x="96.6667" y="664" width="191.333" height="6.66667"/>
   <object id="94" x="128" y="736" width="7.33333" height="64"/>
   <object id="95" x="-2.66667" y="790.667" width="138.667" height="9.33333"/>
-  <object id="96" x="-0.666667" y="886.667" width="161.333" height="7.33333"/>
+  <object id="96" x="-0.666667" y="886.667" width="150.667" height="7.33333"/>
   <object id="97" x="278.667" y="763.333" width="200.667" height="12"/>
   <object id="98" x="278.667" y="669.333" width="8.66667" height="94"/>
   <object id="99" x="470" y="639.333" width="11.3333" height="133.333"/>
@@ -403,7 +403,7 @@
   <object id="132" x="387" y="984" width="102" height="9"/>
   <object id="133" x="383" y="986" width="9" height="76"/>
   <object id="134" x="221" y="1056" width="172" height="6"/>
-  <object id="135" x="225" y="887" width="8" height="173"/>
+  <object id="135" x="236" y="887" width="8" height="173"/>
   <object id="136" x="225.5" y="887.5" width="2974.5" height="7.5"/>
   <object id="137" x="641" y="1172" width="133" height="11"/>
   <object id="138" x="768" y="1114" width="8" height="69"/>
@@ -466,8 +466,8 @@
   <object id="195" x="184" y="347" width="9" height="141"/>
   <object id="196" x="64" y="477" width="128" height="9"/>
   <object id="205" x="1601.33" y="560" width="37.3333" height="14.6667"/>
-  <object id="223" x="2401.33" y="1143" width="30" height="8.33333"/>
-  <object id="224" x="2466" y="1143.33" width="30" height="7.66667"/>
+  <object id="223" x="2393.33" y="1143" width="22" height="8.33333"/>
+  <object id="224" x="2474" y="1143.33" width="22" height="7.66667"/>
   <object id="229" x="3192.5" y="1023.5" width="8" height="31.5"/>
   <object id="230" x="3235" y="1043.5"/>
   <object id="231" x="3189.33" y="-1.33333" width="9.33333" height="926"/>

@@ -249,6 +249,9 @@ public class GameScreen implements Screen {
     }
 
     private void updateGameplay(float delta) {
+        if (player.isGodMode()) {
+            levelManager.getContactListener().clearGameOver();
+        }
         if (levelManager.getContactListener().isGameOver()) {
             isGameOverState = true;
             gameOverTable.setVisible(true);
@@ -512,6 +515,9 @@ public class GameScreen implements Screen {
                 break;
             case TOGGLE_KEYCARD:
                 player.setHasKeycard(!player.hasKeycard());
+                break;
+            case TOGGLE_GOD_MODE:
+                player.setGodMode(!player.isGodMode());
                 break;
             case REFILL_FLASHLIGHT:
                 player.setFlashlightCharge(player.getMaxFlashlightCharge());

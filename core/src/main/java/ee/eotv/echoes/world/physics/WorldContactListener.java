@@ -23,6 +23,10 @@ public class WorldContactListener implements ContactListener {
         return gameOver;
     }
 
+    public void clearGameOver() {
+        gameOver = false;
+    }
+
     private boolean isEnemyCollision(Fixture a, Fixture b) {
         return isCollision(a, b, "PLAYER", "ENEMY")
             || isCollision(a, b, "PLAYER", "LAB_ENEMY");

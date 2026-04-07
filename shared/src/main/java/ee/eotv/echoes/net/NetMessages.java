@@ -35,6 +35,7 @@ public class NetMessages {
         TELEPORT_EXIT,
         ADD_STONES,
         TOGGLE_KEYCARD,
+        TOGGLE_GOD_MODE,
         REFILL_FLASHLIGHT,
         TOGGLE_INFINITE_DYNAMO,
         REVIVE_SELF,

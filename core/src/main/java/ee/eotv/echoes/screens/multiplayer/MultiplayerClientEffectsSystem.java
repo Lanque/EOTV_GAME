@@ -598,7 +598,7 @@ public final class MultiplayerClientEffectsSystem {
     }
 
     private Generator findRepairTarget(Player player, LevelManager levelManager) {
-        return GameplayRules.findRepairTarget(player, levelManager.getRepairTargets(), generatorRepairRange);
+        return GameplayRules.findRepairTarget(player, levelManager.getInteractiveRepairTargets(), generatorRepairRange);
     }
 
     private Lever findLeverTarget(Player player, LevelManager levelManager) {
