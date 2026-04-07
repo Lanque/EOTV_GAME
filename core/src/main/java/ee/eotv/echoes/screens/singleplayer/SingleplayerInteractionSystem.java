@@ -26,6 +26,14 @@ public final class SingleplayerInteractionSystem {
     private static final float ANTIDOTE_APPLY_TIME = 5f;
     private static final float ANTIDOTE_CRAFT_TIME = 10f;
     private static final float ANTIDOTE_RANGE = 1.2f;
+    private static final float KEYCARD_DOOR_HINT_RANGE = 1.5f;
+    private static final String KEYCARD_DOOR_HINT_TEXT = "This door needs a keycard";
+    private static final float SOFTWARE_DOOR_HINT_RANGE = 1.5f;
+    private static final String SOFTWARE_DOOR_HINT_TEXT =
+        "Door interface offline. Awaiting software activation.";
+    private static final float PLATE_DOOR_HINT_RANGE = 1.5f;
+    private static final String PLATE_DOOR_HINT_TEXT =
+        "The door mechanism seems linked to something on the floor...";
 
     public interface ExitHandler {
         void onExitReached();
@@ -154,6 +162,45 @@ public final class SingleplayerInteractionSystem {
             return;
         }
 
+        Door blockedKeycardDoor = findBlockedKeycardDoorHintTarget();
+        if (blockedKeycardDoor != null) {
+            overlay.renderPrompt(
+                KEYCARD_DOOR_HINT_TEXT,
+                0f,
+                false,
+                new Color(0.95f, 0.85f, 0.35f, 0.95f),
+                0.17f,
+                0.135f
+            );
+            return;
+        }
+
+        Door blockedSoftwareDoor = findBlockedSoftwareDoorHintTarget();
+        if (blockedSoftwareDoor != null) {
+            overlay.renderPrompt(
+                SOFTWARE_DOOR_HINT_TEXT,
+                0f,
+                false,
+                new Color(0.55f, 0.8f, 0.95f, 0.95f),
+                0.17f,
+                0.135f
+            );
+            return;
+        }
+
+        Door blockedPlateDoor = findBlockedPlateDoorHintTarget();
+        if (blockedPlateDoor != null) {
+            overlay.renderPrompt(
+                PLATE_DOOR_HINT_TEXT,
+                0f,
+                false,
+                new Color(0.72f, 0.82f, 0.95f, 0.95f),
+                0.17f,
+                0.135f
+            );
+            return;
+        }
+
         Generator target = findRepairTarget();
         if (target == null || target.isRepaired()) {
             return;
@@ -165,7 +212,7 @@ public final class SingleplayerInteractionSystem {
     }
 
     private Generator findRepairTarget() {
-        return GameplayRules.findRepairTarget(player, levelManager.getGenerators(), generatorRepairRange);
+        return GameplayRules.findRepairTarget(player, levelManager.getRepairTargets(), generatorRepairRange);
     }
 
     private Lever findLeverTarget() {
@@ -206,6 +253,74 @@ public final class SingleplayerInteractionSystem {
         return null;
     }
 
+    private Door findBlockedKeycardDoorHintTarget() {
+        if (player.hasKeycard()) {
+            return null;
+        }
+        for (Door door : levelManager.getDoors()) {
+            if (door.isOpen() || !door.isKeycardControlled()) {
+                continue;
+            }
+            if (player.getPosition().dst(door.getCenter()) <= KEYCARD_DOOR_HINT_RANGE) {
+                return door;
+            }
+        }
+        return null;
+    }
+
+    private Door findBlockedSoftwareDoorHintTarget() {
+        for (Door door : levelManager.getDoors()) {
+            if (door.isOpen() || !door.isSoftwareControlled()) {
+                continue;
+            }
+            if (player.getPosition().dst(door.getCenter()) > SOFTWARE_DOOR_HINT_RANGE) {
+                continue;
+            }
+            if (isSoftwareDoorActivated(door)) {
+                continue;
+            }
+            return door;
+        }
+        return null;
+    }
+
+    private boolean isSoftwareDoorActivated(Door door) {
+        if (door == null || !door.isSoftwareControlled() || door.getPairingId() <= 0) {
+            return false;
+        }
+        for (Generator generator : levelManager.getGenerators()) {
+            if (generator.getPairingId() == door.getPairingId() && generator.isRepaired()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Door findBlockedPlateDoorHintTarget() {
+        for (Door door : levelManager.getPlateDoors()) {
+            if (door.isOpen() || !door.isPaired()) {
+                continue;
+            }
+            if (player.getPosition().dst(door.getCenter()) > PLATE_DOOR_HINT_RANGE) {
+                continue;
+            }
+            if (isPlateDoorCurrentlyUnlocking(door.getPairingId())) {
+                continue;
+            }
+            return door;
+        }
+        return null;
+    }
+
+    private boolean isPlateDoorCurrentlyUnlocking(int pairingId) {
+        for (PressurePlate plate : levelManager.getPressurePlates()) {
+            if (plate.getPairingId() == pairingId && (plate.isPressed() || plate.isLockedOpen())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void updateEnemies(float delta) {
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) {
@@ -233,6 +348,9 @@ public final class SingleplayerInteractionSystem {
 
     private void updateDoors() {
         for (Door door : levelManager.getDoors()) {
+            if (!door.isKeycardControlled()) {
+                continue;
+            }
             if (!door.isOpen() && player.getPosition().dst(door.getCenter()) < 1.5f && player.hasKeycard()) {
                 door.open();
                 soundManager.playDoorAt(door.getCenter().x, door.getCenter().y,
@@ -296,11 +414,45 @@ public final class SingleplayerInteractionSystem {
         if (generator.getPairingId() <= 0) {
             return;
         }
+        openLinkedSoftwareDoors(generator);
         for (PressurePlate plate : levelManager.getPressurePlates()) {
             if (plate.getPairingId() == generator.getPairingId() && !plate.isLockedOpen()) {
                 plate.lockOpen();
             }
         }
+    }
+
+    private void openLinkedSoftwareDoors(Generator generator) {
+        Door nearestClosedSoftwareDoor = null;
+        float nearestDistanceSquared = Float.MAX_VALUE;
+        boolean openedMatchedDoor = false;
+        for (Door door : levelManager.getDoors()) {
+            if (!door.isSoftwareControlled() || door.isOpen()) {
+                continue;
+            }
+            float distanceSquared = door.getCenter().dst2(generator.getPosition());
+            if (distanceSquared < nearestDistanceSquared) {
+                nearestDistanceSquared = distanceSquared;
+                nearestClosedSoftwareDoor = door;
+            }
+            if (door.getPairingId() != generator.getPairingId()) {
+                continue;
+            }
+            openSoftwareDoor(door);
+            openedMatchedDoor = true;
+        }
+        if (!openedMatchedDoor && nearestClosedSoftwareDoor != null) {
+            openSoftwareDoor(nearestClosedSoftwareDoor);
+        }
+    }
+
+    private void openSoftwareDoor(Door door) {
+        if (door == null || door.isOpen()) {
+            return;
+        }
+        door.open();
+        soundManager.playDoorAt(door.getCenter().x, door.getCenter().y,
+            player.getPosition().x, player.getPosition().y, 0.85f, 16f);
     }
 
     private void updatePressurePlates() {

@@ -27,6 +27,7 @@ public final class ServerMapLoader {
 
     public void load(String requestedPath, LevelManager levelManager) {
         try {
+            spawnLoader.beginLoad();
             File file = resolveMapFile(requestedPath);
             DocumentBuilder builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
             Document doc = loadDocument(builder, file, requestedPath);

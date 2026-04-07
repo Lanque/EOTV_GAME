@@ -6,12 +6,20 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.physics.box2d.*;
 
 public class Door {
+    public enum ControlType {
+        KEYCARD,
+        SOFTWARE,
+        PRESSURE_PLATE,
+        EXIT
+    }
+
     private Body body;
     private Vector2 position;
     private boolean isOpen = false;
     private float width;
     private float height;
     private int pairingId = 0; // [NEW] 0 = not paired; >0 links to a pressure_plate group
+    private ControlType controlType = ControlType.KEYCARD;
 
     /** Full constructor — uses actual size from map */
     public Door(World world, float x, float y, float width, float height) {
@@ -76,4 +84,12 @@ public class Door {
     public int  getPairingId()          { return pairingId; }
     public void setPairingId(int id)    { this.pairingId = id; }
     public boolean isPaired()           { return pairingId > 0; }
+    public ControlType getControlType() { return controlType; }
+    public void setControlType(ControlType controlType) {
+        this.controlType = controlType == null ? ControlType.KEYCARD : controlType;
+    }
+    public boolean isKeycardControlled() { return controlType == ControlType.KEYCARD; }
+    public boolean isSoftwareControlled() { return controlType == ControlType.SOFTWARE; }
+    public boolean isPressurePlateControlled() { return controlType == ControlType.PRESSURE_PLATE; }
+    public boolean isExitControlled() { return controlType == ControlType.EXIT; }
 }

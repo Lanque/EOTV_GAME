@@ -47,6 +47,7 @@ public class Hud implements Disposable {
 
     private Texture antidoteTex;
     private Texture flashlightTex;
+    private Texture slingshotTex;
     private float slingshotBlinkTimer = 0f;
     private float antidoteBlinkTimer = 0f;
     private boolean prevHasSlingshot = false;
@@ -71,12 +72,12 @@ public class Hud implements Disposable {
         updateBlinkState(player, delta);
         updateObjectiveBanner(levelManager, delta);
 
-        float scale = Math.max(0.85f, Math.min(1.22f, Gdx.graphics.getHeight() / 900f));
+        float scale = Math.max(1.2f, Math.min(1.8f, Gdx.graphics.getHeight() / 600f));
         float pad = 18f * scale;
-        float barWidth = 176f * scale;
-        float barHeight = 7f * scale;
-        float barGap = 24f * scale;
-        float chipHeight = 24f * scale;
+        float barWidth = 200f * scale;
+        float barHeight = 9f * scale;
+        float barGap = 28f * scale;
+        float chipHeight = 32f * scale;
         float topY = Gdx.graphics.getHeight() - pad - 22f * scale;
         float leftX = pad;
 
@@ -108,10 +109,10 @@ public class Hud implements Disposable {
         int ammoCount = Math.max(0, player.getAmmo());
         int visibleStoneIcons = Math.min(ammoCount, MAX_VISIBLE_STONE_ICONS);
         int extraStoneCount = Math.max(0, ammoCount - visibleStoneIcons);
-        float stoneChipWidth = computeStoneChipWidth(scale, visibleStoneIcons, extraStoneCount);
+        float stoneChipWidth = computeStoneChipWidth(scale, visibleStoneIcons, extraStoneCount, player.hasSlingshot);
         if (showStones) {
             drawChip(leftX, chipY, stoneChipWidth, chipHeight);
-            drawStoneAmmo(leftX, chipY, chipHeight, scale, visibleStoneIcons);
+            drawStoneAmmo(leftX, chipY, chipHeight, scale, visibleStoneIcons, player.hasSlingshot);
         }
         if (showKeycard) {
             float chipX = leftX + (showStones ? stoneChipWidth + 8f * scale : 0f);
@@ -276,7 +277,8 @@ public class Hud implements Disposable {
             return false;
         }
         for (Door door : levelManager.getDoors()) {
-            if (!door.isOpen() && player.getPosition().dst(door.getCenter()) <= 2.2f) {
+            if (door.isKeycardControlled() && !door.isOpen()
+                && player.getPosition().dst(door.getCenter()) <= 2.2f) {
                 return true;
             }
         }
@@ -306,8 +308,8 @@ public class Hud implements Disposable {
         shapeRenderer.rect(x, y + height - 1f, width, 1f);
     }
 
-    private float computeStoneChipWidth(float scale, int visibleStoneIcons, int extraStoneCount) {
-        if (visibleStoneIcons <= 0 && extraStoneCount <= 0) {
+    private float computeStoneChipWidth(float scale, int visibleStoneIcons, int extraStoneCount, boolean hasSlingshot) {
+        if (visibleStoneIcons <= 0 && extraStoneCount <= 0 && !hasSlingshot) {
             return 32f * scale;
         }
         float iconSpacing = 10f * scale;
@@ -315,15 +317,37 @@ public class Hud implements Disposable {
         if (extraStoneCount > 0) {
             width += 20f * scale;
         }
+        if (hasSlingshot) {
+            width += 24f * scale; // Extra space for slingshot icon
+        }
         return Math.max(32f * scale, width);
     }
 
-    private void drawStoneAmmo(float chipX, float chipY, float chipHeight, float scale, int visibleStoneIcons) {
+    private void drawStoneAmmo(float chipX, float chipY, float chipHeight, float scale, int visibleStoneIcons, boolean hasSlingshot) {
+        shapeRenderer.end(); // End shape rendering to draw textures
+
+        // Draw slingshot icon first if player has it
+        if (hasSlingshot) {
+            textBatch.setProjectionMatrix(uiProjection);
+            textBatch.begin();
+            textBatch.setColor(1f, 1f, 1f, computeBlinkAlpha(slingshotBlinkTimer, true));
+            if (slingshotTex != null) {
+                float slingshotSize = 18f * scale;
+                float slingshotX = chipX + 6f * scale;
+                float slingshotY = chipY + (chipHeight - slingshotSize) * 0.5f;
+                textBatch.draw(slingshotTex, slingshotX, slingshotY, slingshotSize, slingshotSize);
+            }
+            textBatch.setColor(1f, 1f, 1f, 1f);
+            textBatch.end();
+        }
+
+        shapeRenderer.begin(ShapeRenderer.ShapeType.Filled); // Resume shape rendering
+
         if (visibleStoneIcons <= 0) {
             return;
         }
         float centerY = chipY + chipHeight * 0.5f;
-        float startX = chipX + 8f * scale;
+        float startX = chipX + 8f * scale + (hasSlingshot ? 22f * scale : 0f);
         float iconSpacing = 10f * scale;
         float radius = 2.9f * scale;
 
@@ -352,6 +376,12 @@ public class Hud implements Disposable {
             flashlightTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         } catch (Exception ignored) {
             flashlightTex = null;
+        }
+        try {
+            slingshotTex = new Texture(Gdx.files.internal("images/slingshot.png"));
+            slingshotTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        } catch (Exception ignored) {
+            slingshotTex = null;
         }
     }
 
@@ -441,6 +471,9 @@ public class Hud implements Disposable {
         }
         if (flashlightTex != null) {
             flashlightTex.dispose();
+        }
+        if (slingshotTex != null) {
+            slingshotTex.dispose();
         }
     }
 
