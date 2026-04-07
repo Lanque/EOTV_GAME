@@ -212,7 +212,7 @@ public final class SingleplayerInteractionSystem {
     }
 
     private Generator findRepairTarget() {
-        return GameplayRules.findRepairTarget(player, levelManager.getRepairTargets(), generatorRepairRange);
+        return GameplayRules.findRepairTarget(player, levelManager.getInteractiveRepairTargets(), generatorRepairRange);
     }
 
     private Lever findLeverTarget() {

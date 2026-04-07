@@ -22,6 +22,7 @@ public class DeveloperMenuOverlay {
         TELEPORT_EXIT,
         ADD_STONES,
         TOGGLE_KEYCARD,
+        TOGGLE_GOD_MODE,
         REFILL_FLASHLIGHT,
         TOGGLE_INFINITE_DYNAMO,
         REVIVE_SELF,
@@ -67,10 +68,11 @@ public class DeveloperMenuOverlay {
 
         addButton(panel, skin, "+3 STONES", handler, Action.ADD_STONES);
         addButton(panel, skin, "TOGGLE KEYCARD", handler, Action.TOGGLE_KEYCARD);
+        addButton(panel, skin, "GOD MODE", handler, Action.TOGGLE_GOD_MODE);
         addButton(panel, skin, "REFILL DYNAMO", handler, Action.REFILL_FLASHLIGHT);
-        addButton(panel, skin, "INF DYNAMO", handler, Action.TOGGLE_INFINITE_DYNAMO);
         panel.row();
 
+        addButton(panel, skin, "INF DYNAMO", handler, Action.TOGGLE_INFINITE_DYNAMO);
         addButton(panel, skin, "UNLOCK EXIT", handler, Action.UNLOCK_EXIT);
         addButton(panel, skin, "REPAIR GENS", handler, Action.REPAIR_ALL_GENERATORS);
         addButton(panel, skin, "ACTIVATE LEVERS", handler, Action.ACTIVATE_ALL_LEVERS);

@@ -94,6 +94,7 @@ public class Player {
     private boolean facingRight = true;
     private boolean isDowned = false;
     private boolean isFrozen = false;
+    private boolean godMode = false;
     private float flashlightDistance = 30f;
     private int flashlightRays = 320;
     private float flashlightCone = 32f;
@@ -535,6 +536,10 @@ public class Player {
     public boolean isDowned() { return isDowned; }
 
     public void setDowned(boolean downed) {
+        if (downed && godMode) {
+            isDowned = false;
+            return;
+        }
         isDowned = downed;
         if (isDowned) {
             isRunning = false;
@@ -558,6 +563,13 @@ public class Player {
     public boolean isRunning() { return isRunning; }
     public boolean isMoving() { return isMoving; }
     public boolean isLightOn() { return isLightOn; }
+    public boolean isGodMode() { return godMode; }
+    public void setGodMode(boolean value) {
+        godMode = value;
+        if (godMode) {
+            isDowned = false;
+        }
+    }
     public float getMaxStamina() { return maxStamina; }
     public float getStamina() { return stamina; }
     public void setStamina(float value) { stamina = Math.max(0f, Math.min(maxStamina, value)); }

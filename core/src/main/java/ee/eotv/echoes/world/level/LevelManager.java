@@ -384,11 +384,14 @@ public class LevelManager {
     public ArrayList<Door>      getDoors()           { return doors; }
     public ArrayList<Enemy>     getEnemies()         { return enemies; }
     public ArrayList<Generator> getGenerators()      { return generators; }
+    public ArrayList<Generator> getInteractiveRepairTargets() {
+        return new ArrayList<>(generators);
+    }
     public ArrayList<Generator> getRepairTargets() {
         ArrayList<Generator> repairTargets = new ArrayList<>();
         boolean computerObjectiveLevel = GameLevelRegistry.isComputerObjectiveLevel(levelIndex);
         for (Generator generator : generators) {
-            if (!computerObjectiveLevel || generator.isPaired()) {
+            if (!computerObjectiveLevel || !generator.isPaired()) {
                 repairTargets.add(generator);
             }
         }

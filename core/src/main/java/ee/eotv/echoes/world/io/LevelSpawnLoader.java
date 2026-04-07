@@ -115,8 +115,10 @@ public final class LevelSpawnLoader {
                 break;
 
             case "generator":
-                levelManager.spawnGenerator(centerX, centerY);
-                GameLog.debug(LOG_SOURCE, "Spawned generator at (" + centerX + ", " + centerY + ").");
+                float generatorX = width > 0f ? centerX : x + 0.35f;
+                float generatorY = height > 0f ? centerY : y + 0.3f;
+                levelManager.spawnGenerator(generatorX, generatorY);
+                GameLog.debug(LOG_SOURCE, "Spawned generator at (" + generatorX + ", " + generatorY + ").");
                 break;
 
             case "computer":
