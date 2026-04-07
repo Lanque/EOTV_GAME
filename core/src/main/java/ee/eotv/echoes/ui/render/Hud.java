@@ -46,6 +46,7 @@ public class Hud implements Disposable {
     private int lastBodyPx = -1;
 
     private Texture antidoteTex;
+    private Texture flashlightTex;
     private Texture slingshotTex;
     private float slingshotBlinkTimer = 0f;
     private float antidoteBlinkTimer = 0f;
@@ -150,7 +151,17 @@ public class Hud implements Disposable {
             bodyFont.setColor(flashlightSecondsLeft < LOW_DYNAMO_WARNING_SECONDS
                 ? new Color(0.96f, 0.42f, 0.36f, 0.95f)
                 : new Color(0.92f, 0.90f, 0.84f, 0.92f));
-            bodyFont.draw(textBatch, "DYNAMO", leftX, textY);
+            String dynamoLabel = "DYNAMO";
+            if (flashlightTex != null) {
+                float iconSize = 14f * scale;
+                float iconY = textY - iconSize + 3f * scale;
+                bodyFont.draw(textBatch, dynamoLabel, leftX, textY);
+                glyphLayout.setText(bodyFont, dynamoLabel);
+                float iconX = leftX + glyphLayout.width + 6f * scale;
+                textBatch.draw(flashlightTex, iconX, iconY, iconSize, iconSize);
+            } else {
+                bodyFont.draw(textBatch, dynamoLabel, leftX, textY);
+            }
             drawRightText(String.format("%.1fs", flashlightSecondsLeft), leftX + barWidth, textY);
             textY -= barGap;
         }
@@ -361,6 +372,12 @@ public class Hud implements Disposable {
             antidoteTex = null;
         }
         try {
+            flashlightTex = new Texture(Gdx.files.internal("images/flashlight_ui.png"));
+            flashlightTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
+        } catch (Exception ignored) {
+            flashlightTex = null;
+        }
+        try {
             slingshotTex = new Texture(Gdx.files.internal("images/slingshot.png"));
             slingshotTex.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         } catch (Exception ignored) {
@@ -451,6 +468,9 @@ public class Hud implements Disposable {
         }
         if (antidoteTex != null) {
             antidoteTex.dispose();
+        }
+        if (flashlightTex != null) {
+            flashlightTex.dispose();
         }
         if (slingshotTex != null) {
             slingshotTex.dispose();

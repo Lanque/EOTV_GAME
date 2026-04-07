@@ -87,6 +87,7 @@ public class Player {
 
     // Animation state
     private Texture texture;
+    private Texture flashlightTexture;
     private Animation<TextureRegion> runAnimation;
     private TextureRegion idleFrame;
     private float stateTime;
@@ -142,6 +143,8 @@ public class Player {
             }
             runAnimation = new Animation<>(0.1f, walkFrames);
             idleFrame = new TextureRegion(texture, startX, startY, frameWidth, frameHeight);
+            flashlightTexture = new Texture(Gdx.files.internal("images/flashlight_ui.png"));
+            flashlightTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         }
 
         stateTime = 0f;
@@ -187,6 +190,34 @@ public class Player {
             body.getPosition().x - 0.5f,
             body.getPosition().y - 0.5f,
             1f, 1f);
+
+        if (canUseFlashlight() && isLightOn && flashlightTexture != null) {
+            float flashlightWidth = 0.56f;
+            float flashlightHeight = 0.22f;
+            float pivotX = body.getPosition().x + (facingRight ? 0.18f : -0.18f);
+            float pivotY = body.getPosition().y - 0.08f;
+            float drawX = pivotX - flashlightWidth * 0.18f;
+            float drawY = pivotY - flashlightHeight * 0.5f;
+            float rotation = currentAngle;
+            batch.draw(
+                flashlightTexture,
+                drawX,
+                drawY,
+                flashlightWidth * 0.18f,
+                flashlightHeight * 0.5f,
+                flashlightWidth,
+                flashlightHeight,
+                1f,
+                1f,
+                rotation,
+                0,
+                0,
+                flashlightTexture.getWidth(),
+                flashlightTexture.getHeight(),
+                false,
+                false
+            );
+        }
 
         // [NEW] Render slingshot on player if equipped
         if (hasSlingshot) {
@@ -304,6 +335,9 @@ public class Player {
 
         if (input.toggleLight && canUseFlashlight() && !isDowned && flashlightCharge > 0f) {
             setLightOn(!isLightOn);
+            if (!isLightOn) {
+                relightOnCharge = false;
+            }
             if (actionListener != null) {
                 actionListener.onLightToggle(this, isLightOn);
             } else if (sm != null) {
@@ -596,6 +630,7 @@ public class Player {
             flashlight = null;
         }
         if (texture != null) texture.dispose();
+        if (flashlightTexture != null) flashlightTexture.dispose();
     }
 
     private void createFlashlight(float x, float y) {
