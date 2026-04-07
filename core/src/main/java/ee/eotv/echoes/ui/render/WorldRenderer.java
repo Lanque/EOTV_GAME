@@ -15,8 +15,8 @@ import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.ui.effects.ParticleEffects;
-import ee.eotv.echoes.world.GameLevelRegistry;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.GameLevelRegistry;
+import ee.eotv.echoes.world.level.LevelManager;
 
 public class WorldRenderer {
 
