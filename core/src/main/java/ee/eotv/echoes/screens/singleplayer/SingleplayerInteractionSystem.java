@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.singleplayer;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.OrthographicCamera;
@@ -16,13 +16,13 @@ import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.gameplay.GameplayRules;
 import ee.eotv.echoes.managers.SoundManager;
-import ee.eotv.echoes.ui.InteractionPromptOverlay;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.ui.overlay.InteractionPromptOverlay;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.ArrayList;
 import java.util.Iterator;
 
-final class SingleplayerInteractionSystem {
+public final class SingleplayerInteractionSystem {
     private static final float ANTIDOTE_APPLY_TIME = 5f;
     private static final float ANTIDOTE_CRAFT_TIME = 10f;
     private static final float ANTIDOTE_RANGE = 1.2f;
@@ -35,40 +35,40 @@ final class SingleplayerInteractionSystem {
     private static final String PLATE_DOOR_HINT_TEXT =
         "The door mechanism seems linked to something on the floor...";
 
-    interface ExitHandler {
+    public interface ExitHandler {
         void onExitReached();
     }
 
-    static final class InteractionTargets {
+    public static final class InteractionTargets {
         private final Lever leverTarget;
         private final Generator repairTarget;
         private final AntidoteStation stationTarget;
         private final LabEnemy antidoteTarget;
 
-        InteractionTargets(Lever leverTarget, Generator repairTarget, AntidoteStation stationTarget, LabEnemy antidoteTarget) {
+        public InteractionTargets(Lever leverTarget, Generator repairTarget, AntidoteStation stationTarget, LabEnemy antidoteTarget) {
             this.leverTarget = leverTarget;
             this.repairTarget = repairTarget;
             this.stationTarget = stationTarget;
             this.antidoteTarget = antidoteTarget;
         }
 
-        Lever getLeverTarget() {
+        public Lever getLeverTarget() {
             return leverTarget;
         }
 
-        Generator getRepairTarget() {
+        public Generator getRepairTarget() {
             return repairTarget;
         }
 
-        AntidoteStation getStationTarget() {
+        public AntidoteStation getStationTarget() {
             return stationTarget;
         }
 
-        LabEnemy getAntidoteTarget() {
+        public LabEnemy getAntidoteTarget() {
             return antidoteTarget;
         }
 
-        boolean hasBlockingInteraction() {
+        public boolean hasBlockingInteraction() {
             return leverTarget != null || repairTarget != null || stationTarget != null || antidoteTarget != null;
         }
     }
@@ -83,9 +83,9 @@ final class SingleplayerInteractionSystem {
     private final float leverInteractRange;
     private float antidoteHoldTimer = 0f;
 
-    SingleplayerInteractionSystem(LevelManager levelManager, Player player, SoundManager soundManager,
-                                  ExitHandler exitHandler, float generatorRepairTime, float generatorRepairRange,
-                                  float leverPullTime, float leverInteractRange) {
+    public SingleplayerInteractionSystem(LevelManager levelManager, Player player, SoundManager soundManager,
+                                         ExitHandler exitHandler, float generatorRepairTime, float generatorRepairRange,
+                                         float leverPullTime, float leverInteractRange) {
         this.levelManager = levelManager;
         this.player = player;
         this.soundManager = soundManager;
@@ -96,7 +96,7 @@ final class SingleplayerInteractionSystem {
         this.leverInteractRange = leverInteractRange;
     }
 
-    InteractionTargets resolveTargets(boolean holdRepair) {
+    public InteractionTargets resolveTargets(boolean holdRepair) {
         LabEnemy antidoteTarget = (!player.isDowned() && holdRepair) ? findStunnedLabEnemy() : null;
         AntidoteStation stationTarget =
             (!player.isDowned() && holdRepair && antidoteTarget == null) ? findAntidoteStationTarget() : null;
@@ -107,7 +107,7 @@ final class SingleplayerInteractionSystem {
         return new InteractionTargets(leverTarget, repairTarget, stationTarget, antidoteTarget);
     }
 
-    void updateWorld(float delta, InteractionTargets targets) {
+    public void updateWorld(float delta, InteractionTargets targets) {
         updateEnemies(delta);
         updateCollectibles();
         updateDoors();
@@ -119,9 +119,9 @@ final class SingleplayerInteractionSystem {
         handleExitOverlap();
     }
 
-    void renderInteractionPrompt(InteractionPromptOverlay overlay, boolean paused, boolean victory,
-                                 boolean gameOver, boolean developerMenuVisible, boolean holdingRepair,
-                                 OrthographicCamera worldCamera) {
+    public void renderInteractionPrompt(InteractionPromptOverlay overlay, boolean paused, boolean victory,
+                                        boolean gameOver, boolean developerMenuVisible, boolean holdingRepair,
+                                        OrthographicCamera worldCamera) {
         if (paused || victory || gameOver || developerMenuVisible || player.isDowned()) {
             return;
         }

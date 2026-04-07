@@ -1,16 +1,16 @@
-package ee.eotv.echoes.server.room;
+package ee.eotv.echoes.server.room.support;
 
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetMessages;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.Map;
 import java.util.function.Supplier;
 
-final class GameRoomDebugController {
-    interface Actions {
+public final class GameRoomDebugController {
+    public interface Actions {
         void teleport(Player player, float targetX, float targetY, float offsetY);
     }
 
@@ -21,17 +21,17 @@ final class GameRoomDebugController {
     private final Map<Integer, Integer> leverTeleportIndex;
     private final Actions actions;
 
-    GameRoomDebugController(Supplier<LevelManager> levelManagerSupplier,
-                            Map<Integer, Integer> generatorTeleportIndex,
-                            Map<Integer, Integer> leverTeleportIndex,
-                            Actions actions) {
+    public GameRoomDebugController(Supplier<LevelManager> levelManagerSupplier,
+                                   Map<Integer, Integer> generatorTeleportIndex,
+                                   Map<Integer, Integer> leverTeleportIndex,
+                                   Actions actions) {
         this.levelManagerSupplier = levelManagerSupplier;
         this.generatorTeleportIndex = generatorTeleportIndex;
         this.leverTeleportIndex = leverTeleportIndex;
         this.actions = actions;
     }
 
-    void handle(int playerId, Player player, Player guestPlayerEntity, NetMessages.DebugAction action) {
+    public void handle(int playerId, Player player, Player guestPlayerEntity, NetMessages.DebugAction action) {
         LevelManager levelManager = levelManagerSupplier.get();
         if (player == null || action == null) {
             return;

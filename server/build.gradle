@@ -30,6 +30,8 @@ dependencies {
   // Core (jagatud kood)
   implementation project(':core')
   implementation project(':shared')
+
+  testImplementation "junit:junit:4.13.2"
 }
 
 // Serveri käivitamise seadistus

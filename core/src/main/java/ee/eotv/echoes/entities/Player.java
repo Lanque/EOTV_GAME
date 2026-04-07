@@ -17,7 +17,7 @@ import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.net.NetMessages;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.LevelManager;
 
 public class Player {
     public static final short CATEGORY_PLAYER = 0x0002;

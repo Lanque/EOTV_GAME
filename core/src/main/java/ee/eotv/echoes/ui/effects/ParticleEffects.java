@@ -1,4 +1,4 @@
-package ee.eotv.echoes.ui;
+package ee.eotv.echoes.ui.effects;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;

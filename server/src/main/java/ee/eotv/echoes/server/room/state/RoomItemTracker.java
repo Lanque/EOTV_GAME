@@ -1,4 +1,4 @@
-package ee.eotv.echoes.server.room;
+package ee.eotv.echoes.server.room.state;
 
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.net.NetMessages;
@@ -14,17 +14,17 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * Tracks room items for network replication.
  * Maintains stable item ids, periodic snapshots, and removal deltas.
  */
-final class RoomItemTracker {
+public final class RoomItemTracker {
     private final Map<Item, Integer> itemIds = new IdentityHashMap<>();
     private final Map<Integer, TrackedItem> trackedItems = new HashMap<>();
     private final Queue<NetMessages.ItemDelta> pendingItemDeltas = new ConcurrentLinkedQueue<>();
     private int nextItemId = 1;
 
-    RoomItemTracker(Iterable<Item> initialItems) {
+    public RoomItemTracker(Iterable<Item> initialItems) {
         this(initialItems, null);
     }
 
-    RoomItemTracker(Iterable<Item> initialItems, boolean[] activeStates) {
+    public RoomItemTracker(Iterable<Item> initialItems, boolean[] activeStates) {
         if (initialItems == null) {
             return;
         }
@@ -39,11 +39,11 @@ final class RoomItemTracker {
     /**
      * Registers an item if it has not been tracked yet.
      */
-    void register(Item item) {
+    public void register(Item item) {
         register(item, true);
     }
 
-    void register(Item item, boolean active) {
+    public void register(Item item, boolean active) {
         if (item == null || itemIds.containsKey(item)) {
             return;
         }
@@ -62,7 +62,7 @@ final class RoomItemTracker {
     /**
      * Queues a network delta that marks an item as removed.
      */
-    void queueRemoval(Item item) {
+    public void queueRemoval(Item item) {
         if (item == null) {
             return;
         }
@@ -92,7 +92,7 @@ final class RoomItemTracker {
     /**
      * Builds a full snapshot containing currently active items.
      */
-    NetMessages.ItemState[] snapshotActiveItems() {
+    public NetMessages.ItemState[] snapshotActiveItems() {
         ArrayList<NetMessages.ItemState> snapshot = new ArrayList<>();
         for (TrackedItem tracked : trackedItems.values()) {
             if (!tracked.active) {
@@ -111,7 +111,7 @@ final class RoomItemTracker {
     /**
      * Drains queued item deltas.
      */
-    NetMessages.ItemDelta[] drainDeltas() {
+    public NetMessages.ItemDelta[] drainDeltas() {
         ArrayList<NetMessages.ItemDelta> deltas = new ArrayList<>();
         NetMessages.ItemDelta delta;
         while ((delta = pendingItemDeltas.poll()) != null) {

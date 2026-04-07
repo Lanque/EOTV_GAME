@@ -1,39 +1,39 @@
-package ee.eotv.echoes.server.room;
+package ee.eotv.echoes.server.room.system;
 
 import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.net.NetMessages;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.LevelManager;
 
-final class GameRoomReviveSystem {
-    static final class Timers {
+public final class GameRoomReviveSystem {
+    public static final class Timers {
         private final float hostProgress;
         private final float guestProgress;
         private final float hostGrace;
         private final float guestGrace;
 
-        Timers(float hostProgress, float guestProgress, float hostGrace, float guestGrace) {
+        public Timers(float hostProgress, float guestProgress, float hostGrace, float guestGrace) {
             this.hostProgress = hostProgress;
             this.guestProgress = guestProgress;
             this.hostGrace = hostGrace;
             this.guestGrace = guestGrace;
         }
 
-        float getHostProgress() {
+        public float getHostProgress() {
             return hostProgress;
         }
 
-        float getGuestProgress() {
+        public float getGuestProgress() {
             return guestProgress;
         }
 
-        float getHostGrace() {
+        public float getHostGrace() {
             return hostGrace;
         }
 
-        float getGuestGrace() {
+        public float getGuestGrace() {
             return guestGrace;
         }
     }
@@ -42,17 +42,17 @@ final class GameRoomReviveSystem {
     private final float reviveRange;
     private final float reviveGraceWindow;
 
-    GameRoomReviveSystem(float reviveTimeRequired, float reviveRange) {
+    public GameRoomReviveSystem(float reviveTimeRequired, float reviveRange) {
         this.reviveTimeRequired = reviveTimeRequired;
         this.reviveRange = reviveRange;
         this.reviveGraceWindow = GameConfig.Revive.GRACE_WINDOW;
     }
 
-    Timers update(float delta, LevelManager levelManager,
-                  Player hostPlayer, Player guestPlayer,
-                  NetMessages.InputState hostInput, NetMessages.InputState guestInput,
-                  float hostProgress, float guestProgress,
-                  float hostGrace, float guestGrace) {
+    public Timers update(float delta, LevelManager levelManager,
+                         Player hostPlayer, Player guestPlayer,
+                         NetMessages.InputState hostInput, NetMessages.InputState guestInput,
+                         float hostProgress, float guestProgress,
+                         float hostGrace, float guestGrace) {
         boolean hasGuest = guestPlayer != null;
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!isDangerousEnemy(enemy)) {

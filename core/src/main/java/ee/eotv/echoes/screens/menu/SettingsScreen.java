@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.menu;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -18,7 +18,7 @@ import ee.eotv.echoes.managers.DisplayModeManager;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.managers.SettingsManager;
 import ee.eotv.echoes.managers.SoundManager;
-import ee.eotv.echoes.ui.UiSkinFactory;
+import ee.eotv.echoes.ui.theme.UiSkinFactory;
 
 import java.util.EnumMap;
 import java.util.Map;
@@ -69,7 +69,7 @@ public class SettingsScreen implements Screen {
     }
 
     private void createUi() {
-        skin = createBasicSkin();
+        skin = UiSkinFactory.createOverlaySkin(18, true);
 
         Table root = new Table();
         root.setFillParent(true);
@@ -287,10 +287,6 @@ public class SettingsScreen implements Screen {
             if (Gdx.input.isKeyJustPressed(key)) return key;
         }
         return -1;
-    }
-
-    private Skin createBasicSkin() {
-        return UiSkinFactory.createBasicSkin(18, 0.2f, 0.4f, 0.3f, 1f, true);
     }
 
     private String percent(float v) {

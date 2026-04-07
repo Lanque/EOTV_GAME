@@ -1,4 +1,4 @@
-package ee.eotv.echoes.ui;
+package ee.eotv.echoes.ui.render;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
@@ -14,6 +14,7 @@ import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.managers.StoneManager;
+import ee.eotv.echoes.ui.effects.ParticleEffects;
 import ee.eotv.echoes.world.GameLevelRegistry;
 import ee.eotv.echoes.world.LevelManager;
 
@@ -124,7 +125,6 @@ public class WorldRenderer {
         // ===== STEP 4: APPLY LIGHTING OVERLAY =====
         // This darkens everything except where lights shine
         if (levelManager.isLightingEnabled() && levelManager.getRayHandler() != null) {
-            // CRITICAL: The lighting system needs to multiply/darken what's already rendered
             levelManager.getRayHandler().setCombinedMatrix(
                 camera.combined,
                 camera.position.x,

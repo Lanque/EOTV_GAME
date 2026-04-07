@@ -1,27 +1,28 @@
-package ee.eotv.echoes.world;
+package ee.eotv.echoes.world.io;
 
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.entities.AntidoteStation;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.List;
 
-final class LevelPersistenceApplier {
-    void apply(LevelManager levelManager,
-               boolean[] itemActiveStates,
-               boolean[] doorOpenStates,
-               boolean[] generatorRepairedStates,
-               float[] generatorProgressStates,
-               boolean[] leverActivatedStates,
-               float[] leverProgressStates,
-               boolean[] soundPlateActivatedStates,
-               boolean[] enemyActiveStates,
-               boolean[] pressurePlatePressedStates,
-               boolean[] pressurePlateLockedStates,
-               boolean[] antidoteStationUsedStates,
-               float[] antidoteStationProgressStates,
-               boolean exitUnlockedState) {
+public final class LevelPersistenceApplier {
+    public void apply(LevelManager levelManager,
+                      boolean[] itemActiveStates,
+                      boolean[] doorOpenStates,
+                      boolean[] generatorRepairedStates,
+                      float[] generatorProgressStates,
+                      boolean[] leverActivatedStates,
+                      float[] leverProgressStates,
+                      boolean[] soundPlateActivatedStates,
+                      boolean[] enemyActiveStates,
+                      boolean[] pressurePlatePressedStates,
+                      boolean[] pressurePlateLockedStates,
+                      boolean[] antidoteStationUsedStates,
+                      float[] antidoteStationProgressStates,
+                      boolean exitUnlockedState) {
         applyItemStates(levelManager, itemActiveStates);
         applyDoorStates(levelManager, doorOpenStates);
         applyGeneratorStates(levelManager.getGenerators(), generatorRepairedStates, generatorProgressStates);

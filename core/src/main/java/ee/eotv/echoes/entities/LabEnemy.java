@@ -7,6 +7,7 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.physics.box2d.World;
+import ee.eotv.echoes.util.GameLog;
 
 public class LabEnemy extends Enemy {
 
@@ -79,7 +80,7 @@ public class LabEnemy extends Enemy {
         stateTime = 0f;
         forceReturnToPatrol();
         body.setLinearVelocity(0, 0);
-        System.out.println("LabEnemy stunned!");
+        GameLog.debug("LabEnemy", "LabEnemy stunned.");
     }
 
     // -------------------------------------------------------------------------

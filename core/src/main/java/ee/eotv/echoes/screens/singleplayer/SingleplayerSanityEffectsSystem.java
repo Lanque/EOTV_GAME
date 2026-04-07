@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.singleplayer;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
@@ -6,11 +6,11 @@ import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.managers.SoundManager;
-import ee.eotv.echoes.ui.Hud;
-import ee.eotv.echoes.ui.WorldRenderer;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.ui.render.Hud;
+import ee.eotv.echoes.ui.render.WorldRenderer;
+import ee.eotv.echoes.world.level.LevelManager;
 
-final class SingleplayerSanityEffectsSystem {
+public final class SingleplayerSanityEffectsSystem {
     private final SanitySystem sanitySystem;
     private final Hud.SanityHint sanityHint;
     private final LevelManager levelManager;
@@ -18,8 +18,8 @@ final class SingleplayerSanityEffectsSystem {
     private final SoundManager soundManager;
     private final WorldRenderer worldRenderer;
 
-    SingleplayerSanityEffectsSystem(SanitySystem sanitySystem, Hud.SanityHint sanityHint, LevelManager levelManager,
-                                    Player player, SoundManager soundManager, WorldRenderer worldRenderer) {
+    public SingleplayerSanityEffectsSystem(SanitySystem sanitySystem, Hud.SanityHint sanityHint, LevelManager levelManager,
+                                           Player player, SoundManager soundManager, WorldRenderer worldRenderer) {
         this.sanitySystem = sanitySystem;
         this.sanityHint = sanityHint;
         this.levelManager = levelManager;
@@ -28,7 +28,7 @@ final class SingleplayerSanityEffectsSystem {
         this.worldRenderer = worldRenderer;
     }
 
-    void update(float delta) {
+    public void update(float delta) {
         SanitySystem.Context context = new SanitySystem.Context()
             .setHasTeammate(false)
             .setInDarkness(!player.isLightOn())

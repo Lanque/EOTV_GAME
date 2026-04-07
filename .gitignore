@@ -154,6 +154,10 @@ Thumbs.db
 *#*#
 /.kotlin/
 /assets/assets.txt
+/to_submit/
+/_tmp_lwjgl3/
+/_tmp_server/
+/EchoesOfTheVoid_submission.zip
 
 ## Special cases:
 

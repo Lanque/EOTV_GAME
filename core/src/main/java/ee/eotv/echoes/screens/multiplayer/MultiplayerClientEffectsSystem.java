@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.multiplayer;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -22,15 +22,16 @@ import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.NetworkClient;
-import ee.eotv.echoes.ui.Hud;
-import ee.eotv.echoes.ui.InteractionPromptOverlay;
-import ee.eotv.echoes.ui.WorldRenderer;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.screens.gameplay.MultiplayerGameScreen;
+import ee.eotv.echoes.ui.overlay.InteractionPromptOverlay;
+import ee.eotv.echoes.ui.render.Hud;
+import ee.eotv.echoes.ui.render.WorldRenderer;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.Queue;
 
-final class MultiplayerClientEffectsSystem {
-    interface Callbacks {
+public final class MultiplayerClientEffectsSystem {
+    public interface Callbacks {
         void onDisconnected();
         void onLevelRebuild(int levelIndex);
         void setMatchState(boolean gameOver, boolean victory);
@@ -72,10 +73,10 @@ final class MultiplayerClientEffectsSystem {
     private float antidoteHoldTimer = 0f;
     private int currentLevelIndex;
 
-    MultiplayerClientEffectsSystem(NetworkClient client, int localPlayerId, int remotePlayerId, float reviveRange,
-                                   float generatorRepairRange, float leverInteractRange,
-                                   MultiplayerWorldStateApplier worldStateApplier, SanitySystem sanitySystem,
-                                   Hud.SanityHint sanityHint, int initialLevelIndex) {
+    public MultiplayerClientEffectsSystem(NetworkClient client, int localPlayerId, int remotePlayerId, float reviveRange,
+                                          float generatorRepairRange, float leverInteractRange,
+                                          MultiplayerWorldStateApplier worldStateApplier, SanitySystem sanitySystem,
+                                          Hud.SanityHint sanityHint, int initialLevelIndex) {
         this.client = client;
         this.localPlayerId = localPlayerId;
         this.remotePlayerId = remotePlayerId;
@@ -88,15 +89,15 @@ final class MultiplayerClientEffectsSystem {
         this.currentLevelIndex = initialLevelIndex;
     }
 
-    int getCurrentLevelIndex() {
+    public int getCurrentLevelIndex() {
         return currentLevelIndex;
     }
 
-    void configureTrajectory(StoneManager trajectoryManager) {
+    public void configureTrajectory(StoneManager trajectoryManager) {
         trajectoryManager.setMaxPower(MAX_POWER);
     }
 
-    void updateTrajectoryPreview(Player localPlayer, StoneManager trajectoryManager) {
+    public void updateTrajectoryPreview(Player localPlayer, StoneManager trajectoryManager) {
         boolean showTrajectory = localPlayer != null && localPlayer.canThrowStones();
         if (showTrajectory) {
             trajectoryManager.setChargeState(currentPower, isCharging);
@@ -105,9 +106,9 @@ final class MultiplayerClientEffectsSystem {
         }
     }
 
-    void updateClient(float delta, boolean allowInput, boolean overlayOpen, LevelManager levelManager,
-                      Player localPlayer, Player remotePlayer, WorldRenderer worldRenderer,
-                      SoundManager soundManager, OrthographicCamera camera, Callbacks callbacks) {
+    public void updateClient(float delta, boolean allowInput, boolean overlayOpen, LevelManager levelManager,
+                             Player localPlayer, Player remotePlayer, WorldRenderer worldRenderer,
+                             SoundManager soundManager, OrthographicCamera camera, Callbacks callbacks) {
         if (client != null && client.isDisconnected()) {
             callbacks.onDisconnected();
             return;
@@ -141,9 +142,9 @@ final class MultiplayerClientEffectsSystem {
         }
     }
 
-    void renderRevivePrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
-                            boolean developerMenuVisible, Player localPlayer, Player remotePlayer,
-                            OrthographicCamera worldCamera) {
+    public void renderRevivePrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
+                                   boolean developerMenuVisible, Player localPlayer, Player remotePlayer,
+                                   OrthographicCamera worldCamera) {
         if (paused || gameOver || victory || developerMenuVisible || localPlayer == null || remotePlayer == null) {
             return;
         }
@@ -167,9 +168,9 @@ final class MultiplayerClientEffectsSystem {
         overlay.renderPrompt(text, progress, true, new Color(0.8f, 0.2f, 0.2f, 0.9f), 0.17f, 0.135f);
     }
 
-    void renderGeneratorPrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
-                               boolean developerMenuVisible, Player localPlayer, Player remotePlayer,
-                               LevelManager levelManager, OrthographicCamera worldCamera) {
+    public void renderGeneratorPrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
+                                      boolean developerMenuVisible, Player localPlayer, Player remotePlayer,
+                                      LevelManager levelManager, OrthographicCamera worldCamera) {
         if (paused || gameOver || victory || developerMenuVisible || localPlayer == null || localPlayer.isDowned()) {
             return;
         }
@@ -241,9 +242,9 @@ final class MultiplayerClientEffectsSystem {
         overlay.renderPrompt(text, progress, true, new Color(0.2f, 0.8f, 0.3f, 0.9f), 0.17f, 0.135f);
     }
 
-    void renderAntidotePrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
-                              boolean developerMenuVisible, Player localPlayer, LevelManager levelManager,
-                              OrthographicCamera worldCamera) {
+    public void renderAntidotePrompt(InteractionPromptOverlay overlay, boolean paused, boolean gameOver, boolean victory,
+                                     boolean developerMenuVisible, Player localPlayer, LevelManager levelManager,
+                                     OrthographicCamera worldCamera) {
         if (paused || gameOver || victory || developerMenuVisible || localPlayer == null || localPlayer.isDowned()) {
             return;
         }
@@ -263,7 +264,7 @@ final class MultiplayerClientEffectsSystem {
         );
     }
 
-    float computeChaseMusicIntensity(LevelManager levelManager, Player localPlayer, Player remotePlayer) {
+    public float computeChaseMusicIntensity(LevelManager levelManager, Player localPlayer, Player remotePlayer) {
         NetMessages.WorldState currentState = worldStateApplier.getCurrentState();
         if (localPlayer == null || levelManager == null || currentState == null || currentState.enemies == null) {
             return 0f;

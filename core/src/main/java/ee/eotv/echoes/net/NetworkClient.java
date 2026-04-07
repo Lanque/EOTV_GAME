@@ -99,19 +99,35 @@ public class NetworkClient {
     }
 
     public void createLobby(Player.Role preferredRole) {
-        createLobby(preferredRole, 0);
+        createLobby(preferredRole, 0, false, null);
     }
 
     public void createLobby(Player.Role preferredRole, int requestedLobbyId) {
+        createLobby(preferredRole, requestedLobbyId, false, null);
+    }
+
+    public void createLobby(Player.Role preferredRole, int requestedLobbyId, boolean restoreSavedRoom) {
+        createLobby(preferredRole, requestedLobbyId, restoreSavedRoom, null);
+    }
+
+    public void createLobby(Player.Role preferredRole, int requestedLobbyId,
+                            boolean restoreSavedRoom, String restoreCode) {
         NetMessages.CreateLobbyRequest req = new NetMessages.CreateLobbyRequest();
         req.preferredRole = Player.toNetRole(preferredRole);
         req.requestedLobbyId = Math.max(0, requestedLobbyId);
+        req.restoreSavedRoom = restoreSavedRoom;
+        req.restoreCode = restoreCode;
         client.sendTCP(req);
     }
 
     public void joinLobby(int lobbyId, Player.Role preferredRole) {
+        joinLobby(lobbyId, null, preferredRole);
+    }
+
+    public void joinLobby(int lobbyId, String restoreCode, Player.Role preferredRole) {
         NetMessages.JoinLobbyRequest req = new NetMessages.JoinLobbyRequest();
         req.lobbyId = lobbyId;
+        req.restoreCode = restoreCode;
         req.preferredRole = Player.toNetRole(preferredRole);
         client.sendTCP(req);
     }

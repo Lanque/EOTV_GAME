@@ -1,4 +1,4 @@
-package ee.eotv.echoes.world;
+package ee.eotv.echoes.world.io;
 
 import com.badlogic.gdx.maps.MapLayer;
 import com.badlogic.gdx.maps.objects.RectangleMapObject;
@@ -8,8 +8,9 @@ import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.ExitZone;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.util.GameLog;
+import ee.eotv.echoes.world.level.LevelManager;
 
-final class LevelSpawnLoader {
+public final class LevelSpawnLoader {
     private static final String LOG_SOURCE = "LevelManager";
     private int nextComputerPairingId = 1;
     private int nextComputerDoorPairingId = 1;
@@ -19,7 +20,7 @@ final class LevelSpawnLoader {
         nextComputerDoorPairingId = 1;
     }
 
-    void load(TiledMap map, LevelManager levelManager) {
+    public void load(TiledMap map, LevelManager levelManager) {
         beginLoad();
         MapLayer spawnLayer = map.getLayers().get("Spawns");
         if (spawnLayer == null) {

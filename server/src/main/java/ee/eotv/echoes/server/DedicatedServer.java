@@ -93,6 +93,8 @@ public class DedicatedServer extends ApplicationAdapter {
     private void handleCreateLobby(Connection connection, NetMessages.CreateLobbyRequest req) {
         Player.Role preferredRole = req.preferredRole == null ? null : Player.fromNetRole(req.preferredRole);
         int requestedRoomId = req == null ? 0 : req.requestedLobbyId;
+        boolean restoreSavedRoom = req != null && req.restoreSavedRoom;
+        String restoreCode = req == null ? null : req.restoreCode;
         int roomId = reserveRoomId(requestedRoomId);
         if (roomId <= 0) {
             NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
@@ -108,25 +110,42 @@ public class DedicatedServer extends ApplicationAdapter {
         rooms.put(room.getId(), room);
         emptyRoomSinceMs.remove(room.getId());
 
-        Integer previousRoomId = playerToRoomMap.put(connection.getID(), room.getId());
-        if (previousRoomId != null && previousRoomId != room.getId()) {
-            detachConnectionFromSpecificRoom(connection.getID(), previousRoomId, false);
-        }
-
         NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
-        response.success = true;
         response.lobbyId = room.getId();
         response.isHost = true;
-        // Send immediate success response so client does not timeout while waiting.
+        try {
+            if (restoreSavedRoom) {
+                room.restoreSavedRoom(restoreCode);
+                response.success = true;
+                response.message = "Saved room restored. Waiting for player...";
+                response.restoreCode = room.getRestoreCode();
+            } else {
+                response.success = true;
+                response.message = "Lobby created. Keep the restore code safe.";
+                response.restoreCode = room.getRestoreCode();
+            }
+            Integer previousRoomId = playerToRoomMap.put(connection.getID(), room.getId());
+            if (previousRoomId != null && previousRoomId != room.getId()) {
+                detachConnectionFromSpecificRoom(connection.getID(), previousRoomId, false);
+            }
+        } catch (Exception e) {
+            room.dispose();
+            rooms.remove(room.getId());
+            emptyRoomSinceMs.remove(room.getId());
+            response.success = false;
+            response.message = e.getMessage() == null || e.getMessage().trim().isEmpty()
+                ? "Unable to restore saved room."
+                : e.getMessage();
+        }
         connection.sendTCP(response);
     }
 
     private void handleJoinLobby(Connection connection, NetMessages.JoinLobbyRequest req) {
-        GameRoom room = rooms.get(req.lobbyId);
+        GameRoom room = resolveJoinTarget(req);
         if (room == null || room.isEmpty()) {
-            if (room != null && room.isEmpty()) {
-                rooms.remove(req.lobbyId);
-                emptyRoomSinceMs.remove(req.lobbyId);
+            if (room != null) {
+                rooms.remove(room.getId());
+                emptyRoomSinceMs.remove(room.getId());
             }
             NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
             response.success = false;
@@ -146,6 +165,24 @@ public class DedicatedServer extends ApplicationAdapter {
                 detachConnectionFromSpecificRoom(connection.getID(), previousRoomId, false);
             }
         }
+    }
+
+    private GameRoom resolveJoinTarget(NetMessages.JoinLobbyRequest req) {
+        if (req == null) {
+            return null;
+        }
+        if (req.lobbyId > 0) {
+            return rooms.get(req.lobbyId);
+        }
+        if (req.restoreCode == null || req.restoreCode.trim().isEmpty()) {
+            return null;
+        }
+        for (GameRoom room : rooms.values()) {
+            if (room != null && room.matchesRestoreCode(req.restoreCode)) {
+                return room;
+            }
+        }
+        return null;
     }
 
     private void handleLeaveLobby(Connection connection) {
@@ -222,6 +259,22 @@ public class DedicatedServer extends ApplicationAdapter {
     }
 
     @Override
+    public void dispose() {
+        if (server != null) {
+            server.stop();
+            server = null;
+        }
+        for (GameRoom room : rooms.values()) {
+            if (room != null) {
+                room.dispose();
+            }
+        }
+        rooms.clear();
+        playerToRoomMap.clear();
+        emptyRoomSinceMs.clear();
+    }
+
+    @Override
     public void render() {
         // Fixed simulation step.
         float delta = 1f / 60f;
@@ -239,6 +292,7 @@ public class DedicatedServer extends ApplicationAdapter {
                 if (nowMs - emptySince >= EMPTY_ROOM_TTL_MS) {
                     rooms.remove(roomId);
                     emptyRoomSinceMs.remove(roomId);
+                    room.dispose();
                 }
                 continue;
             }
@@ -257,6 +311,7 @@ public class DedicatedServer extends ApplicationAdapter {
             if (existing != null) {
                 rooms.remove(requestedRoomId);
                 emptyRoomSinceMs.remove(requestedRoomId);
+                existing.dispose();
             }
             nextRoomId = Math.max(nextRoomId, requestedRoomId + 1);
             return requestedRoomId;

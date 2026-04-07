@@ -10,8 +10,8 @@ import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.util.GameLog;
-import ee.eotv.echoes.world.GameLevelRegistry;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.world.level.GameLevelRegistry;
+import ee.eotv.echoes.world.level.LevelManager;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;

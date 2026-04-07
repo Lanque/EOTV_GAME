@@ -1,4 +1,4 @@
-package ee.eotv.echoes.screens;
+package ee.eotv.echoes.screens.gameplay;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -6,13 +6,7 @@ import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
-import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
 import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.entities.Player;
@@ -22,16 +16,17 @@ import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.StoneManager;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.net.NetworkClient;
-import ee.eotv.echoes.ui.DeveloperMenuOverlay;
-import ee.eotv.echoes.ui.Hud;
-import ee.eotv.echoes.ui.InteractionPromptOverlay;
-import ee.eotv.echoes.ui.MissionBriefOverlay;
-import ee.eotv.echoes.ui.MissionBriefPages;
-import ee.eotv.echoes.ui.UiFontFactory;
-import ee.eotv.echoes.ui.UiSkinFactory;
-import ee.eotv.echoes.ui.WorldRenderer;
-import ee.eotv.echoes.world.GameLevelRegistry;
-import ee.eotv.echoes.world.LevelManager;
+import ee.eotv.echoes.screens.menu.MainMenuScreen;
+import ee.eotv.echoes.screens.menu.MultiplayerMenuScreen;
+import ee.eotv.echoes.screens.menu.SettingsScreen;
+import ee.eotv.echoes.screens.multiplayer.MultiplayerClientEffectsSystem;
+import ee.eotv.echoes.screens.multiplayer.MultiplayerWorldStateApplier;
+import ee.eotv.echoes.ui.overlay.DeveloperMenuOverlay;
+import ee.eotv.echoes.ui.overlay.MissionBriefPages;
+import ee.eotv.echoes.ui.render.Hud;
+import ee.eotv.echoes.ui.render.WorldRenderer;
+import ee.eotv.echoes.world.level.GameLevelRegistry;
+import ee.eotv.echoes.world.level.LevelManager;
 
 public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSystem.Callbacks {
     private final Main game;
@@ -51,21 +46,11 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
     private StoneManager trajectoryManager;
     private Hud hud;
     private OrthographicCamera camera;
-    private ShapeRenderer overlayRenderer;
 
-    private Stage stage;
-    private Skin skin;
-    private Table pauseTable;
-    private Table gameOverTable;
-    private Table victoryTable;
-    private DeveloperMenuOverlay developerMenu;
+    private MultiplayerGameScreenUi ui;
     private boolean isPaused = false;
-    private BitmapFont overlayFont;
-    private MissionBriefOverlay missionBrief;
-    private InteractionPromptOverlay interactionPromptOverlay;
     private final MultiplayerWorldStateApplier worldStateApplier = new MultiplayerWorldStateApplier();
     private final MultiplayerClientEffectsSystem clientEffectsSystem;
-    private MultiplayerMenuOverlay menuOverlay;
 
     private float reviveRange = GameConfig.Revive.RANGE;
     private float generatorRepairRange = GameConfig.Generator.REPAIR_RANGE;
@@ -78,9 +63,12 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
     private final Hud.SanityHint sanityHint = new Hud.SanityHint();
     private final float introAutoHideSeconds = 45f;
     private static final int INTRO_PAGE_COUNT = 3;
-    public MultiplayerGameScreen(Main game, NetworkClient client, NetMessages.StartGame startGame) {
+    private final String restoreCode;
+
+    public MultiplayerGameScreen(Main game, NetworkClient client, NetMessages.StartGame startGame, String restoreCode) {
         this.game = game;
         this.client = client;
+        this.restoreCode = restoreCode == null ? "" : restoreCode.trim();
         this.localRole = Player.fromNetRole(startGame.role);
         this.localPlayerId = startGame.playerId;
         this.remotePlayerId = startGame.playerId == 1 ? 2 : 1;
@@ -111,10 +99,7 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
         trajectoryManager = new StoneManager(null, null, null);
         clientEffectsSystem.configureTrajectory(trajectoryManager);
         hud = new Hud();
-        overlayRenderer = new ShapeRenderer();
-        stage = new Stage(new FitViewport(1280, 720));
-        skin = createBasicSkin();
-        menuOverlay = new MultiplayerMenuOverlay(stage, skin, new MultiplayerMenuOverlay.Actions() {
+        ui = new MultiplayerGameScreenUi(game, soundManager, new MultiplayerGameScreenUi.Actions() {
             @Override
             public void onResume() {
                 togglePause();
@@ -148,23 +133,30 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
 
             @Override
             public void onRestart() {
-                if (client != null) client.stop();
+                if (client != null) {
+                    client.stop();
+                }
                 game.setScreen(new MultiplayerMenuScreen(game));
             }
 
             @Override
             public void onExitToMenu() {
-                if (client != null) client.stop();
+                if (client != null) {
+                    client.stop();
+                }
                 game.setScreen(new MainMenuScreen(game));
             }
-        });
-        pauseTable = menuOverlay.getPauseTable();
-        gameOverTable = menuOverlay.getGameOverTable();
-        victoryTable = menuOverlay.getVictoryTable();
-        overlayFont = UiFontFactory.createUiFont(16);
-        interactionPromptOverlay = new InteractionPromptOverlay(stage, game.getBatch(), overlayFont, overlayRenderer);
-        missionBrief = new MissionBriefOverlay(INTRO_PAGE_COUNT, introAutoHideSeconds);
-        developerMenu = new DeveloperMenuOverlay(stage, skin, this::handleDeveloperAction);
+
+            @Override
+            public void onCopySecretCode() {
+                copySecretCode();
+            }
+
+            @Override
+            public void onDeveloperAction(DeveloperMenuOverlay.Action action) {
+                handleDeveloperAction(action);
+            }
+        }, INTRO_PAGE_COUNT, introAutoHideSeconds, localPlayerId == 1 ? this.restoreCode : "");
 
         Vector2 hostStart = new Vector2(2, 25);
         Vector2 clientStart = new Vector2(4, 25);
@@ -188,7 +180,7 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
 
     @Override
     public void render(float delta) {
-        missionBrief.update(delta, KeybindManager.isJustPressed(KeybindManager.Action.INTERACT));
+        ui.getMissionBrief().update(delta, KeybindManager.isJustPressed(KeybindManager.Action.INTERACT));
         updateActiveGameplay(delta);
         if (game.getScreen() != this) {
             return;
@@ -200,29 +192,17 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
     }
 
     private void updateActiveGameplay(float delta) {
-        processPersistenceResponses();
-        boolean allowInput = !missionBrief.isVisible() && !missionBrief.isInputBlocked();
+        ui.processPersistenceResponses(client);
+        boolean allowInput = !ui.getMissionBrief().isVisible() && !ui.getMissionBrief().isInputBlocked();
         if (!isGameOver && !isVictory && !isPaused) {
-            if (!developerMenu.isVisible()) {
+            if (!ui.isDeveloperMenuVisible()) {
                 Gdx.input.setInputProcessor(null);
             }
-            updateClient(delta, allowInput, developerMenu.isVisible());
+            updateClient(delta, allowInput, ui.isDeveloperMenuVisible());
         }
-        if ((isGameOver || isVictory) && developerMenu.isVisible()) {
-            developerMenu.setVisible(false);
+        if ((isGameOver || isVictory) && ui.isDeveloperMenuVisible()) {
+            ui.setDeveloperMenuVisible(false);
             refreshInputProcessor();
-        }
-    }
-
-    private void processPersistenceResponses() {
-        if (client == null) {
-            return;
-        }
-        NetMessages.RoomPersistenceResponse response;
-        while ((response = client.getPersistenceResponses().poll()) != null) {
-            if (menuOverlay != null) {
-                menuOverlay.setPersistenceStatus(response.message, response.success);
-            }
         }
     }
 
@@ -233,31 +213,40 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
     private void renderGameplayFrame(float delta) {
         boolean showTrajectory = localPlayer != null && localPlayer.canThrowStones();
         float chaseIntensity = (!isPaused && !isGameOver && !isVictory
-            && !missionBrief.isVisible() && !missionBrief.isInputBlocked())
+            && !ui.getMissionBrief().isVisible() && !ui.getMissionBrief().isInputBlocked())
             ? computeChaseMusicIntensity()
             : 0f;
-        soundManager.setGameplayMusicPaused(isPaused || developerMenu.isVisible() || isGameOver || isVictory);
+        soundManager.setGameplayMusicPaused(isPaused || ui.isDeveloperMenuVisible() || isGameOver || isVictory);
         soundManager.updateGameplayMusic(delta, chaseIntensity);
 
         worldRenderer.render(camera, localPlayer, remotePlayer, trajectoryManager, showTrajectory);
 
         hud.render(localPlayer, camera, sanityHint, levelManager);
-        if (!missionBrief.isVisible()) {
+        if (!ui.getMissionBrief().isVisible()) {
             renderRevivePrompt();
             renderGeneratorPrompt();
             renderAntidotePrompt();
         }
-        missionBrief.render(game.getBatch(),
-            MissionBriefPages.forMultiplayer(missionBrief.getPage(), localPlayer != null && localPlayer.canUseFlashlight()));
+        ui.getMissionBrief().render(
+            game.getBatch(),
+            MissionBriefPages.forMultiplayer(ui.getMissionBrief().getPage(), localPlayer != null && localPlayer.canUseFlashlight())
+        );
     }
 
     private void handleGlobalShortcuts() {
-        if (!missionBrief.isVisible() && !missionBrief.isInputBlocked() && KeybindManager.isJustPressed(KeybindManager.Action.PAUSE)) {
-            togglePause();
-        }
-        if (!missionBrief.isVisible() && !missionBrief.isInputBlocked()
-            && !isGameOver && !isVictory && Gdx.input.isKeyJustPressed(Input.Keys.F10)) {
+        if (!ui.getMissionBrief().isVisible() && !ui.getMissionBrief().isInputBlocked()
+            && !isGameOver && !isVictory
+            && Gdx.input.isKeyJustPressed(Input.Keys.F10)) {
             toggleDeveloperMenu();
+            return;
+        }
+        boolean pausePressed = !ui.getMissionBrief().isVisible()
+            && !ui.getMissionBrief().isInputBlocked()
+            && !Gdx.input.isKeyJustPressed(Input.Keys.F10)
+            && KeybindManager.isJustPressed(KeybindManager.Action.PAUSE);
+        if (!ui.getMissionBrief().isVisible() && !ui.getMissionBrief().isInputBlocked()
+            && pausePressed) {
+            togglePause();
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.L)) {
             debugDisableLighting = !debugDisableLighting;
@@ -265,24 +254,20 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
         }
     }
 
-    private void renderOverlayState(float delta) {
-        if (developerMenu.isVisible()) {
-            pauseTable.setVisible(false);
-            gameOverTable.setVisible(false);
-            if (victoryTable != null) victoryTable.setVisible(false);
-            Gdx.input.setInputProcessor(stage);
-            Gdx.gl.glEnable(GL20.GL_BLEND);
-            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-            stage.act(delta);
-            stage.draw();
-            Gdx.gl.glDisable(GL20.GL_BLEND);
-        } else if (isPaused) {
-            renderPauseMenu(delta);
-        } else if (isGameOver) {
-            renderGameOverMenu(delta);
-        } else if (isVictory) {
-            renderVictoryMenu(delta);
+    private void copySecretCode() {
+        if (restoreCode.isEmpty()) {
+            return;
         }
+        try {
+            Gdx.app.getClipboard().setContents(restoreCode);
+            ui.setPauseStatus("Secret code copied.", true);
+        } catch (RuntimeException e) {
+            ui.setPauseStatus("Failed to access clipboard.", false);
+        }
+    }
+
+    private void renderOverlayState(float delta) {
+        ui.renderOverlayState(delta, isPaused, isGameOver, isVictory);
     }
 
 
@@ -344,11 +329,11 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
 
     private void renderRevivePrompt() {
         clientEffectsSystem.renderRevivePrompt(
-            interactionPromptOverlay,
+            ui.getInteractionPromptOverlay(),
             isPaused,
             isGameOver,
             isVictory,
-            developerMenu.isVisible(),
+            ui.isDeveloperMenuVisible(),
             localPlayer,
             remotePlayer,
             camera
@@ -357,11 +342,11 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
 
     private void renderGeneratorPrompt() {
         clientEffectsSystem.renderGeneratorPrompt(
-            interactionPromptOverlay,
+            ui.getInteractionPromptOverlay(),
             isPaused,
             isGameOver,
             isVictory,
-            developerMenu.isVisible(),
+            ui.isDeveloperMenuVisible(),
             localPlayer,
             remotePlayer,
             levelManager,
@@ -371,11 +356,11 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
 
     private void renderAntidotePrompt() {
         clientEffectsSystem.renderAntidotePrompt(
-            interactionPromptOverlay,
+            ui.getInteractionPromptOverlay(),
             isPaused,
             isGameOver,
             isVictory,
-            developerMenu.isVisible(),
+            ui.isDeveloperMenuVisible(),
             localPlayer,
             levelManager,
             camera
@@ -386,22 +371,6 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
     private void togglePause() {
         isPaused = !isPaused;
         refreshInputProcessor();
-    }
-
-    private void renderPauseMenu(float delta) {
-        menuOverlay.renderPause(delta);
-    }
-
-    private void renderGameOverMenu(float delta) {
-        menuOverlay.renderGameOver(delta);
-    }
-
-    private void renderVictoryMenu(float delta) {
-        menuOverlay.renderVictory(delta);
-    }
-
-    private Skin createBasicSkin() {
-        return UiSkinFactory.createBasicSkin(18, 0.2f, 0.4f, 0.3f, 0.9f, true);
     }
 
     private float computeChaseMusicIntensity() {
@@ -425,16 +394,12 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
     }
 
     private void toggleDeveloperMenu() {
-        developerMenu.setVisible(!developerMenu.isVisible());
+        ui.toggleDeveloperMenu();
         refreshInputProcessor();
     }
 
     private void refreshInputProcessor() {
-        if (isPaused || developerMenu.isVisible() || isGameOver || isVictory) {
-            Gdx.input.setInputProcessor(stage);
-        } else {
-            Gdx.input.setInputProcessor(null);
-        }
+        ui.refreshInputProcessor(isPaused, isGameOver, isVictory);
     }
 
     private void handleDeveloperAction(DeveloperMenuOverlay.Action action) {
@@ -448,13 +413,15 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
 
     @Override
     public void resize(int width, int height) {
-        if (stage != null) {
-            stage.getViewport().update(width, height, true);
+        if (ui != null) {
+            ui.resize(width, height);
         }
     }
     @Override
     public void show() {
-        refreshInputProcessor();
+        if (ui != null) {
+            ui.show(isPaused, isGameOver, isVictory);
+        }
     }
     @Override public void pause() { }
     @Override public void resume() { }
@@ -462,17 +429,13 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
 
     @Override
     public void dispose() {
-        if (overlayRenderer != null) overlayRenderer.dispose();
         if (worldRenderer != null) worldRenderer.dispose();
         if (localPlayer != null) localPlayer.dispose();
         if (remotePlayer != null) remotePlayer.dispose();
         if (levelManager != null) levelManager.dispose();
         if (hud != null) hud.dispose();
         if (soundManager != null) soundManager.dispose();
-        if (stage != null) stage.dispose();
-        if (skin != null) skin.dispose();
-        if (overlayFont != null) overlayFont.dispose();
-        if (missionBrief != null) missionBrief.dispose();
+        if (ui != null) ui.dispose();
         if (client != null) client.stop();
     }
 }
