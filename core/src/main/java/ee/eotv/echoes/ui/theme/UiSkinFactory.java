@@ -63,6 +63,10 @@ public final class UiSkinFactory {
         scrollPaneStyle.vScroll = skin.newDrawable("white", 0.12f, 0.14f, 0.18f, 0.65f);
         scrollPaneStyle.hScrollKnob = scrollPaneStyle.vScrollKnob;
         scrollPaneStyle.hScroll = scrollPaneStyle.vScroll;
+        scrollPaneStyle.vScrollKnob.setMinWidth(16f);
+        scrollPaneStyle.vScroll.setMinWidth(16f);
+        scrollPaneStyle.hScrollKnob.setMinHeight(16f);
+        scrollPaneStyle.hScroll.setMinHeight(16f);
         skin.add("default", scrollPaneStyle);
         return skin;
     }

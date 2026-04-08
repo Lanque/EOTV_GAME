@@ -8,6 +8,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
@@ -46,6 +47,8 @@ public class SettingsScreen implements Screen {
 
     private SettingsTab activeTab = SettingsTab.GENERAL;
     private Table contentTable;
+    private ScrollPane contentScrollPane;
+    private Table actionBarTable;
     private TextButton generalTabBtn;
     private TextButton keybindsTabBtn;
 
@@ -92,6 +95,12 @@ public class SettingsScreen implements Screen {
         });
 
         contentTable = new Table();
+        contentTable.top();
+        contentScrollPane = new ScrollPane(contentTable, skin);
+        contentScrollPane.setFadeScrollBars(false);
+        contentScrollPane.setScrollingDisabled(true, false);
+        contentScrollPane.setOverscroll(false, false);
+        actionBarTable = new Table();
 
         TextButton backBtn = new TextButton("BACK", skin);
         backBtn.addListener(new ClickListener() {
@@ -108,10 +117,12 @@ public class SettingsScreen implements Screen {
         root.add(title).colspan(4).padBottom(20).row();
         root.add(generalTabBtn).width(170).height(42).pad(6);
         root.add(keybindsTabBtn).width(170).height(42).pad(6).colspan(3).row();
-        root.add(contentTable).colspan(4).padTop(12).row();
+        root.add(contentScrollPane).colspan(4).width(760).height(420).padTop(12).row();
+        root.add(actionBarTable).colspan(4).padTop(12).row();
         root.add(backBtn).colspan(4).width(220).height(50).padTop(16);
 
         stage.addActor(root);
+        stage.setScrollFocus(contentScrollPane);
         rebuildContent();
     }
 
@@ -124,6 +135,7 @@ public class SettingsScreen implements Screen {
 
     private void rebuildContent() {
         contentTable.clearChildren();
+        actionBarTable.clearChildren();
         keybindValueLabels.clear();
         styleTabButtons();
 
@@ -132,6 +144,8 @@ public class SettingsScreen implements Screen {
         } else {
             buildKeybindsTab();
         }
+        contentScrollPane.layout();
+        contentScrollPane.setScrollPercentY(0f);
     }
 
     private void styleTabButtons() {
@@ -246,7 +260,7 @@ public class SettingsScreen implements Screen {
             }
         });
 
-        contentTable.add(resetBindsBtn).colspan(4).width(220).height(45).padTop(12).row();
+        actionBarTable.add(resetBindsBtn).width(220).height(45);
     }
 
     private void addKeybindRows(Table table) {

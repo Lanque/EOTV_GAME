@@ -1,5 +1,6 @@
 package ee.eotv.echoes.screens.replay;
 
+import ee.eotv.echoes.entities.AntidoteStation;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.Screen;
@@ -12,9 +13,10 @@ import ee.eotv.echoes.Main;
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
-import ee.eotv.echoes.entities.Item;
+import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.replay.ReplayData;
 import ee.eotv.echoes.screens.menu.ReplayMenuScreen;
@@ -151,6 +153,9 @@ public class ReplayScreen implements Screen {
                 enemyFrame.active,
                 enemyFrame.chasing
             );
+            if (enemy instanceof LabEnemy) {
+                ((LabEnemy) enemy).setNetworkStunned(enemyFrame.stunned);
+            }
         }
         int itemCount = Math.min(levelManager.getItems().size(), frame.items.size());
         for (int i = 0; i < itemCount; i++) {
@@ -183,6 +188,18 @@ public class ReplayScreen implements Screen {
         for (int i = 0; i < plateCount; i++) {
             SoundPlate soundPlate = levelManager.getSoundPlates().get(i);
             soundPlate.setActivated(frame.soundPlates.get(i).activated);
+        }
+        int pressurePlateCount = Math.min(levelManager.getPressurePlates().size(), frame.pressurePlates.size());
+        for (int i = 0; i < pressurePlateCount; i++) {
+            PressurePlate pressurePlate = levelManager.getPressurePlates().get(i);
+            ReplayData.PressurePlateFrame pressurePlateFrame = frame.pressurePlates.get(i);
+            pressurePlate.restoreState(pressurePlateFrame.pressed, pressurePlateFrame.lockedOpen);
+        }
+        int antidoteStationCount = Math.min(levelManager.getAntidoteStations().size(), frame.antidoteStations.size());
+        for (int i = 0; i < antidoteStationCount; i++) {
+            AntidoteStation antidoteStation = levelManager.getAntidoteStations().get(i);
+            ReplayData.AntidoteStationFrame antidoteStationFrame = frame.antidoteStations.get(i);
+            antidoteStation.restoreState(antidoteStationFrame.used, antidoteStationFrame.progress);
         }
         levelManager.setExitUnlocked(frame.exitUnlocked);
     }

@@ -1,11 +1,13 @@
 package ee.eotv.echoes.replay;
 
+import ee.eotv.echoes.entities.AntidoteStation;
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
+import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.entities.SoundPlate;
 import ee.eotv.echoes.world.level.LevelManager;
 
@@ -14,7 +16,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 public final class ReplayRecorder {
-    private static final float CAPTURE_INTERVAL = 0.1f;
+    private static final float CAPTURE_INTERVAL = 1f / 30f;
 
     private final ReplayData replayData = new ReplayData();
     private float elapsed;
@@ -69,6 +71,7 @@ public final class ReplayRecorder {
             enemyFrame.facingRight = enemy.isFacingRight();
             enemyFrame.active = enemy.isActive();
             enemyFrame.chasing = enemy.isChasing();
+            enemyFrame.stunned = enemy.isStunned();
             frame.enemies.add(enemyFrame);
         }
         for (Item item : levelManager.getItems()) {
@@ -97,6 +100,18 @@ public final class ReplayRecorder {
             ReplayData.SoundPlateFrame soundPlateFrame = new ReplayData.SoundPlateFrame();
             soundPlateFrame.activated = soundPlate.isActivated();
             frame.soundPlates.add(soundPlateFrame);
+        }
+        for (PressurePlate pressurePlate : levelManager.getPressurePlates()) {
+            ReplayData.PressurePlateFrame pressurePlateFrame = new ReplayData.PressurePlateFrame();
+            pressurePlateFrame.pressed = pressurePlate.isPressed();
+            pressurePlateFrame.lockedOpen = pressurePlate.isLockedOpen();
+            frame.pressurePlates.add(pressurePlateFrame);
+        }
+        for (AntidoteStation antidoteStation : levelManager.getAntidoteStations()) {
+            ReplayData.AntidoteStationFrame antidoteStationFrame = new ReplayData.AntidoteStationFrame();
+            antidoteStationFrame.used = antidoteStation.isUsed();
+            antidoteStationFrame.progress = antidoteStation.getProgress();
+            frame.antidoteStations.add(antidoteStationFrame);
         }
         frame.exitUnlocked = levelManager.isExitUnlocked();
         replayData.frames.add(frame);

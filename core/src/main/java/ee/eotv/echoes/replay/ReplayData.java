@@ -21,6 +21,8 @@ public class ReplayData {
         public ArrayList<GeneratorFrame> generators = new ArrayList<>();
         public ArrayList<LeverFrame> levers = new ArrayList<>();
         public ArrayList<SoundPlateFrame> soundPlates = new ArrayList<>();
+        public ArrayList<PressurePlateFrame> pressurePlates = new ArrayList<>();
+        public ArrayList<AntidoteStationFrame> antidoteStations = new ArrayList<>();
         public boolean exitUnlocked;
     }
 
@@ -53,6 +55,7 @@ public class ReplayData {
         public boolean facingRight;
         public boolean active;
         public boolean chasing;
+        public boolean stunned;
     }
 
     public static class ItemFrame {
@@ -75,5 +78,15 @@ public class ReplayData {
 
     public static class SoundPlateFrame {
         public boolean activated;
+    }
+
+    public static class PressurePlateFrame {
+        public boolean pressed;
+        public boolean lockedOpen;
+    }
+
+    public static class AntidoteStationFrame {
+        public boolean used;
+        public float progress;
     }
 }
