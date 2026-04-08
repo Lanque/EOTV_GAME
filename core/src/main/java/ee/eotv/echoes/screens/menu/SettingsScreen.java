@@ -21,7 +21,10 @@ import ee.eotv.echoes.managers.SettingsManager;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.ui.theme.UiSkinFactory;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public class SettingsScreen implements Screen {
@@ -42,8 +45,11 @@ public class SettingsScreen implements Screen {
     private Label musicValueLabel;
     private Label sfxValueLabel;
     private Label fullscreenValueLabel;
+    private Label keybindConflictLabel;
+    private final Map<KeybindManager.Action, Label> keybindNameLabels = new EnumMap<>(KeybindManager.Action.class);
     private final Map<KeybindManager.Action, Label> keybindValueLabels = new EnumMap<>(KeybindManager.Action.class);
     private KeybindManager.Action waitingRebindAction;
+    private String keybindStatusMessage;
 
     private SettingsTab activeTab = SettingsTab.GENERAL;
     private Table contentTable;
@@ -136,6 +142,7 @@ public class SettingsScreen implements Screen {
     private void rebuildContent() {
         contentTable.clearChildren();
         actionBarTable.clearChildren();
+        keybindNameLabels.clear();
         keybindValueLabels.clear();
         styleTabButtons();
 
@@ -250,22 +257,29 @@ public class SettingsScreen implements Screen {
 
     private void buildKeybindsTab() {
         addKeybindRows(contentTable);
+        keybindConflictLabel = new Label("", skin);
+        keybindConflictLabel.setColor(0.96f, 0.48f, 0.42f, 1f);
 
         TextButton resetBindsBtn = new TextButton("RESET KEYBINDS", skin);
         resetBindsBtn.addListener(new ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) {
                 KeybindManager.resetToDefaults();
                 waitingRebindAction = null;
+                keybindStatusMessage = null;
                 refreshKeybindLabels();
             }
         });
 
+        actionBarTable.add(keybindConflictLabel).width(500).padRight(12);
         actionBarTable.add(resetBindsBtn).width(220).height(45);
+        refreshKeybindLabels();
     }
 
     private void addKeybindRows(Table table) {
         for (KeybindManager.Action action : KeybindManager.Action.values()) {
+            Label nameLabel = new Label(action.getLabel(), skin);
             Label valueLabel = new Label("", skin);
+            keybindNameLabels.put(action, nameLabel);
             keybindValueLabels.put(action, valueLabel);
 
             TextButton rebindBtn = new TextButton("REBIND", skin);
@@ -276,16 +290,16 @@ public class SettingsScreen implements Screen {
                 }
             });
 
-            table.add(new Label(action.getLabel(), skin)).pad(6);
+            table.add(nameLabel).pad(6);
             table.add(valueLabel).width(140).pad(6);
             table.add(rebindBtn).width(120).height(38).colspan(2).pad(6).row();
         }
-
-        refreshKeybindLabels();
     }
 
     private void refreshKeybindLabels() {
+        Map<KeybindManager.Action, Boolean> conflicts = detectConflicts();
         for (KeybindManager.Action action : KeybindManager.Action.values()) {
+            Label nameLabel = keybindNameLabels.get(action);
             Label label = keybindValueLabels.get(action);
             if (label == null) continue;
             if (action == waitingRebindAction) {
@@ -293,7 +307,54 @@ public class SettingsScreen implements Screen {
             } else {
                 label.setText(KeybindManager.keyName(KeybindManager.getKey(action)));
             }
+            boolean conflicted = conflicts.getOrDefault(action, false);
+            if (nameLabel != null) {
+                nameLabel.setColor(conflicted ? new Color(1f, 0.72f, 0.44f, 1f) : Color.WHITE);
+            }
+            label.setColor(conflicted ? new Color(1f, 0.72f, 0.44f, 1f) : Color.WHITE);
         }
+        if (keybindConflictLabel != null) {
+            String warning = keybindStatusMessage != null ? keybindStatusMessage : buildConflictWarning(conflicts);
+            keybindConflictLabel.setText(warning == null ? "" : warning);
+            keybindConflictLabel.setVisible(warning != null);
+            keybindConflictLabel.setColor(keybindStatusMessage != null
+                ? new Color(0.96f, 0.48f, 0.42f, 1f)
+                : new Color(0.96f, 0.48f, 0.42f, 1f));
+        }
+    }
+
+    private Map<KeybindManager.Action, Boolean> detectConflicts() {
+        Map<Integer, List<KeybindManager.Action>> grouped = new LinkedHashMap<>();
+        for (KeybindManager.Action action : KeybindManager.Action.values()) {
+            int key = KeybindManager.getKey(action);
+            grouped.computeIfAbsent(key, ignored -> new ArrayList<>()).add(action);
+        }
+        Map<KeybindManager.Action, Boolean> conflicts = new EnumMap<>(KeybindManager.Action.class);
+        for (KeybindManager.Action action : KeybindManager.Action.values()) {
+            conflicts.put(action, false);
+        }
+        for (List<KeybindManager.Action> actions : grouped.values()) {
+            if (actions.size() < 2) {
+                continue;
+            }
+            for (KeybindManager.Action action : actions) {
+                conflicts.put(action, true);
+            }
+        }
+        return conflicts;
+    }
+
+    private String buildConflictWarning(Map<KeybindManager.Action, Boolean> conflicts) {
+        List<String> conflictedNames = new ArrayList<>();
+        for (KeybindManager.Action action : KeybindManager.Action.values()) {
+            if (conflicts.getOrDefault(action, false)) {
+                conflictedNames.add(action.getLabel());
+            }
+        }
+        if (conflictedNames.isEmpty()) {
+            return null;
+        }
+        return "Conflicting keybinds: " + String.join(", ", conflictedNames);
     }
 
     private int findJustPressedKey() {
@@ -316,8 +377,14 @@ public class SettingsScreen implements Screen {
         if (activeTab == SettingsTab.KEYBINDS && waitingRebindAction != null) {
             int pressed = findJustPressedKey();
             if (pressed >= 0) {
-                KeybindManager.setKey(waitingRebindAction, pressed);
-                waitingRebindAction = null;
+                KeybindManager.Action conflictAction = findConflictingAction(waitingRebindAction, pressed);
+                if (conflictAction != null) {
+                    keybindStatusMessage = KeybindManager.keyName(pressed) + " is already bound to " + conflictAction.getLabel();
+                } else {
+                    KeybindManager.setKey(waitingRebindAction, pressed);
+                    keybindStatusMessage = null;
+                    waitingRebindAction = null;
+                }
                 refreshKeybindLabels();
             }
         }
@@ -338,5 +405,17 @@ public class SettingsScreen implements Screen {
     public void dispose() {
         stage.dispose();
         skin.dispose();
+    }
+
+    private KeybindManager.Action findConflictingAction(KeybindManager.Action targetAction, int keycode) {
+        for (KeybindManager.Action action : KeybindManager.Action.values()) {
+            if (action == targetAction) {
+                continue;
+            }
+            if (KeybindManager.getKey(action) == keycode) {
+                return action;
+            }
+        }
+        return null;
     }
 }
