@@ -19,6 +19,7 @@ public final class KeybindManager {
         TOGGLE_FLASHLIGHT("Toggle Flashlight", Input.Keys.F),
         CRANK_FLASHLIGHT("Crank Flashlight", Input.Keys.R),
         INTERACT("Interact", Input.Keys.E),
+        TOGGLE_REPLAY_RECORDING("Toggle Replay Recording", Input.Keys.F11),
         PAUSE("Pause", Input.Keys.ESCAPE);
 
         private final String label;
