@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -38,6 +39,9 @@ import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.managers.SanitySystem;
+import ee.eotv.echoes.replay.ReplayData;
+import ee.eotv.echoes.replay.ReplayRecorder;
+import ee.eotv.echoes.replay.ReplayStorage;
 import ee.eotv.echoes.screens.menu.MainMenuScreen;
 import ee.eotv.echoes.screens.menu.SettingsScreen;
 import ee.eotv.echoes.screens.singleplayer.SingleplayerInteractionSystem;
@@ -87,6 +91,10 @@ public class GameScreen implements Screen {
     private SingleplayerInteractionSystem interactionSystem;
     private SingleplayerSanityEffectsSystem sanityEffectsSystem;
     private SingleplayerMenuOverlay menuOverlay;
+    private final Matrix4 replayUiProjection = new Matrix4();
+    private ReplayRecorder replayRecorder;
+    private String replayStatusMessage;
+    private float replayStatusTimer;
 
     public GameScreen(Main game, boolean loadFromSave) {
         this(game, loadFromSave, GameLevelRegistry.getFirstLevelIndex());
@@ -241,6 +249,10 @@ public class GameScreen implements Screen {
             debugDisableLighting = !debugDisableLighting;
             levelManager.setLightingEnabled(!debugDisableLighting);
         }
+        if (!missionBrief.isVisible() && !missionBrief.isInputBlocked()
+            && KeybindManager.isJustPressed(KeybindManager.Action.TOGGLE_REPLAY_RECORDING)) {
+            toggleReplayRecording();
+        }
     }
 
     private boolean shouldUpdateGameplay() {
@@ -349,6 +361,7 @@ public class GameScreen implements Screen {
         worldRenderer.render(camera, player, null, stoneManager, true);
 
         hud.render(player, camera, sanityHint, levelManager);
+        renderReplayStatus(delta);
         if (!missionBrief.isVisible()) {
             renderGeneratorPrompt();
         }
@@ -411,6 +424,7 @@ public class GameScreen implements Screen {
     }
 
     private void handleExitReached() {
+        finishReplayRecordingIfNeeded();
         if (GameLevelRegistry.hasNextLevel(levelIndex)) {
             GameScreen nextScreen = new GameScreen(game, false, levelIndex + 1);
             nextScreen.applyCarryoverFrom(player);
@@ -462,6 +476,7 @@ public class GameScreen implements Screen {
 
     @Override
     public void dispose() {
+        finishReplayRecordingIfNeeded();
         if (worldRenderer != null) worldRenderer.dispose();
         if (player != null) player.dispose();
         if (levelManager != null) levelManager.dispose();
@@ -485,6 +500,59 @@ public class GameScreen implements Screen {
         } else {
             Gdx.input.setInputProcessor(null);
         }
+    }
+
+    private void toggleReplayRecording() {
+        if (replayRecorder == null) {
+            replayRecorder = new ReplayRecorder(levelIndex);
+            setReplayStatus("Replay recording started");
+            return;
+        }
+        finishReplayRecordingIfNeeded();
+    }
+
+    private void finishReplayRecordingIfNeeded() {
+        if (replayRecorder == null) {
+            return;
+        }
+        ReplayData replayData = replayRecorder.finish(levelManager, player, isVictory, isGameOverState);
+        replayRecorder = null;
+        String savedPath = ReplayStorage.save(replayData);
+        setReplayStatus("Replay saved: " + savedPath);
+    }
+
+    private void renderReplayStatus(float delta) {
+        if (shouldUpdateGameplay() && replayRecorder != null) {
+            replayRecorder.update(delta, levelManager, player);
+        }
+        replayUiProjection.setToOrtho2D(0f, 0f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        if (replayRecorder != null) {
+            game.getBatch().setProjectionMatrix(replayUiProjection);
+            game.getBatch().begin();
+            overlayFont.setColor(Color.RED);
+            overlayFont.draw(
+                game.getBatch(),
+                "REC  " + KeybindManager.keyName(KeybindManager.getKey(KeybindManager.Action.TOGGLE_REPLAY_RECORDING))
+                    + " to save replay",
+                20f,
+                Gdx.graphics.getHeight() - 20f
+            );
+            game.getBatch().end();
+        }
+        if (replayStatusTimer <= 0f || replayStatusMessage == null) {
+            return;
+        }
+        replayStatusTimer = Math.max(0f, replayStatusTimer - delta);
+        game.getBatch().setProjectionMatrix(replayUiProjection);
+        game.getBatch().begin();
+        overlayFont.setColor(Color.WHITE);
+        overlayFont.draw(game.getBatch(), replayStatusMessage, 20f, Gdx.graphics.getHeight() - 46f);
+        game.getBatch().end();
+    }
+
+    private void setReplayStatus(String message) {
+        replayStatusMessage = message;
+        replayStatusTimer = 3.5f;
     }
 
     private void handleDeveloperAction(DeveloperMenuOverlay.Action action) {

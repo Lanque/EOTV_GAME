@@ -76,6 +76,12 @@ public class MainMenuScreen implements Screen {
                 game.setScreen(new SettingsScreen(game, soundManager));
             }
         });
+        TextButton replaysButton = createButton("REPLAYS", new Runnable() {
+            @Override
+            public void run() {
+                game.setScreen(new ReplayMenuScreen(game));
+            }
+        });
         TextButton quitButton = createButton("QUIT", new Runnable() {
             @Override
             public void run() {
@@ -88,6 +94,7 @@ public class MainMenuScreen implements Screen {
         shell.add(singleplayerButton).row();
         shell.add(multiplayerButton).row();
         shell.add(settingsButton).row();
+        shell.add(replaysButton).row();
         shell.add(quitButton).row();
 
         root.add(shell).pad(24f);
