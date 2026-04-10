@@ -28,6 +28,8 @@ public class ReplayMenuScreen implements Screen {
     private Skin skin;
     private Table root;
     private Table card;
+    private Table deleteDialog;
+    private String pendingDeleteFileName;
 
     public ReplayMenuScreen(Main game) {
         this.game = game;
@@ -52,6 +54,7 @@ public class ReplayMenuScreen implements Screen {
 
         root.add(card).pad(24f);
         stage.addActor(root);
+        buildDeleteDialog();
     }
 
     private void rebuildReplayList() {
@@ -87,14 +90,14 @@ public class ReplayMenuScreen implements Screen {
                 row.add(createButton(label, new Runnable() {
                     @Override
                     public void run() {
+                        hideDeleteDialog();
                         game.setScreen(new ReplayScreen(game, replayData));
                     }
                 })).width(330f).height(52f).left();
                 row.add(createButton("DELETE", new Runnable() {
                     @Override
                     public void run() {
-                        ReplayStorage.delete(replayFile.getFileName());
-                        rebuildReplayList();
+                        showDeleteDialog(replayFile.getFileName());
                     }
                 })).width(120f).height(52f);
                 replayList.add(row).left().row();
@@ -112,10 +115,61 @@ public class ReplayMenuScreen implements Screen {
         card.add(createButton("BACK", new Runnable() {
             @Override
             public void run() {
+                hideDeleteDialog();
                 game.setScreen(new MainMenuScreen(game));
             }
         })).width(240f).height(52f).padTop(10f).row();
         stage.setScrollFocus(scrollPane);
+    }
+
+    private void buildDeleteDialog() {
+        deleteDialog = new Table();
+        deleteDialog.setFillParent(true);
+        deleteDialog.setVisible(false);
+
+        Table panel = new Table();
+        panel.setBackground(skin.newDrawable("white", 0.10f, 0.12f, 0.16f, 0.96f));
+        panel.pad(20f);
+        panel.defaults().pad(6f);
+
+        Label title = new Label("Delete replay?", new Label.LabelStyle(skin.getFont("default"), Color.WHITE));
+        title.setColor(1f, 0.78f, 0.52f, 1f);
+        Label hint = new Label(
+            "This removes the replay file from local storage.",
+            new Label.LabelStyle(skin.getFont("default"), new Color(0.82f, 0.88f, 0.95f, 1f))
+        );
+
+        panel.add(title).padBottom(4f).row();
+        panel.add(hint).width(320f).row();
+        panel.add(createButton("CONFIRM DELETE", new Runnable() {
+            @Override
+            public void run() {
+                if (pendingDeleteFileName != null) {
+                    ReplayStorage.delete(pendingDeleteFileName);
+                }
+                hideDeleteDialog();
+                rebuildReplayList();
+            }
+        })).width(220f).height(48f).padTop(12f).row();
+        panel.add(createButton("CANCEL", new Runnable() {
+            @Override
+            public void run() {
+                hideDeleteDialog();
+            }
+        })).width(220f).height(48f).row();
+
+        deleteDialog.add(panel).center();
+        stage.addActor(deleteDialog);
+    }
+
+    private void showDeleteDialog(String fileName) {
+        pendingDeleteFileName = fileName;
+        deleteDialog.setVisible(true);
+    }
+
+    private void hideDeleteDialog() {
+        pendingDeleteFileName = null;
+        deleteDialog.setVisible(false);
     }
 
     private TextButton createButton(String text, Runnable action) {
@@ -133,6 +187,9 @@ public class ReplayMenuScreen implements Screen {
     public void render(float delta) {
         Gdx.gl.glClearColor(0.05f, 0.05f, 0.1f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        if (deleteDialog != null && deleteDialog.isVisible() && Gdx.input.isKeyJustPressed(com.badlogic.gdx.Input.Keys.ESCAPE)) {
+            hideDeleteDialog();
+        }
         stage.act(delta);
         stage.draw();
     }
