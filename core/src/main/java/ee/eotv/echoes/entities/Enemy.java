@@ -15,6 +15,11 @@ public class Enemy {
     protected final Body body;
     private final Vector2 targetPos;
     private final Vector2 spawnPos;
+    private static final float DEFAULT_PATROL_CLEARANCE = 0.28f;
+    private static final float DEFAULT_PATROL_MIN_RADIUS = 1.8f;
+    private static final float DEFAULT_PATROL_MAX_RADIUS = 4.8f;
+    private static final int DEFAULT_PATROL_TARGET_POINTS = 4;
+    private static final int DEFAULT_PATROL_CANDIDATE_COUNT = 10;
 
     private enum State { PATROL, INVESTIGATE, CHASE }
 
@@ -51,6 +56,8 @@ public class Enemy {
     private float alertTimer = 0f;
     private float alertDuration = 7.0f;
     private Player forcedChaseTarget = null;
+    private int alertEventId = 0;
+    private boolean customPatrolPointsAssigned = false;
 
     private float width = 1.0f;
     private float height = 1.0f;
@@ -98,6 +105,7 @@ public class Enemy {
         investigateRetargetTimer = 0f;
         investigateAnchorReached = false;
         alertTimer = Math.max(alertTimer, alertDuration);
+        alertEventId++;
         if (state != State.CHASE) {
             state = State.INVESTIGATE;
         }
@@ -107,6 +115,7 @@ public class Enemy {
         forcedChaseTimer = Math.max(forcedChaseTimer, durationSeconds);
         forcedChaseTarget = null;
         alertTimer = Math.max(alertTimer, alertDuration + durationSeconds);
+        alertEventId++;
         if (state == State.PATROL) {
             state = State.INVESTIGATE;
         }
@@ -116,7 +125,20 @@ public class Enemy {
         forcedChaseTarget = target;
         forcedChaseTimer = Math.max(forcedChaseTimer, durationSeconds);
         alertTimer = Math.max(alertTimer, alertDuration + durationSeconds);
+        alertEventId++;
         if (state == State.PATROL) {
+            state = State.INVESTIGATE;
+        }
+    }
+
+    public void receivePropagatedAlert(float x, float y, float durationSeconds) {
+        investigateAnchor.set(x, y);
+        investigateTarget.set(x, y);
+        investigateTimer = Math.max(investigateTimer, investigateDuration);
+        investigateRetargetTimer = 0f;
+        investigateAnchorReached = false;
+        alertTimer = Math.max(alertTimer, alertDuration + Math.max(0f, durationSeconds));
+        if (state != State.CHASE) {
             state = State.INVESTIGATE;
         }
     }
@@ -257,6 +279,14 @@ public class Enemy {
         return state == State.CHASE;
     }
 
+    public boolean isAlerted() {
+        return isAlertedState();
+    }
+
+    public int getAlertEventId() {
+        return alertEventId;
+    }
+
     public boolean isFacingRight() {
         return visuals.isFacingRight();
     }
@@ -279,6 +309,7 @@ public class Enemy {
     public void setPatrolPoints(Array<Vector2> points) {
         patrolPoints.clear();
         if (points != null && points.size > 0) {
+            customPatrolPointsAssigned = true;
             for (Vector2 point : points) {
                 patrolPoints.add(new Vector2(point));
             }
@@ -288,6 +319,7 @@ public class Enemy {
             return;
         }
 
+        customPatrolPointsAssigned = false;
         patrolPoints.add(new Vector2(spawnPos));
         patrolIndex = 0;
         targetPos.set(spawnPos);
@@ -296,6 +328,9 @@ public class Enemy {
 
     public void setNavigationSource(NavigationSource navigationSource) {
         pathNavigator.setNavigationSource(navigationSource);
+        if (!customPatrolPointsAssigned) {
+            generateDefaultPatrolPoints(navigationSource);
+        }
     }
 
     private void updateState(Player primaryPlayer, Player secondaryPlayer, float delta) {
@@ -385,7 +420,7 @@ public class Enemy {
         return currentBest;
     }
 
-    private boolean isAlerted() {
+    private boolean isAlertedState() {
         return state != State.PATROL || alertTimer > 0f || forcedChaseTimer > 0f;
     }
 
@@ -440,7 +475,7 @@ public class Enemy {
         if (forcedChaseTimer > 0f) {
             return true;
         }
-        return isAlerted() && playerNearInvestigateTarget;
+        return isAlertedState() && playerNearInvestigateTarget;
     }
 
     private float getCurrentViewRange() {
@@ -530,5 +565,58 @@ public class Enemy {
 
     private boolean isLabEnemyBody(Object userData) {
         return userData instanceof String && ((String) userData).startsWith("LAB_ENEMY");
+    }
+
+    private void generateDefaultPatrolPoints(NavigationSource navigationSource) {
+        patrolPoints.clear();
+        patrolPoints.add(new Vector2(spawnPos));
+        if (navigationSource == null) {
+            patrolIndex = 0;
+            targetPos.set(spawnPos);
+            return;
+        }
+
+        float baseAngle = MathUtils.random(0f, MathUtils.PI2);
+        for (int i = 0; i < DEFAULT_PATROL_CANDIDATE_COUNT && patrolPoints.size < DEFAULT_PATROL_TARGET_POINTS; i++) {
+            float angle = baseAngle + (MathUtils.PI2 / DEFAULT_PATROL_CANDIDATE_COUNT) * i;
+            float radius = MathUtils.random(DEFAULT_PATROL_MIN_RADIUS, DEFAULT_PATROL_MAX_RADIUS);
+            Vector2 candidate = new Vector2(
+                spawnPos.x + MathUtils.cos(angle) * radius,
+                spawnPos.y + MathUtils.sin(angle) * radius
+            );
+            if (!isPatrolCandidateReachable(navigationSource, candidate)) {
+                continue;
+            }
+            patrolPoints.add(candidate);
+        }
+
+        if (patrolPoints.size <= 1) {
+            for (int i = 0; i < DEFAULT_PATROL_CANDIDATE_COUNT && patrolPoints.size < 2; i++) {
+                float angle = MathUtils.random(0f, MathUtils.PI2);
+                float radius = MathUtils.random(DEFAULT_PATROL_MIN_RADIUS * 0.6f, DEFAULT_PATROL_MAX_RADIUS * 0.75f);
+                Vector2 candidate = new Vector2(
+                    spawnPos.x + MathUtils.cos(angle) * radius,
+                    spawnPos.y + MathUtils.sin(angle) * radius
+                );
+                if (isPatrolCandidateReachable(navigationSource, candidate)) {
+                    patrolPoints.add(candidate);
+                }
+            }
+        }
+
+        patrolIndex = 0;
+        targetPos.set(patrolPoints.get(0));
+        pathNavigator.clear();
+    }
+
+    private boolean isPatrolCandidateReachable(NavigationSource navigationSource, Vector2 candidate) {
+        if (candidate == null || candidate.dst2(spawnPos) < 1.0f) {
+            return false;
+        }
+        if (navigationSource.isLineClear(spawnPos, candidate, DEFAULT_PATROL_CLEARANCE)) {
+            return true;
+        }
+        Array<Vector2> path = navigationSource.findPath(spawnPos, candidate, DEFAULT_PATROL_CLEARANCE);
+        return path != null && path.size > 0;
     }
 }

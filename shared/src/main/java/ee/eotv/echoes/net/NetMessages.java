@@ -10,7 +10,9 @@ public class NetMessages {
         LIGHT_ON,
         LIGHT_OFF,
         DYNAMO,
-        SANITY_SCREAM
+        SANITY_SCREAM,
+        ENEMY_GROWL,
+        ENEMY_SCREAM
     }
 
     public enum Role {
@@ -247,6 +249,7 @@ public class NetMessages {
         public float b;
         public float a;
         public boolean isStoneImpact = false;
+        public boolean isEnemyScreamPulse = false;
     }
 
     public static class StoneFlightEvent {

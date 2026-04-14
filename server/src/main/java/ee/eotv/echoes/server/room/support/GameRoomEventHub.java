@@ -28,6 +28,14 @@ public final class GameRoomEventHub {
     }
 
     public void sendEcho(float x, float y, float radius, Color color) {
+        sendEcho(x, y, radius, color, false);
+    }
+
+    public void sendEnemyScreamPulse(float x, float y, float radius, Color color) {
+        sendEcho(x, y, radius, color, true);
+    }
+
+    private void sendEcho(float x, float y, float radius, Color color, boolean enemyScreamPulse) {
         NetMessages.EchoEvent event = new NetMessages.EchoEvent();
         event.x = x;
         event.y = y;
@@ -36,6 +44,7 @@ public final class GameRoomEventHub {
         event.g = color.g;
         event.b = color.b;
         event.a = color.a;
+        event.isEnemyScreamPulse = enemyScreamPulse;
         broadcastTCP(event);
     }
 

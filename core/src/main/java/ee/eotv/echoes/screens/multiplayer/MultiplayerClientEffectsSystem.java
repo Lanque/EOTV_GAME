@@ -31,6 +31,8 @@ import ee.eotv.echoes.world.level.LevelManager;
 import java.util.Queue;
 
 public final class MultiplayerClientEffectsSystem {
+    private static final float ENEMY_SCREAM_PULSE_VISIBILITY_DISTANCE = 10f;
+
     public interface Callbacks {
         void onDisconnected();
         void onLevelRebuild(int levelIndex);
@@ -127,7 +129,7 @@ public final class MultiplayerClientEffectsSystem {
 
         applyLocalVisuals(localPlayer);
         levelManager.updateClient(delta);
-        handleEchoEvents(levelManager);
+        handleEchoEvents(levelManager, localPlayer);
         handleStoneFlightEvents(worldRenderer);
         handleSoundEvents(localPlayer, remotePlayer, levelManager, worldRenderer, soundManager);
         updateSanityEffects(delta, localPlayer, remotePlayer, levelManager, worldRenderer, soundManager);
@@ -432,10 +434,13 @@ public final class MultiplayerClientEffectsSystem {
         return StoneManager.computeChargePower(distance, MAX_POWER);
     }
 
-    private void handleEchoEvents(LevelManager levelManager) {
+    private void handleEchoEvents(LevelManager levelManager, Player localPlayer) {
         Queue<NetMessages.EchoEvent> echoes = client.getEchoEvents();
         NetMessages.EchoEvent event;
         while ((event = echoes.poll()) != null) {
+            if (event.isEnemyScreamPulse && !shouldRenderEnemyScreamPulse(event.x, event.y, localPlayer, levelManager)) {
+                continue;
+            }
             Color color = new Color(event.r, event.g, event.b, event.a);
             if (event.isStoneImpact) {
                 levelManager.addStoneEcho(event.x, event.y, event.radius, color);
@@ -461,7 +466,7 @@ public final class MultiplayerClientEffectsSystem {
             if (event.type == NetMessages.SoundType.SANITY_SCREAM) {
                 worldRenderer.spawnSanityScreamEffect(event.x, event.y);
             }
-            playSoundWithDistance(event.type, event.x, event.y, localPlayer, soundManager);
+            playSoundWithDistance(event.type, event.x, event.y, localPlayer, levelManager, soundManager);
         }
     }
 
@@ -499,7 +504,8 @@ public final class MultiplayerClientEffectsSystem {
         return false;
     }
 
-    private void playSoundWithDistance(NetMessages.SoundType type, float x, float y, Player localPlayer, SoundManager soundManager) {
+    private void playSoundWithDistance(NetMessages.SoundType type, float x, float y, Player localPlayer,
+                                       LevelManager levelManager, SoundManager soundManager) {
         if (localPlayer == null) {
             return;
         }
@@ -535,6 +541,26 @@ public final class MultiplayerClientEffectsSystem {
             case SANITY_SCREAM:
                 soundManager.playHitAt(x, y, listenerX, listenerY, 0.45f, maxDist);
                 break;
+            case ENEMY_GROWL:
+                if (isEnemySoundAudible(x, y, localPlayer, levelManager, maxDist, true)) {
+                    boolean occluded = isOccluded(x, y, localPlayer, levelManager);
+                    soundManager.playEnemyGrowlAt(
+                        x, y, listenerX, listenerY,
+                        occluded ? 0.07f : 0.16f,
+                        occluded ? 4f : 7f
+                    );
+                }
+                break;
+            case ENEMY_SCREAM:
+                if (isEnemySoundAudible(x, y, localPlayer, levelManager, maxDist, false)) {
+                    boolean occluded = isOccluded(x, y, localPlayer, levelManager);
+                    soundManager.playEnemyScreamAt(
+                        x, y, listenerX, listenerY,
+                        occluded ? 0.24f : 0.62f,
+                        occluded ? 6.5f : 10f
+                    );
+                }
+                break;
         }
     }
 
@@ -557,9 +583,52 @@ public final class MultiplayerClientEffectsSystem {
                 return 20f;
             case SANITY_SCREAM:
                 return 22f;
+            case ENEMY_GROWL:
+                return 7f;
+            case ENEMY_SCREAM:
+                return 10f;
             default:
                 return 10f;
         }
+    }
+
+    private boolean isEnemySoundAudible(float x, float y, Player localPlayer, LevelManager levelManager,
+                                        float maxDistance, boolean strictWhenOccluded) {
+        if (localPlayer == null) {
+            return false;
+        }
+        float distance = localPlayer.getPosition().dst(x, y);
+        if (distance > maxDistance) {
+            return false;
+        }
+        if (levelManager == null) {
+            return true;
+        }
+        if (!isOccluded(x, y, localPlayer, levelManager)) {
+            return true;
+        }
+        if (!strictWhenOccluded) {
+            return true;
+        }
+        return distance <= maxDistance * 0.55f;
+    }
+
+    private boolean isOccluded(float x, float y, Player localPlayer, LevelManager levelManager) {
+        if (localPlayer == null || levelManager == null) {
+            return false;
+        }
+        return !levelManager.isNavigationLineClear(new Vector2(x, y), localPlayer.getPosition(), 0.2f);
+    }
+
+    private boolean shouldRenderEnemyScreamPulse(float x, float y, Player localPlayer, LevelManager levelManager) {
+        if (localPlayer == null || levelManager == null) {
+            return false;
+        }
+        if (localPlayer.getPosition().dst2(x, y)
+            > ENEMY_SCREAM_PULSE_VISIBILITY_DISTANCE * ENEMY_SCREAM_PULSE_VISIBILITY_DISTANCE) {
+            return false;
+        }
+        return !isOccluded(x, y, localPlayer, levelManager);
     }
 
     private void updateReviveDisplayTimer(float delta, Player localPlayer, Player remotePlayer, boolean isHoldingRevive) {
