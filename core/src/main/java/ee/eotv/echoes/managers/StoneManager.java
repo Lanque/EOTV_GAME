@@ -19,6 +19,7 @@ import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.util.GameLog;
+import ee.eotv.echoes.world.level.GameLevelRegistry;
 import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.ArrayList;
@@ -42,10 +43,12 @@ public class StoneManager {
         float timeAlive = 0;
         float trailTimer = 0;
         Player thrower;
+        final Vector2 previousPosition = new Vector2();
 
         Stone(Body b, Player thrower) {
             this.body = b;
             this.thrower = thrower;
+            this.previousPosition.set(b.getPosition());
         }
     }
 
@@ -62,11 +65,11 @@ public class StoneManager {
     private StoneThrowListener throwListener;
     private StoneFlightListener flightListener;
 
-    private static final float HIT_RADIUS = 0.8f;
     private static final float MIN_THROW_DISTANCE = GameConfig.Stone.MIN_THROW_DISTANCE;
     private static final float POWER_PER_WORLD_UNIT = GameConfig.Stone.POWER_PER_WORLD_UNIT;
     private static final float MIN_THROW_POWER = GameConfig.Stone.MIN_THROW_POWER;
     private static final float AIM_EPSILON = 0.0001f;
+    private static final float STONE_TRAJECTORY_HIT_PADDING = 0.18f;
 
     public StoneManager(World world, LevelManager lm, SoundManager sm) {
         this.world = world;
@@ -241,70 +244,136 @@ public class StoneManager {
             Stone s = iter.next();
             s.timeAlive += delta;
             s.trailTimer += delta;
+            Vector2 currentPos = s.body.getPosition();
+
+            if (handleEnemyImpactAlongSegment(s.previousPosition, currentPos, s.thrower)) {
+                resolveStoneImpact(iter, s, currentPos.x, currentPos.y, true);
+                continue;
+            }
 
             if (flightListener != null && s.trailTimer >= 0.03f) {
                 s.trailTimer = 0f;
-                Vector2 pos = s.body.getPosition();
                 Vector2 vel = s.body.getLinearVelocity();
-                flightListener.onStoneFlight(pos.x, pos.y, vel.x, vel.y);
+                flightListener.onStoneFlight(currentPos.x, currentPos.y, vel.x, vel.y);
             }
 
             if (s.timeAlive > 0.6f) {
-                float echoX = s.body.getPosition().x;
-                float echoY = s.body.getPosition().y;
-                Color echoColor = new Color(0.4f, 0.7f, 1f, 1f);
-
-                levelManager.addStoneEcho(echoX, echoY, 11f, echoColor);
-                if (impactListener == null && soundManager != null) soundManager.playHit();
-
-                boolean enemyHit = handleEnemyImpact(echoX, echoY, s.thrower);
-
-                if (levelManager != null) {
-                    levelManager.alertEnemies(echoX, echoY, 11f);
-                }
-
-                if (impactListener != null) {
-                    impactListener.onStoneImpact(echoX, echoY, 11f, echoColor, enemyHit);
-                }
-
-                levelManager.spawnItem(Item.Type.STONE, echoX, echoY);
-
-                world.destroyBody(s.body);
-                iter.remove();
+                resolveStoneImpact(iter, s, currentPos.x, currentPos.y, false);
+                continue;
             }
+
+            s.previousPosition.set(currentPos);
         }
     }
 
     private boolean handleEnemyImpact(float x, float y, Player thrower) {
         if (levelManager == null) return false;
+        if (!GameLevelRegistry.isLabLevel(levelManager.getLevelIndex())) return false;
+        if (thrower == null || !thrower.hasSlingshot) return false;
+
         boolean hit = false;
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) continue;
-            if (enemy.getPosition().dst(x, y) > HIT_RADIUS) continue;
+            if (!wasEnemyHitByStone(enemy, x, y, thrower)) continue;
             hit = true;
             if (enemy instanceof LabEnemy) {
                 LabEnemy lab = (LabEnemy) enemy;
                 if (lab.isStunned() || lab.isDead()) continue;
 
-                boolean canStun;
-                if (thrower == null) {
-                    canStun = true;
-                } else {
-                    canStun = thrower.hasSlingshot
-                        && (thrower.getRole() == Player.Role.STONES || thrower.getRole() == Player.Role.ALL);
-                }
-
-                if (canStun) {
-                    lab.stun();
-                    GameLog.debug("StoneManager", "LabEnemy stunned at (" + x + ", " + y + ").");
-                }
+                lab.stun();
+                GameLog.debug("StoneManager", "LabEnemy stunned at (" + x + ", " + y + ").");
             } else {
-                if (thrower != null && thrower.getRole() == Player.Role.ALL && thrower.hasSlingshot) {
-                    enemy.stun();
-                    System.out.println("Regular Enemy stunned at (" + x + "," + y + ")");
-                }
+                enemy.stun();
+                GameLog.debug("StoneManager", "Enemy stunned at (" + x + ", " + y + ").");
             }
         }
         return hit;
+    }
+
+    private boolean handleEnemyImpactAlongSegment(Vector2 start, Vector2 end, Player thrower) {
+        if (levelManager == null) return false;
+        if (!GameLevelRegistry.isLabLevel(levelManager.getLevelIndex())) return false;
+        if (thrower == null || !thrower.hasSlingshot) return false;
+
+        boolean hit = false;
+        for (Enemy enemy : levelManager.getEnemies()) {
+            if (!enemy.isActive()) continue;
+            if (!wasEnemyHitBySegment(enemy, start, end)) continue;
+            hit = true;
+            if (enemy instanceof LabEnemy) {
+                LabEnemy lab = (LabEnemy) enemy;
+                if (lab.isStunned() || lab.isDead()) continue;
+                lab.stun();
+            } else if (!enemy.isStunned()) {
+                enemy.stun();
+            }
+        }
+        return hit;
+    }
+
+    private void resolveStoneImpact(Iterator<Stone> iter, Stone stone, float impactX, float impactY, boolean enemyHit) {
+        Color echoColor = new Color(0.4f, 0.7f, 1f, 1f);
+        levelManager.addStoneEcho(impactX, impactY, 11f, echoColor);
+        if (impactListener == null && soundManager != null) soundManager.playHit();
+        if (levelManager != null) {
+            levelManager.alertEnemies(impactX, impactY, 11f);
+        }
+        if (impactListener != null) {
+            impactListener.onStoneImpact(impactX, impactY, 11f, echoColor, enemyHit);
+        }
+        levelManager.spawnItem(Item.Type.STONE, impactX, impactY);
+        world.destroyBody(stone.body);
+        iter.remove();
+    }
+
+    private boolean wasEnemyHitByStone(Enemy enemy, float impactX, float impactY, Player thrower) {
+        float directRadius = enemy.getStoneHitRadius();
+        if (enemy.getPosition().dst2(impactX, impactY) <= directRadius * directRadius) {
+            return true;
+        }
+        if (thrower == null) {
+            return false;
+        }
+
+        float paddedRadius = directRadius + STONE_TRAJECTORY_HIT_PADDING;
+        return distanceToSegmentSquared(
+            thrower.getPosition().x,
+            thrower.getPosition().y,
+            impactX,
+            impactY,
+            enemy.getPosition().x,
+            enemy.getPosition().y
+        ) <= paddedRadius * paddedRadius;
+    }
+
+    private boolean wasEnemyHitBySegment(Enemy enemy, Vector2 start, Vector2 end) {
+        float radius = enemy.getStoneHitRadius() + STONE_TRAJECTORY_HIT_PADDING;
+        return distanceToSegmentSquared(
+            start.x,
+            start.y,
+            end.x,
+            end.y,
+            enemy.getPosition().x,
+            enemy.getPosition().y
+        ) <= radius * radius;
+    }
+
+    private float distanceToSegmentSquared(float ax, float ay, float bx, float by, float px, float py) {
+        float abx = bx - ax;
+        float aby = by - ay;
+        float abLen2 = abx * abx + aby * aby;
+        if (abLen2 <= AIM_EPSILON) {
+            float dx = px - ax;
+            float dy = py - ay;
+            return dx * dx + dy * dy;
+        }
+
+        float t = ((px - ax) * abx + (py - ay) * aby) / abLen2;
+        t = Math.max(0f, Math.min(1f, t));
+        float closestX = ax + abx * t;
+        float closestY = ay + aby * t;
+        float dx = px - closestX;
+        float dy = py - closestY;
+        return dx * dx + dy * dy;
     }
 }

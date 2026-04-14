@@ -69,12 +69,11 @@ public final class RoomStateAssembler {
             state.facingRight = enemy.isFacingRight();
             state.active = enemy.isActive();
             state.chasing = enemy.isChasing();
+            state.stunned = enemy.isStunned();
             if (enemy instanceof ee.eotv.echoes.entities.LabEnemy) {
                 ee.eotv.echoes.entities.LabEnemy lab = (ee.eotv.echoes.entities.LabEnemy) enemy;
-                state.stunned    = lab.isStunned();
                 state.isLabEnemy = true;
             } else {
-                state.stunned    = false;
                 state.isLabEnemy = false;
             }
             out[i] = state;
