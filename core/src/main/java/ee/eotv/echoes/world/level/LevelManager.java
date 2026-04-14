@@ -62,6 +62,10 @@ public class LevelManager {
     private ArrayList<Door> plateDoors = new ArrayList<>();
     private ArrayList<float[]> plateDoorMarkers = new ArrayList<>();
     private ArrayList<Rectangle> sanitySafeZones = new ArrayList<>();
+    private final ArrayList<Vector2> ventilationSources = new ArrayList<>();
+    private final ArrayList<Vector2> waterDropSources = new ArrayList<>();
+    private final ArrayList<Vector2> waterPipeSources = new ArrayList<>();
+    private final ArrayList<Vector2> ambientScareSources = new ArrayList<>();
     private final ArrayList<Rectangle> navigationWalls = new ArrayList<>();
     private final Array<Rectangle> navigationObstacles = new Array<>();
     private Rectangle navigationBounds = null;
@@ -141,6 +145,7 @@ public class LevelManager {
         this.assetMapPath = assetMapPath;
         this.fileMapPath = fileMapPath;
         this.levelIndex = GameLevelRegistry.findLevelIndexByAssetPath(assetMapPath);
+        initializeAtmosphereSources();
 
         lightingEnabled = enableLighting;
 
@@ -349,6 +354,23 @@ public class LevelManager {
         }
     }
 
+    public void alertEnemiesSilently(float x, float y, float radius, float aggroDuration, Enemy sourceEnemy) {
+        if (radius <= 0f) {
+            return;
+        }
+
+        float radiusSquared = radius * radius;
+        for (Enemy enemy : enemies) {
+            if (enemy == null || !enemy.isActive() || enemy == sourceEnemy) {
+                continue;
+            }
+            if (enemy.getPosition().dst2(x, y) > radiusSquared) {
+                continue;
+            }
+            enemy.receivePropagatedAlert(x, y, aggroDuration);
+        }
+    }
+
     public void applyPersistenceState(boolean[] itemActiveStates,
                                       boolean[] doorOpenStates,
                                       boolean[] generatorRepairedStates,
@@ -403,6 +425,10 @@ public class LevelManager {
     public ArrayList<PressurePlate> getPressurePlates() { return pressurePlates; }
     public ArrayList<Door> getPlateDoors() { return plateDoors; }
     public int getLevelIndex() { return levelIndex; }
+    public ArrayList<Vector2> getVentilationSources() { return ventilationSources; }
+    public ArrayList<Vector2> getWaterDropSources() { return waterDropSources; }
+    public ArrayList<Vector2> getWaterPipeSources() { return waterPipeSources; }
+    public ArrayList<Vector2> getAmbientScareSources() { return ambientScareSources; }
     public ExitZone             getExitZone()        { return exitZone; }
     public Door                 getExitDoor()        { return exitDoor; }
     public boolean              isExitUnlocked()     { return exitUnlocked; }
@@ -677,6 +703,59 @@ public class LevelManager {
         exitUnlocked = unlocked;
         if (unlocked && exitDoor != null && !exitDoor.isOpen()) {
             exitDoor.open();
+        }
+    }
+
+    private void initializeAtmosphereSources() {
+        ventilationSources.clear();
+        waterDropSources.clear();
+        waterPipeSources.clear();
+        ambientScareSources.clear();
+        switch (levelIndex) {
+            case 1:
+                ventilationSources.add(new Vector2(16f, 31f));
+                ventilationSources.add(new Vector2(48f, 20f));
+                ventilationSources.add(new Vector2(82f, 10f));
+                waterDropSources.add(new Vector2(22f, 26f));
+                waterDropSources.add(new Vector2(57f, 15f));
+                waterPipeSources.add(new Vector2(12f, 29f));
+                waterPipeSources.add(new Vector2(70f, 11f));
+                ambientScareSources.add(new Vector2(9f, 33f));
+                ambientScareSources.add(new Vector2(38f, 22f));
+                ambientScareSources.add(new Vector2(76f, 8f));
+                break;
+            case 2:
+                ventilationSources.add(new Vector2(14f, 33f));
+                ventilationSources.add(new Vector2(52f, 18f));
+                ventilationSources.add(new Vector2(86f, 9f));
+                waterDropSources.add(new Vector2(18f, 28f));
+                waterDropSources.add(new Vector2(63f, 12f));
+                waterPipeSources.add(new Vector2(10f, 35f));
+                waterPipeSources.add(new Vector2(58f, 19f));
+                ambientScareSources.add(new Vector2(20f, 32f));
+                ambientScareSources.add(new Vector2(46f, 14f));
+                ambientScareSources.add(new Vector2(90f, 7f));
+                break;
+            case 3:
+                ventilationSources.add(new Vector2(12f, 33f));
+                ventilationSources.add(new Vector2(46f, 17f));
+                ventilationSources.add(new Vector2(84f, 25f));
+                waterDropSources.add(new Vector2(16f, 27f));
+                waterDropSources.add(new Vector2(51f, 9f));
+                waterPipeSources.add(new Vector2(24f, 35f));
+                waterPipeSources.add(new Vector2(74f, 24f));
+                ambientScareSources.add(new Vector2(14f, 34f));
+                ambientScareSources.add(new Vector2(41f, 17f));
+                ambientScareSources.add(new Vector2(88f, 28f));
+                break;
+            default:
+                ventilationSources.add(new Vector2(18f, 30f));
+                ventilationSources.add(new Vector2(50f, 18f));
+                ventilationSources.add(new Vector2(82f, 10f));
+                waterDropSources.add(new Vector2(20f, 26f));
+                waterPipeSources.add(new Vector2(54f, 18f));
+                ambientScareSources.add(new Vector2(80f, 12f));
+                break;
         }
     }
 }

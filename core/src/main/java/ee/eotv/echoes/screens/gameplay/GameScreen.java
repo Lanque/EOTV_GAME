@@ -95,6 +95,8 @@ public class GameScreen implements Screen {
     private ReplayRecorder replayRecorder;
     private String replayStatusMessage;
     private float replayStatusTimer;
+    private boolean wasPlayerDowned = false;
+    private boolean wasEndState = false;
 
     public GameScreen(Main game, boolean loadFromSave) {
         this(game, loadFromSave, GameLevelRegistry.getFirstLevelIndex());
@@ -156,7 +158,7 @@ public class GameScreen implements Screen {
             @Override
             public void onLoad() {
                 if (SaveManager.hasSave()) {
-                    soundManager.playClick();
+                    soundManager.stopAllAudio();
                     game.setScreen(new GameScreen(game, true, SaveManager.getSavedLevelIndex()));
                 }
             }
@@ -175,14 +177,13 @@ public class GameScreen implements Screen {
 
             @Override
             public void onExitToMenu() {
-                soundManager.playClick();
-                soundManager.stopMenuMusic();
+                soundManager.stopAllAudio();
                 game.setScreen(new MainMenuScreen(game));
             }
 
             @Override
             public void onRestartLevel() {
-                soundManager.playClick();
+                soundManager.stopAllAudio();
                 game.setScreen(new GameScreen(game, false, levelIndex));
             }
         });
@@ -351,11 +352,41 @@ public class GameScreen implements Screen {
     }
 
     private void renderGameplayFrame(float delta) {
+        boolean playerDowned = player != null && player.isDowned();
+        if (playerDowned != wasPlayerDowned) {
+            soundManager.resetWorldAudioState();
+            wasPlayerDowned = playerDowned;
+        }
+        boolean endState = isVictory || isGameOverState;
+        if (endState && !wasEndState) {
+            soundManager.stopAllSoundEffects();
+        }
+        wasEndState = endState;
         float chaseIntensity = (!isPaused && !isVictory && !isGameOverState
             && !missionBrief.isVisible() && !missionBrief.isInputBlocked())
             ? computeChaseMusicIntensity()
             : 0f;
-        soundManager.setGameplayMusicPaused(isPaused || developerMenu.isVisible() || isVictory || isGameOverState);
+        soundManager.setRuntimeLoopsSuppressed(
+            isPaused || developerMenu.isVisible() || isVictory || isGameOverState || playerDowned
+        );
+        if (player != null && levelManager != null) {
+            soundManager.updateRuntimeLoops(
+                delta,
+                player.getPosition().x,
+                player.getPosition().y,
+                player.getMaxStamina() <= 0f ? 0f : player.getStamina() / player.getMaxStamina(),
+                player.isLightOn(),
+                levelManager.getGenerators(),
+                levelManager.getVentilationSources(),
+                levelManager.getEnemies(),
+                levelManager.getWaterDropSources(),
+                levelManager.getWaterPipeSources(),
+                levelManager.getAmbientScareSources()
+            );
+        }
+        soundManager.setGameplayMusicPaused(
+            isPaused || developerMenu.isVisible() || isVictory || isGameOverState || playerDowned
+        );
         soundManager.updateGameplayMusic(delta, chaseIntensity);
 
         worldRenderer.render(camera, player, null, stoneManager, true);
@@ -429,6 +460,7 @@ public class GameScreen implements Screen {
             GameScreen nextScreen = new GameScreen(game, false, levelIndex + 1);
             nextScreen.applyCarryoverFrom(player);
             nextScreen.saveProgress();
+            soundManager.stopAllAudio();
             game.setScreen(nextScreen);
             return;
         }
@@ -472,7 +504,14 @@ public class GameScreen implements Screen {
     }
     @Override public void pause() {}
     @Override public void resume() {}
-    @Override public void hide() {}
+    @Override
+    public void hide() {
+        if (soundManager != null) {
+            soundManager.stopAllSoundEffects();
+            soundManager.setGameplayMusicPaused(true);
+            soundManager.setRuntimeLoopsSuppressed(true);
+        }
+    }
 
     @Override
     public void dispose() {

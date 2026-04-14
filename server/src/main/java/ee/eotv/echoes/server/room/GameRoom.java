@@ -541,7 +541,22 @@ public class GameRoom {
         levelManager.update(delta);
         stoneManager.update(delta);
 
-        enemySystem.updateEnemies(levelManager, hostPlayerEntity, guestPlayerEntity, delta);
+        enemySystem.updateEnemies(levelManager, hostPlayerEntity, guestPlayerEntity, delta, new GameRoomEnemySystem.EventSink() {
+            @Override
+            public void sendSound(NetMessages.SoundType type, float x, float y) {
+                sendSoundEvent(type, x, y);
+            }
+
+            @Override
+            public void sendEcho(float x, float y, float radius, Color color) {
+                sendEchoEvent(x, y, radius, color);
+            }
+
+            @Override
+            public void sendEnemyScreamPulse(float x, float y, float radius, Color color) {
+                eventHub().sendEnemyScreamPulse(x, y, radius, color);
+            }
+        });
 
         GameRoomReviveSystem.Timers timers = reviveSystem.update(
             delta,
@@ -586,7 +601,22 @@ public class GameRoom {
         levelManager.update(delta);
         stoneManager.update(delta);
 
-        enemySystem.updateSoloEnemies(levelManager, guestPlayerEntity, delta);
+        enemySystem.updateSoloEnemies(levelManager, guestPlayerEntity, delta, new GameRoomEnemySystem.EventSink() {
+            @Override
+            public void sendSound(NetMessages.SoundType type, float x, float y) {
+                sendSoundEvent(type, x, y);
+            }
+
+            @Override
+            public void sendEcho(float x, float y, float radius, Color color) {
+                sendEchoEvent(x, y, radius, color);
+            }
+
+            @Override
+            public void sendEnemyScreamPulse(float x, float y, float radius, Color color) {
+                eventHub().sendEnemyScreamPulse(x, y, radius, color);
+            }
+        });
 
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
@@ -658,6 +688,11 @@ public class GameRoom {
             @Override
             public void sendEcho(float x, float y, float radius, Color color) {
                 sendEchoEvent(x, y, radius, color);
+            }
+
+            @Override
+            public void sendEnemyScreamPulse(float x, float y, float radius, Color color) {
+                eventHub().sendEnemyScreamPulse(x, y, radius, color);
             }
         });
     }

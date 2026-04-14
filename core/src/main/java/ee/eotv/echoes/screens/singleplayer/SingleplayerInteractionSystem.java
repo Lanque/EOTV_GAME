@@ -15,17 +15,26 @@ import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.PressurePlate;
 import ee.eotv.echoes.gameplay.GameplayRules;
+import ee.eotv.echoes.managers.EnemyAudioTracker;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.ui.overlay.InteractionPromptOverlay;
 import ee.eotv.echoes.world.level.LevelManager;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.Map;
 
 public final class SingleplayerInteractionSystem {
     private static final float ANTIDOTE_APPLY_TIME = 5f;
     private static final float ANTIDOTE_CRAFT_TIME = 10f;
     private static final float ANTIDOTE_RANGE = 1.2f;
+    private static final float ENEMY_SCREAM_PULSE_RADIUS = 5.5f;
+    private static final float ENEMY_SCREAM_PULSE_VISIBILITY_DISTANCE = 10f;
+    private static final float ENEMY_SCREAM_ALERT_RADIUS = 6.5f;
+    private static final float ENEMY_SCREAM_ALERT_DURATION = 2.75f;
+    private static final float ENEMY_SCREAM_PULSE_DURATION = 5.95f;
+    private static final float ENEMY_SCREAM_PULSE_INTERVAL = 0.7f;
     private static final float KEYCARD_DOOR_HINT_RANGE = 1.5f;
     private static final String KEYCARD_DOOR_HINT_TEXT = "This door needs a keycard";
     private static final float SOFTWARE_DOOR_HINT_RANGE = 1.5f;
@@ -81,6 +90,9 @@ public final class SingleplayerInteractionSystem {
     private final float generatorRepairRange;
     private final float leverPullTime;
     private final float leverInteractRange;
+    private final EnemyAudioTracker enemyAudioTracker = new EnemyAudioTracker();
+    private final Map<Enemy, Float> activeScreamPulseTimers = new IdentityHashMap<>();
+    private final Map<Enemy, Float> activeScreamPulseIntervals = new IdentityHashMap<>();
     private float antidoteHoldTimer = 0f;
 
     public SingleplayerInteractionSystem(LevelManager levelManager, Player player, SoundManager soundManager,
@@ -328,6 +340,101 @@ public final class SingleplayerInteractionSystem {
             }
             enemy.update(player, delta);
         }
+        updateScreamPulses(delta);
+        enemyAudioTracker.update(levelManager.getEnemies(), delta, new EnemyAudioTracker.Sink() {
+            @Override
+            public void onGrowl(Enemy enemy) {
+                float x = enemy.getPosition().x;
+                float y = enemy.getPosition().y;
+                boolean occluded = isOccludedFromPlayer(x, y);
+                soundManager.playEnemyGrowlAt(
+                    x,
+                    y,
+                    player.getPosition().x,
+                    player.getPosition().y,
+                    occluded ? 0.07f : 0.16f,
+                    occluded ? 4f : 7f
+                );
+            }
+
+            @Override
+            public void onReact(Enemy enemy) {
+                float x = enemy.getPosition().x;
+                float y = enemy.getPosition().y;
+                boolean occluded = isOccludedFromPlayer(x, y);
+                soundManager.playEnemyScreamAt(
+                    x,
+                    y,
+                    player.getPosition().x,
+                    player.getPosition().y,
+                    occluded ? 0.24f : 0.62f,
+                    occluded ? 6.5f : 10f
+                );
+                triggerScreamPulse(enemy, x, y);
+                levelManager.alertEnemiesSilently(x, y, ENEMY_SCREAM_ALERT_RADIUS, ENEMY_SCREAM_ALERT_DURATION, enemy);
+            }
+        });
+    }
+
+    private void updateScreamPulses(float delta) {
+        if (activeScreamPulseTimers.isEmpty()) {
+            return;
+        }
+        Iterator<Map.Entry<Enemy, Float>> iterator = activeScreamPulseTimers.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<Enemy, Float> entry = iterator.next();
+            Enemy enemy = entry.getKey();
+            if (enemy == null || !enemy.isActive()) {
+                iterator.remove();
+                activeScreamPulseIntervals.remove(enemy);
+                continue;
+            }
+
+            float remaining = entry.getValue() - Math.max(0f, delta);
+            float interval = activeScreamPulseIntervals.getOrDefault(enemy, 0f) - Math.max(0f, delta);
+            if (interval <= 0f) {
+                float x = enemy.getPosition().x;
+                float y = enemy.getPosition().y;
+                if (shouldRenderEnemyScreamPulse(x, y)) {
+                    levelManager.addEcho(x, y, ENEMY_SCREAM_PULSE_RADIUS, new Color(0.95f, 0.18f, 0.18f, 0.85f));
+                }
+                interval += ENEMY_SCREAM_PULSE_INTERVAL;
+            }
+
+            if (remaining <= 0f) {
+                iterator.remove();
+                activeScreamPulseIntervals.remove(enemy);
+            } else {
+                entry.setValue(remaining);
+                activeScreamPulseIntervals.put(enemy, interval);
+            }
+        }
+    }
+
+    private void triggerScreamPulse(Enemy enemy, float x, float y) {
+        if (enemy == null) {
+            return;
+        }
+        activeScreamPulseTimers.put(enemy, ENEMY_SCREAM_PULSE_DURATION);
+        activeScreamPulseIntervals.put(enemy, ENEMY_SCREAM_PULSE_INTERVAL);
+        if (shouldRenderEnemyScreamPulse(x, y)) {
+            levelManager.addEcho(x, y, ENEMY_SCREAM_PULSE_RADIUS, new Color(0.95f, 0.18f, 0.18f, 0.85f));
+        }
+    }
+
+    private boolean isOccludedFromPlayer(float x, float y) {
+        return !levelManager.isNavigationLineClear(new Vector2(x, y), player.getPosition(), 0.2f);
+    }
+
+    private boolean shouldRenderEnemyScreamPulse(float x, float y) {
+        if (player == null || levelManager == null) {
+            return false;
+        }
+        if (player.getPosition().dst2(x, y)
+            > ENEMY_SCREAM_PULSE_VISIBILITY_DISTANCE * ENEMY_SCREAM_PULSE_VISIBILITY_DISTANCE) {
+            return false;
+        }
+        return !isOccludedFromPlayer(x, y);
     }
 
     private void updateCollectibles() {
