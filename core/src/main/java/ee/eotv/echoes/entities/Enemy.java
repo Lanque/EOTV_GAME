@@ -65,6 +65,7 @@ public class Enemy {
     protected boolean stunned = false;
     protected float stunTimer = 0f;
     protected static final float STUN_DURATION = 4f;
+    protected static final float STONE_HIT_RADIUS = 0.48f;
 
     private float drawOffsetX = 0f;
     private float drawOffsetY = 0.1f;
@@ -149,6 +150,7 @@ public class Enemy {
 
     public void stun() {
         stunned = true;
+        body.setUserData("ENEMY_STUNNED");
         stunTimer = STUN_DURATION;
         forceReturnToPatrol();
         body.setLinearVelocity(0, 0);
@@ -156,6 +158,19 @@ public class Enemy {
 
     public boolean isStunned() {
         return stunned;
+    }
+
+    public float getStoneHitRadius() {
+        return STONE_HIT_RADIUS;
+    }
+
+    public void setNetworkStunned(boolean value) {
+        stunned = value;
+        stunTimer = value ? STUN_DURATION : 0f;
+        body.setUserData(value ? "ENEMY_STUNNED" : "ENEMY");
+        if (value) {
+            body.setLinearVelocity(0, 0);
+        }
     }
 
     public void update(Player primaryPlayer, Player secondaryPlayer, float delta) {
@@ -169,6 +184,7 @@ public class Enemy {
             if (stunTimer <= 0f) {
                 stunned = false;
                 stunTimer = 0f;
+                body.setUserData("ENEMY");
             } else {
                 body.setLinearVelocity(0, 0);
                 return; // Skip all AI while stunned

@@ -492,12 +492,11 @@ public final class MultiplayerClientEffectsSystem {
     }
 
     private boolean isEnemyImpact(float x, float y, LevelManager levelManager) {
-        final float hitRadius = 0.8f;
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) {
                 continue;
             }
-            if (enemy.getPosition().dst(x, y) <= hitRadius) {
+            if (enemy.getPosition().dst(x, y) <= enemy.getStoneHitRadius()) {
                 return true;
             }
         }

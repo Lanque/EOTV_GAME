@@ -82,7 +82,7 @@ public final class GameRoomEnemySystem {
     boolean isDangerousEnemy(Enemy enemy) {
         return enemy != null
             && enemy.isActive()
-            && (!(enemy instanceof LabEnemy) || !((LabEnemy) enemy).isStunned());
+            && !enemy.isStunned();
     }
 
     private void emitEnemyAudio(LevelManager levelManager, float delta, EventSink eventSink) {

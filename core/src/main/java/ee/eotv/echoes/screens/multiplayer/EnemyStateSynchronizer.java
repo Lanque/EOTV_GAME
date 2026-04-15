@@ -44,6 +44,8 @@ public class EnemyStateSynchronizer {
             enemy.setNetworkState(x, y, vx, vy, currentEnemyState.facingRight, currentEnemyState.active);
             if (enemy instanceof LabEnemy && currentEnemyState.isLabEnemy) {
                 ((LabEnemy) enemy).setNetworkStunned(currentEnemyState.stunned);
+            } else {
+                enemy.setNetworkStunned(currentEnemyState.stunned);
             }
         }
     }

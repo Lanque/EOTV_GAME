@@ -10,6 +10,7 @@ import com.badlogic.gdx.physics.box2d.World;
 import ee.eotv.echoes.util.GameLog;
 
 public class LabEnemy extends Enemy {
+    private static final float LAB_STONE_HIT_RADIUS = 0.62f;
 
     private boolean stunned = false;
     private float stunTimer = 0f;
@@ -169,6 +170,8 @@ public class LabEnemy extends Enemy {
     // -------------------------------------------------------------------------
     public boolean isStunned() { return stunned; }
     public boolean isDead()    { return dead; }
+    @Override
+    public float getStoneHitRadius() { return LAB_STONE_HIT_RADIUS; }
     public static float getDrawWidth() { return drawWidth; }
     public static float getDrawHeight() { return drawHeight; }
     public static float getDrawOffsetY() { return drawOffsetY; }
