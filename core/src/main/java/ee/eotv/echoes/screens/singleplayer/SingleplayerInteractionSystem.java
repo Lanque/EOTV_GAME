@@ -662,7 +662,6 @@ public final class SingleplayerInteractionSystem {
     private void handleExitOverlap() {
         if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null
             && levelManager.getExitZone().overlapsPlayer(player)) {
-            levelManager.getExitZone().constrainPlayer(player);
             exitHandler.onExitReached();
         }
     }

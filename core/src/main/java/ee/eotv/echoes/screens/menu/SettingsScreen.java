@@ -79,12 +79,12 @@ public class SettingsScreen implements Screen {
 
     private void createUi() {
         skin = UiSkinFactory.createOverlaySkin(18, true);
+        UiSkinFactory.addTitleFont(skin, 44);
 
         Table root = new Table();
         root.setFillParent(true);
 
-        Label title = new Label("SETTINGS", new Label.LabelStyle(skin.getFont("default"), Color.CYAN));
-        title.setFontScale(2.0f);
+        Label title = new Label("SETTINGS", new Label.LabelStyle(skin.getFont("title"), Color.CYAN));
 
         generalTabBtn = new TextButton("GENERAL", skin);
         generalTabBtn.addListener(new ClickListener() {
@@ -120,12 +120,12 @@ public class SettingsScreen implements Screen {
             }
         });
 
-        root.add(title).colspan(4).padBottom(20).row();
+        root.add(title).colspan(4).padBottom(12).row();
         root.add(generalTabBtn).width(170).height(42).pad(6);
         root.add(keybindsTabBtn).width(170).height(42).pad(6).colspan(3).row();
-        root.add(contentScrollPane).colspan(4).width(760).height(420).padTop(12).row();
-        root.add(actionBarTable).colspan(4).padTop(12).row();
-        root.add(backBtn).colspan(4).width(220).height(50).padTop(16);
+        root.add(contentScrollPane).colspan(4).width(760).height(360).padTop(10).row();
+        root.add(actionBarTable).colspan(4).padTop(8).row();
+        root.add(backBtn).colspan(4).width(220).height(50).padTop(12);
 
         stage.addActor(root);
         stage.setScrollFocus(contentScrollPane);

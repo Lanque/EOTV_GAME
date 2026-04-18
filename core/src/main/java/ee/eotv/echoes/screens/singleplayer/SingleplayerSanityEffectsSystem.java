@@ -29,12 +29,14 @@ public final class SingleplayerSanityEffectsSystem {
     }
 
     public void update(float delta) {
+        boolean inSafeZone = levelManager.isInSafeZone(player.getPosition().x, player.getPosition().y);
         SanitySystem.Context context = new SanitySystem.Context()
             .setHasTeammate(false)
-            .setInDarkness(!player.isLightOn())
+            .setInDarkness(!player.isLightOn() && !inSafeZone)
             .setNearTeammate(false)
             .setTeammateLightOn(false)
-            .setInSafeZone(levelManager.isInSafeZone(player.getPosition().x, player.getPosition().y));
+            .setInSafeZone(inSafeZone)
+            .setUnderThreat(levelManager.isPlayerUnderThreat(player));
         SanitySystem.Outcome outcome = sanitySystem.update(player, delta, context);
 
         sanityHint.setState(context.isInDarkness(), false, false, false, context.isInSafeZone());

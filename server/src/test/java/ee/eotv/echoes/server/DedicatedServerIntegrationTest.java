@@ -17,6 +17,7 @@ import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static org.junit.Assert.assertEquals;
@@ -162,6 +163,97 @@ public class DedicatedServerIntegrationTest {
         }
     }
 
+    @Test
+    public void rejoiningFlashlightDoesNotCreateTwoFlashlights() throws Exception {
+        NetworkClient host = new NetworkClient();
+        NetworkClient guest = new NetworkClient();
+        NetworkClient rejoinedHost = new NetworkClient();
+        try {
+            host.connect("127.0.0.1");
+            host.createLobby(Player.Role.FLASHLIGHT, ROOM_ID, false, null);
+            NetMessages.LobbyJoinedResponse created = waitForLobbyResponse(host);
+            assertTrue(created.success);
+
+            guest.connect("127.0.0.1");
+            guest.joinLobby(ROOM_ID, Player.Role.STONES);
+            NetMessages.LobbyJoinedResponse joined = waitForLobbyResponse(guest);
+            assertTrue(joined.success);
+            waitForStartGame(host);
+            waitForStartGame(guest);
+
+            host.stop();
+            Thread.sleep(300L);
+
+            NetMessages.WorldState soloState = waitForWorldState(guest, state -> {
+                NetMessages.PlayerState hostState = findPlayerState(state, 1);
+                NetMessages.PlayerState guestState = findPlayerState(state, 2);
+                return hostState == null && guestState != null && guestState.role == NetMessages.Role.STONES;
+            });
+            assertNotNull(soloState);
+
+            rejoinedHost.connect("127.0.0.1");
+            rejoinedHost.joinLobby(ROOM_ID, Player.Role.FLASHLIGHT);
+            NetMessages.LobbyJoinedResponse rejoined = waitForLobbyResponse(rejoinedHost);
+            assertTrue(rejoined.success);
+            NetMessages.StartGame restarted = waitForStartGame(rejoinedHost);
+            assertEquals(1, restarted.playerId);
+            assertEquals(NetMessages.Role.FLASHLIGHT, restarted.role);
+
+            NetMessages.WorldState reunitedState = waitForWorldState(guest, state -> {
+                NetMessages.PlayerState hostState = findPlayerState(state, 1);
+                NetMessages.PlayerState guestState = findPlayerState(state, 2);
+                return hostState != null
+                    && guestState != null
+                    && hostState.role == NetMessages.Role.FLASHLIGHT
+                    && guestState.role == NetMessages.Role.STONES;
+            });
+            assertNotNull(reunitedState);
+        } finally {
+            host.stop();
+            guest.stop();
+            rejoinedHost.stop();
+        }
+    }
+
+    @Test
+    public void soloPlayerCanSwitchRoleWithoutCreatingNewLobby() throws Exception {
+        NetworkClient host = new NetworkClient();
+        NetworkClient guest = new NetworkClient();
+        try {
+            host.connect("127.0.0.1");
+            host.createLobby(Player.Role.FLASHLIGHT, ROOM_ID, false, null);
+            NetMessages.LobbyJoinedResponse created = waitForLobbyResponse(host);
+            assertTrue(created.success);
+
+            guest.connect("127.0.0.1");
+            guest.joinLobby(ROOM_ID, Player.Role.STONES);
+            NetMessages.LobbyJoinedResponse joined = waitForLobbyResponse(guest);
+            assertTrue(joined.success);
+            waitForStartGame(host);
+            waitForStartGame(guest);
+
+            host.stop();
+            Thread.sleep(300L);
+
+            waitForWorldState(guest, state -> {
+                NetMessages.PlayerState guestState = findPlayerState(state, 2);
+                return findPlayerState(state, 1) == null
+                    && guestState != null
+                    && guestState.role == NetMessages.Role.STONES;
+            });
+
+            guest.sendSwitchRoleRequest(Player.Role.FLASHLIGHT);
+            NetMessages.WorldState switchedState = waitForWorldState(guest, state -> {
+                NetMessages.PlayerState guestState = findPlayerState(state, 2);
+                return guestState != null && guestState.role == NetMessages.Role.FLASHLIGHT;
+            });
+            assertNotNull(switchedState);
+        } finally {
+            host.stop();
+            guest.stop();
+        }
+    }
+
     private static NetMessages.LobbyJoinedResponse waitForLobbyResponse(NetworkClient client) throws Exception {
         long deadline = System.currentTimeMillis() + 5000L;
         while (System.currentTimeMillis() < deadline) {
@@ -190,6 +282,49 @@ public class DedicatedServerIntegrationTest {
             Thread.sleep(50L);
         }
         throw new IOException("Timed out waiting for persistence response.");
+    }
+
+    private static NetMessages.StartGame waitForStartGame(NetworkClient client) throws Exception {
+        long deadline = System.currentTimeMillis() + 5000L;
+        while (System.currentTimeMillis() < deadline) {
+            NetMessages.StartGame startGame = client.getStartGame();
+            if (startGame != null) {
+                return startGame;
+            }
+            if (client.isDisconnected()) {
+                throw new IOException("Client disconnected before start game.");
+            }
+            Thread.sleep(50L);
+        }
+        throw new IOException("Timed out waiting for start game.");
+    }
+
+    private static NetMessages.WorldState waitForWorldState(NetworkClient client,
+                                                            Predicate<NetMessages.WorldState> predicate) throws Exception {
+        long deadline = System.currentTimeMillis() + 5000L;
+        while (System.currentTimeMillis() < deadline) {
+            NetMessages.WorldState state = client.getLatestWorldState();
+            if (state != null && predicate.test(state)) {
+                return state;
+            }
+            if (client.isDisconnected()) {
+                throw new IOException("Client disconnected before world state.");
+            }
+            Thread.sleep(50L);
+        }
+        throw new IOException("Timed out waiting for world state.");
+    }
+
+    private static NetMessages.PlayerState findPlayerState(NetMessages.WorldState state, int playerId) {
+        if (state == null || state.players == null) {
+            return null;
+        }
+        for (NetMessages.PlayerState playerState : state.players) {
+            if (playerState != null && playerState.id == playerId) {
+                return playerState;
+            }
+        }
+        return null;
     }
 
     private static void assertEqualsTrimmed(String expected, String actual) {

@@ -7,12 +7,13 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 public class SanitySystem {
-    private static final float SANITY_DARKNESS_DECAY = 6.0f;
-    private static final float SANITY_ISOLATION_DECAY = 4.0f;
-    private static final float SANITY_LIGHT_REGEN = 3.5f;
-    private static final float SANITY_SAFEZONE_REGEN = 10.0f;
-    private static final float SANITY_TEAM_REGEN = 2.6f;
-    private static final float SANITY_TEAM_LIGHT_BONUS_REGEN = 3.8f;
+    private static final float SANITY_DARKNESS_DECAY = 1.35f;
+    private static final float SANITY_ISOLATION_DECAY = 0.85f;
+    private static final float SANITY_LIGHT_REGEN = 0.35f;
+    private static final float SANITY_SAFEZONE_REGEN = 4.8f;
+    private static final float SANITY_TEAM_REGEN = 1.4f;
+    private static final float SANITY_TEAM_LIGHT_BONUS_REGEN = 1.6f;
+    private static final float SANITY_THREAT_DECAY = 4.25f;
 
     public static final class Context {
         private boolean hasTeammate;
@@ -20,6 +21,7 @@ public class SanitySystem {
         private boolean nearTeammate;
         private boolean teammateLightOn;
         private boolean inSafeZone;
+        private boolean underThreat;
 
         public boolean hasTeammate() {
             return hasTeammate;
@@ -63,6 +65,15 @@ public class SanitySystem {
 
         public Context setInSafeZone(boolean inSafeZone) {
             this.inSafeZone = inSafeZone;
+            return this;
+        }
+
+        public boolean isUnderThreat() {
+            return underThreat;
+        }
+
+        public Context setUnderThreat(boolean underThreat) {
+            this.underThreat = underThreat;
             return this;
         }
     }
@@ -119,6 +130,9 @@ public class SanitySystem {
             if (context.isInDarkness()) sanityDelta -= SANITY_DARKNESS_DECAY;
             if (context.hasTeammate() && !context.isNearTeammate()) sanityDelta -= SANITY_ISOLATION_DECAY;
             if (player.isLightOn() && player.canUseFlashlight()) sanityDelta += SANITY_LIGHT_REGEN;
+        }
+        if (context.isUnderThreat()) {
+            sanityDelta -= SANITY_THREAT_DECAY;
         }
         player.setSanity(player.getSanity() + sanityDelta * delta);
         return buildOutcome(player, rs, delta, true);

@@ -339,7 +339,6 @@ public class GameScreen implements Screen {
     private void handleExitOverlap() {
         if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null
             && levelManager.getExitZone().overlapsPlayer(player)) {
-            levelManager.getExitZone().constrainPlayer(player);
             handleExitReached();
         }
     }
@@ -474,12 +473,12 @@ public class GameScreen implements Screen {
             return;
         }
         player.setAmmo(previousPlayer.getAmmo());
-        player.setHasKeycard(previousPlayer.hasKeycard());
         player.setStamina(previousPlayer.getStamina());
         player.setSanity(previousPlayer.getSanity());
         player.setFlashlightCharge(previousPlayer.getFlashlightCharge());
         player.setLightOn(previousPlayer.isLightOn());
         player.setInfiniteFlashlight(previousPlayer.isInfiniteFlashlight());
+        player.setGodMode(previousPlayer.isGodMode());
     }
 
     private void saveProgress() {

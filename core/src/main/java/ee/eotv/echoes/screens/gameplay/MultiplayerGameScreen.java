@@ -31,9 +31,10 @@ import ee.eotv.echoes.world.level.LevelManager;
 public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSystem.Callbacks {
     private final Main game;
     private final NetworkClient client;
-    private final Player.Role localRole;
+    private final Player.Role initialLocalRole;
     private final int localPlayerId;
     private final int remotePlayerId;
+    private final int lobbyId;
 
     private LevelManager levelManager;
     private WorldRenderer worldRenderer;
@@ -67,11 +68,13 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
     private boolean wasLocalPlayerDowned = false;
     private boolean wasEndState = false;
 
-    public MultiplayerGameScreen(Main game, NetworkClient client, NetMessages.StartGame startGame, String restoreCode) {
+    public MultiplayerGameScreen(Main game, NetworkClient client, NetMessages.StartGame startGame,
+                                 String restoreCode, int lobbyId) {
         this.game = game;
         this.client = client;
         this.restoreCode = restoreCode == null ? "" : restoreCode.trim();
-        this.localRole = Player.fromNetRole(startGame.role);
+        this.lobbyId = lobbyId;
+        this.initialLocalRole = Player.fromNetRole(startGame.role);
         this.localPlayerId = startGame.playerId;
         this.remotePlayerId = startGame.playerId == 1 ? 2 : 1;
         this.clientEffectsSystem = new MultiplayerClientEffectsSystem(
@@ -134,6 +137,28 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
             }
 
             @Override
+            public void onSwitchRole() {
+                if (client == null || localPlayer == null) {
+                    return;
+                }
+                if (worldStateApplier.hasPlayerState(remotePlayerId)) {
+                    ui.setPauseStatus("Role switch is only available while solo in the lobby.", false);
+                    return;
+                }
+                Player.Role desiredRole =
+                    localPlayer.getRole() == Player.Role.STONES ? Player.Role.FLASHLIGHT : Player.Role.STONES;
+                client.sendSwitchRoleRequest(desiredRole);
+                ui.setPauseStatus("Role switch requested.", true);
+            }
+
+            @Override
+            public void onRespawn() {
+                if (client != null) {
+                    client.sendRestartLevelRequest();
+                }
+            }
+
+            @Override
             public void onRestart() {
                 soundManager.stopAllAudio();
                 if (client != null) {
@@ -160,13 +185,13 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
             public void onDeveloperAction(DeveloperMenuOverlay.Action action) {
                 handleDeveloperAction(action);
             }
-        }, INTRO_PAGE_COUNT, introAutoHideSeconds, localPlayerId == 1 ? this.restoreCode : "");
+        }, INTRO_PAGE_COUNT, introAutoHideSeconds, localPlayerId == 1 ? this.restoreCode : "", lobbyId);
 
         Vector2 hostStart = new Vector2(2, 25);
         Vector2 clientStart = new Vector2(4, 25);
 
-        Player.Role hostRole = (localPlayerId == 1) ? localRole : oppositeRole(localRole);
-        Player.Role clientRole = (localPlayerId == 2) ? localRole : oppositeRole(localRole);
+        Player.Role hostRole = (localPlayerId == 1) ? initialLocalRole : oppositeRole(initialLocalRole);
+        Player.Role clientRole = (localPlayerId == 2) ? initialLocalRole : oppositeRole(initialLocalRole);
 
         hostPlayer = new Player(levelManager.getWorld(), levelManager.getRayHandler(), hostStart.x, hostStart.y);
         clientPlayer = new Player(levelManager.getWorld(), levelManager.getRayHandler(), clientStart.x, clientStart.y);
@@ -198,12 +223,15 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
     private void updateActiveGameplay(float delta) {
         ui.processPersistenceResponses(client);
         boolean allowInput = !ui.getMissionBrief().isVisible() && !ui.getMissionBrief().isInputBlocked();
-        if (!isGameOver && !isVictory && !isPaused) {
-            if (!ui.isDeveloperMenuVisible()) {
-                Gdx.input.setInputProcessor(null);
-            }
-            updateClient(delta, allowInput, ui.isDeveloperMenuVisible());
+        if (!isPaused && !ui.isDeveloperMenuVisible() && !isGameOver && !isVictory) {
+            Gdx.input.setInputProcessor(null);
         }
+        updateClient(
+            delta,
+            allowInput && !isPaused && !isGameOver && !isVictory,
+            ui.isDeveloperMenuVisible() || isPaused || isGameOver || isVictory
+        );
+        updateSessionInfo();
         if ((isGameOver || isVictory) && ui.isDeveloperMenuVisible()) {
             ui.setDeveloperMenuVisible(false);
             refreshInputProcessor();
@@ -322,6 +350,8 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
 
     private void rebuildLevel(int levelIndex) {
         soundManager.resetWorldAudioState();
+        Player.Role nextLocalRole = localPlayer == null ? Player.Role.FLASHLIGHT : localPlayer.getRole();
+        Player.Role nextRemoteRole = remotePlayer == null ? oppositeRole(nextLocalRole) : remotePlayer.getRole();
         if (localPlayer != null) {
             localPlayer.dispose();
         }
@@ -342,11 +372,10 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
         float localX = localPlayerId == 1 ? spawn.x : spawn.x + 1.5f;
         float remoteX = localPlayerId == 1 ? spawn.x + 1.5f : spawn.x;
 
-        Player.Role remoteRole = oppositeRole(localRole);
         localPlayer = new Player(levelManager.getWorld(), levelManager.getRayHandler(), localX, spawn.y);
-        localPlayer.setRole(localRole);
+        localPlayer.setRole(nextLocalRole);
         remotePlayer = new Player(levelManager.getWorld(), levelManager.getRayHandler(), remoteX, spawn.y);
-        remotePlayer.setRole(remoteRole);
+        remotePlayer.setRole(nextRemoteRole);
 
         if (localPlayerId == 1) {
             hostPlayer = localPlayer;
@@ -436,6 +465,21 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
 
     private void refreshInputProcessor() {
         ui.refreshInputProcessor(isPaused, isGameOver, isVictory);
+    }
+
+    private void updateSessionInfo() {
+        String info = lobbyId > 0 ? "Lobby ID: " + lobbyId : "";
+        if (localPlayer != null) {
+            info += (info.isEmpty() ? "" : "  |  ") + "Role: " + localPlayer.getRole().name();
+        }
+        ui.setSessionInfo(info);
+
+        boolean partnerConnected = worldStateApplier.hasPlayerState(remotePlayerId);
+        if (partnerConnected) {
+            ui.setSessionAlert("", false);
+            return;
+        }
+        ui.setSessionAlert("Partner disconnected. Lobby stays open for rejoin.", true);
     }
 
     private void handleDeveloperAction(DeveloperMenuOverlay.Action action) {

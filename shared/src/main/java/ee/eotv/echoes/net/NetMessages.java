@@ -80,6 +80,13 @@ public class NetMessages {
     public static class LeaveLobbyRequest {
     }
 
+    public static class SwitchRoleRequest {
+        public Role desiredRole;
+    }
+
+    public static class RestartLevelRequest {
+    }
+
     public static class LobbyJoinedResponse {
         public boolean success;
         public int lobbyId;

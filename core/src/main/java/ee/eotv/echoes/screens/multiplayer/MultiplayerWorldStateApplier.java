@@ -64,6 +64,10 @@ public class MultiplayerWorldStateApplier {
         return currentState;
     }
 
+    public boolean hasPlayerState(int playerId) {
+        return findPlayerState(currentState, playerId) != null;
+    }
+
     private void updateStateBuffer(NetworkClient client) {
         NetMessages.WorldState latestState = client.getLatestWorldState();
         if (latestState != null && (currentState == null || latestState.tick != currentState.tick)) {
@@ -214,7 +218,7 @@ public class MultiplayerWorldStateApplier {
                     continue;
                 }
                 if (itemDelta.removed) {
-                    removeTrackedItem(levelManager, itemDelta.id);
+                    removeTrackedItem(levelManager, itemDelta.id, itemDelta.type, itemDelta.x, itemDelta.y);
                 } else {
                     spawnTrackedItem(levelManager, itemDelta.id, itemDelta.type, itemDelta.x, itemDelta.y);
                 }
@@ -308,7 +312,7 @@ public class MultiplayerWorldStateApplier {
     }
 
     private void spawnTrackedItem(LevelManager levelManager, int itemId, NetMessages.ItemType itemType, float x, float y) {
-        removeTrackedItem(levelManager, itemId);
+        removeTrackedItem(levelManager, itemId, itemType, x, y);
         levelManager.spawnItem(Item.fromNetType(itemType), x, y);
         int lastIndex = levelManager.getItems().size() - 1;
         if (lastIndex >= 0) {
@@ -316,10 +320,28 @@ public class MultiplayerWorldStateApplier {
         }
     }
 
-    private void removeTrackedItem(LevelManager levelManager, int itemId) {
+    private void removeTrackedItem(LevelManager levelManager, int itemId,
+                                   NetMessages.ItemType itemType, float x, float y) {
         Item existingItem = networkItemsById.remove(itemId);
         if (existingItem != null) {
             levelManager.getItems().remove(existingItem);
+            return;
+        }
+        if (itemType == null) {
+            return;
+        }
+        Item.Type fallbackType = Item.fromNetType(itemType);
+        for (int i = 0; i < levelManager.getItems().size(); i++) {
+            Item candidate = levelManager.getItems().get(i);
+            if (candidate == null || candidate.getType() != fallbackType) {
+                continue;
+            }
+            if (Math.abs(candidate.getPosition().x - x) > POSITION_MATCH_EPSILON
+                || Math.abs(candidate.getPosition().y - y) > POSITION_MATCH_EPSILON) {
+                continue;
+            }
+            levelManager.getItems().remove(i);
+            return;
         }
     }
 

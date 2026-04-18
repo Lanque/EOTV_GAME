@@ -17,19 +17,27 @@ public final class UiFontFactory {
      * Creates a UI font with oversampling and sane fallback behavior.
      */
     public static BitmapFont createUiFont(int size) {
+        return createUiFont(size, size * 2);
+    }
+
+    /**
+     * Creates a UI font with fixed visual size and caller-controlled raster size.
+     * This keeps layout stable while allowing sharper text on larger displays.
+     */
+    public static BitmapFont createUiFont(int visualSize, int rasterSize) {
         int oversample = 2;
-        int rasterSize = size * oversample;
+        int resolvedRasterSize = Math.max(visualSize, rasterSize) * oversample;
 
         String[] assetCandidates = {"fonts/Inter-Regular.ttf", "fonts/Roboto-Regular.ttf", "fonts/NotoSans-Regular.ttf"};
         for (String path : assetCandidates) {
             FileHandle file = Gdx.files.internal(path);
             if (file.exists()) {
-                return generateFont(file, rasterSize, size);
+                return generateFont(file, resolvedRasterSize, visualSize);
             }
         }
         FileHandle windowsSegoe = Gdx.files.absolute("C:/Windows/Fonts/segoeui.ttf");
         if (windowsSegoe.exists()) {
-            return generateFont(windowsSegoe, rasterSize, size);
+            return generateFont(windowsSegoe, resolvedRasterSize, visualSize);
         }
 
         BitmapFont fallback = new BitmapFont();

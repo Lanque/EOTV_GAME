@@ -14,6 +14,7 @@ import com.badlogic.gdx.utils.Array;
 import box2dLight.PointLight;
 import box2dLight.RayHandler;
 import ee.eotv.echoes.entities.*;
+import ee.eotv.echoes.config.GameConfig;
 import ee.eotv.echoes.world.path.GridPathfinder;
 import ee.eotv.echoes.util.GameLog;
 import ee.eotv.echoes.world.io.LevelPersistenceApplier;
@@ -22,6 +23,8 @@ import ee.eotv.echoes.world.io.ServerMapLoader;
 import ee.eotv.echoes.world.physics.WorldContactListener;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 public class LevelManager {
     private static final String LOG_SOURCE = "LevelManager";
@@ -31,6 +34,9 @@ public class LevelManager {
         GameLevelRegistry.getAssetPath(GameLevelRegistry.getFirstLevelIndex());
     private static final String DEFAULT_FILE_MAP_PATH =
         GameLevelRegistry.getFilePath(GameLevelRegistry.getFirstLevelIndex());
+    private static final float GENERATOR_COMFORT_RADIUS = 4.75f;
+    private static final int GENERATOR_LIGHT_RAYS = 48;
+    private static final Color GENERATOR_LIGHT_COLOR = new Color(0.78f, 0.96f, 0.72f, 0.82f);
 
     private World world;
     private RayHandler rayHandler;
@@ -62,6 +68,7 @@ public class LevelManager {
     private ArrayList<Door> plateDoors = new ArrayList<>();
     private ArrayList<float[]> plateDoorMarkers = new ArrayList<>();
     private ArrayList<Rectangle> sanitySafeZones = new ArrayList<>();
+    private final Map<Generator, PointLight> repairedGeneratorLights = new IdentityHashMap<>();
     private final ArrayList<Vector2> ventilationSources = new ArrayList<>();
     private final ArrayList<Vector2> waterDropSources = new ArrayList<>();
     private final ArrayList<Vector2> waterPipeSources = new ArrayList<>();
@@ -262,7 +269,7 @@ public class LevelManager {
         for (Rectangle r : sanitySafeZones) {
             if (r.contains(x, y)) return true;
         }
-        return false;
+        return isWithinGeneratorComfortZone(x, y);
     }
 
     public void spawnItem(Item.Type type, float x, float y) {
@@ -524,6 +531,7 @@ public class LevelManager {
             world.step(FIXED_STEP, 6, 2);
             physicsAccumulator -= FIXED_STEP;
         }
+        updateGeneratorComfortLights();
         if (rayHandler != null) {
             echoSystem.update(delta, activeEchoes, activeEchoTimers, activeEchoBaseAlphas,
                 stoneEchoes, stoneEchoTimers, stoneEchoBaseAlphas);
@@ -531,6 +539,12 @@ public class LevelManager {
     }
 
     public void dispose() {
+        for (PointLight pointLight : repairedGeneratorLights.values()) {
+            if (pointLight != null) {
+                pointLight.remove();
+            }
+        }
+        repairedGeneratorLights.clear();
         echoSystem.dispose(activeEchoes, activeEchoTimers, activeEchoBaseAlphas,
             stoneEchoes, stoneEchoTimers, stoneEchoBaseAlphas, enemies);
 
@@ -703,6 +717,82 @@ public class LevelManager {
         exitUnlocked = unlocked;
         if (unlocked && exitDoor != null && !exitDoor.isOpen()) {
             exitDoor.open();
+        }
+    }
+
+    public boolean isPlayerUnderThreat(Player player) {
+        if (player == null) {
+            return false;
+        }
+        Vector2 playerPosition = player.getPosition();
+        final float immediateThreatRadius = 1.6f;
+        final float chaseThreatRadius = 8f;
+        float immediateThreatRadiusSquared = immediateThreatRadius * immediateThreatRadius;
+        float chaseThreatRadiusSquared = chaseThreatRadius * chaseThreatRadius;
+        for (Enemy enemy : enemies) {
+            if (enemy == null || !enemy.isActive() || enemy.isStunned()) {
+                continue;
+            }
+            float distanceSquared = enemy.getPosition().dst2(playerPosition);
+            if (distanceSquared <= immediateThreatRadiusSquared) {
+                return true;
+            }
+            if (!enemy.isChasing() || distanceSquared > chaseThreatRadiusSquared) {
+                continue;
+            }
+            if (enemy.hasLineOfSightTo(playerPosition)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isWithinGeneratorComfortZone(float x, float y) {
+        float comfortRadiusSquared = GENERATOR_COMFORT_RADIUS * GENERATOR_COMFORT_RADIUS;
+        for (Generator generator : generators) {
+            if (generator == null || !generator.isRepaired()) {
+                continue;
+            }
+            if (generator.getPosition().dst2(x, y) <= comfortRadiusSquared) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void updateGeneratorComfortLights() {
+        if (rayHandler == null) {
+            repairedGeneratorLights.clear();
+            return;
+        }
+        for (Generator generator : generators) {
+            if (generator == null) {
+                continue;
+            }
+            PointLight light = repairedGeneratorLights.get(generator);
+            if (generator.isRepaired()) {
+                if (light == null) {
+                    light = new PointLight(
+                        rayHandler,
+                        GENERATOR_LIGHT_RAYS,
+                        GENERATOR_LIGHT_COLOR,
+                        GENERATOR_COMFORT_RADIUS,
+                        generator.getPosition().x,
+                        generator.getPosition().y
+                    );
+                    light.setSoft(true);
+                    light.setXray(false);
+                    repairedGeneratorLights.put(generator, light);
+                } else {
+                    light.setPosition(generator.getPosition().x, generator.getPosition().y);
+                    light.setDistance(GENERATOR_COMFORT_RADIUS);
+                    light.setColor(GENERATOR_LIGHT_COLOR);
+                    light.setActive(true);
+                }
+            } else if (light != null) {
+                light.remove();
+                repairedGeneratorLights.remove(generator);
+            }
         }
     }
 

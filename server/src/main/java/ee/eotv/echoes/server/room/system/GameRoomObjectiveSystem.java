@@ -160,10 +160,10 @@ public final class GameRoomObjectiveSystem {
             boolean hostInExit = levelManager.getExitZone().overlapsPlayer(hostPlayer);
             boolean guestInExit = hasGuest && levelManager.getExitZone().overlapsPlayer(guestPlayer);
             if (hostInExit && !guestInExit) {
-                levelManager.getExitZone().constrainPlayer(hostPlayer);
+                levelManager.getExitZone().blockAdvance(hostPlayer);
             }
             if (guestInExit && !hostInExit) {
-                levelManager.getExitZone().constrainPlayer(guestPlayer);
+                levelManager.getExitZone().blockAdvance(guestPlayer);
             }
             if ((hasGuest && hostInExit && guestInExit) || (!hasGuest && hostInExit)) {
                 if (GameLevelRegistry.hasNextLevel(currentLevelIndex)) {

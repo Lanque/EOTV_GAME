@@ -776,12 +776,14 @@ public final class MultiplayerClientEffectsSystem {
         boolean nearTeammate = remotePlayer == null || localPlayer.getPosition().dst(remotePlayer.getPosition()) <= 8f;
         boolean teammateLightOn = nearTeammate && remotePlayer != null && remotePlayer.isLightOn();
         boolean teamLightBonus = nearTeammate && (localPlayer.isLightOn() || teammateLightOn);
+        boolean inSafeZone = levelManager.isInSafeZone(localPlayer.getPosition().x, localPlayer.getPosition().y);
+        boolean inDarkness = !inSafeZone && !(localPlayer.isLightOn() || teammateLightOn);
         sanityHint.setState(
-            !(localPlayer.isLightOn() || teammateLightOn),
+            inDarkness,
             !nearTeammate,
             nearTeammate,
             teamLightBonus,
-            levelManager.isInSafeZone(localPlayer.getPosition().x, localPlayer.getPosition().y)
+            inSafeZone
         );
 
         if (outcome.shouldPlayHallucinationStep()) {

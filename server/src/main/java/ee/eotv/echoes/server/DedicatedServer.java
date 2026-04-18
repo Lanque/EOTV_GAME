@@ -68,6 +68,10 @@ public class DedicatedServer extends ApplicationAdapter {
                     handleJoinLobby(connection, (NetMessages.JoinLobbyRequest) object);
                 } else if (object instanceof NetMessages.LeaveLobbyRequest) {
                     handleLeaveLobby(connection);
+                } else if (object instanceof NetMessages.SwitchRoleRequest) {
+                    handleSwitchRole(connection, (NetMessages.SwitchRoleRequest) object);
+                } else if (object instanceof NetMessages.RestartLevelRequest) {
+                    handleRestartLevel(connection);
                 } else if (object instanceof NetMessages.InputState) {
                     handleInput(connection, (NetMessages.InputState) object);
                 } else if (object instanceof NetMessages.ThrowStone) {
@@ -200,6 +204,28 @@ public class DedicatedServer extends ApplicationAdapter {
         GameRoom room = rooms.get(roomId);
         if (room != null) {
             room.handleInput(connection.getID(), input);
+        }
+    }
+
+    private void handleSwitchRole(Connection connection, NetMessages.SwitchRoleRequest request) {
+        Integer roomId = playerToRoomMap.get(connection.getID());
+        if (roomId == null) {
+            return;
+        }
+        GameRoom room = rooms.get(roomId);
+        if (room != null) {
+            room.handleSwitchRole(connection.getID(), request);
+        }
+    }
+
+    private void handleRestartLevel(Connection connection) {
+        Integer roomId = playerToRoomMap.get(connection.getID());
+        if (roomId == null) {
+            return;
+        }
+        GameRoom room = rooms.get(roomId);
+        if (room != null) {
+            room.handleRestartLevel(connection.getID());
         }
     }
 

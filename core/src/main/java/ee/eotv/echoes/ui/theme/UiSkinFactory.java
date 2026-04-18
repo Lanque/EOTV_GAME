@@ -38,6 +38,18 @@ public final class UiSkinFactory {
         float alpha,
         boolean addDefaultLabelStyle
     ) {
+        return createBasicSkin(fontSize, fontSize * 2, upGray, downGray, overGray, alpha, addDefaultLabelStyle);
+    }
+
+    public static Skin createBasicSkin(
+        int visualFontSize,
+        int rasterFontSize,
+        float upGray,
+        float downGray,
+        float overGray,
+        float alpha,
+        boolean addDefaultLabelStyle
+    ) {
         Skin skin = new Skin();
         Pixmap pixmap = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
         pixmap.setColor(1, 1, 1, 1);
@@ -45,7 +57,7 @@ public final class UiSkinFactory {
         skin.add("white", new Texture(pixmap));
         pixmap.dispose();
 
-        skin.add("default", UiFontFactory.createUiFont(fontSize));
+        skin.add("default", UiFontFactory.createUiFont(visualFontSize, rasterFontSize));
         if (addDefaultLabelStyle) {
             skin.add("default", new Label.LabelStyle(skin.getFont("default"), Color.WHITE));
         }
@@ -78,6 +90,18 @@ public final class UiSkinFactory {
         return createBasicSkin(fontSize, MENU_UP_GRAY, MENU_DOWN_GRAY, MENU_OVER_GRAY, MENU_ALPHA, addDefaultLabelStyle);
     }
 
+    public static Skin createMenuSkin(int visualFontSize, int rasterFontSize, boolean addDefaultLabelStyle) {
+        return createBasicSkin(
+            visualFontSize,
+            rasterFontSize,
+            MENU_UP_GRAY,
+            MENU_DOWN_GRAY,
+            MENU_OVER_GRAY,
+            MENU_ALPHA,
+            addDefaultLabelStyle
+        );
+    }
+
     /**
      * Creates the default skin used by in-game overlays and pause menus.
      */
@@ -85,11 +109,27 @@ public final class UiSkinFactory {
         return createBasicSkin(fontSize, OVERLAY_UP_GRAY, OVERLAY_DOWN_GRAY, OVERLAY_OVER_GRAY, OVERLAY_ALPHA, addDefaultLabelStyle);
     }
 
+    public static Skin createOverlaySkin(int visualFontSize, int rasterFontSize, boolean addDefaultLabelStyle) {
+        return createBasicSkin(
+            visualFontSize,
+            rasterFontSize,
+            OVERLAY_UP_GRAY,
+            OVERLAY_DOWN_GRAY,
+            OVERLAY_OVER_GRAY,
+            OVERLAY_ALPHA,
+            addDefaultLabelStyle
+        );
+    }
+
     /**
      * Adds a named title font to an existing skin.
      */
     public static void addTitleFont(Skin skin, int fontSize) {
         skin.add("title", UiFontFactory.createUiFont(fontSize));
+    }
+
+    public static void addTitleFont(Skin skin, int visualFontSize, int rasterFontSize) {
+        skin.add("title", UiFontFactory.createUiFont(visualFontSize, rasterFontSize));
     }
 
     /**

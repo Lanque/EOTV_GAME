@@ -139,6 +139,7 @@ final class RoomPersistenceManager {
         public boolean infiniteFlashlight;
         public boolean hasSlingshot;
         public boolean hasAntidote;
+        public boolean godMode;
     }
 
     static final class WorldSnapshot {

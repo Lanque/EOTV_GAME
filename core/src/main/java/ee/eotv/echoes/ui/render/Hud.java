@@ -33,8 +33,6 @@ public class Hud implements Disposable {
     private static final float BLINK_DURATION = 3.0f;
     private static final float BLINK_SPEED = 8.0f;
     private static final float OBJECTIVE_BANNER_DURATION = 4.5f;
-    private static final int MAX_VISIBLE_STONE_ICONS = 6;
-
     private final ShapeRenderer shapeRenderer = new ShapeRenderer();
     private final SpriteBatch textBatch = new SpriteBatch();
     private final Matrix4 uiProjection = new Matrix4();
@@ -107,12 +105,10 @@ public class Hud implements Disposable {
 
         float chipY = pad;
         int ammoCount = Math.max(0, player.getAmmo());
-        int visibleStoneIcons = Math.min(ammoCount, MAX_VISIBLE_STONE_ICONS);
-        int extraStoneCount = Math.max(0, ammoCount - visibleStoneIcons);
-        float stoneChipWidth = computeStoneChipWidth(scale, visibleStoneIcons, extraStoneCount, player.hasSlingshot);
+        float stoneChipWidth = computeStoneChipWidth(scale, ammoCount, player.hasSlingshot);
         if (showStones) {
             drawChip(leftX, chipY, stoneChipWidth, chipHeight);
-            drawStoneAmmo(leftX, chipY, chipHeight, scale, visibleStoneIcons, player.hasSlingshot);
+            drawStoneAmmo(leftX, chipY, chipHeight, scale, ammoCount, player.hasSlingshot);
         }
         if (showKeycard) {
             float chipX = leftX + (showStones ? stoneChipWidth + 8f * scale : 0f);
@@ -171,9 +167,10 @@ public class Hud implements Disposable {
             drawRightText(percent(safeRatio(player.getStamina(), player.getMaxStamina())), leftX + barWidth, textY);
         }
 
-        if (showStones && extraStoneCount > 0) {
+        if (showStones && ammoCount > 0) {
             bodyFont.setColor(0.92f, 0.90f, 0.86f, 0.88f);
-            bodyFont.draw(textBatch, "+" + extraStoneCount, leftX + stoneChipWidth - 16f * scale, chipY + 17f * scale);
+            float countTextX = leftX + 10f * scale + (player.hasSlingshot ? 24f * scale : 0f) + 13f * scale;
+            bodyFont.draw(textBatch, "x" + ammoCount, countTextX, chipY + 17f * scale);
         }
 
         if (showKeycard) {
@@ -308,22 +305,19 @@ public class Hud implements Disposable {
         shapeRenderer.rect(x, y + height - 1f, width, 1f);
     }
 
-    private float computeStoneChipWidth(float scale, int visibleStoneIcons, int extraStoneCount, boolean hasSlingshot) {
-        if (visibleStoneIcons <= 0 && extraStoneCount <= 0 && !hasSlingshot) {
+    private float computeStoneChipWidth(float scale, int ammoCount, boolean hasSlingshot) {
+        if (ammoCount <= 0 && !hasSlingshot) {
             return 32f * scale;
         }
-        float iconSpacing = 10f * scale;
-        float width = 14f * scale + visibleStoneIcons * iconSpacing;
-        if (extraStoneCount > 0) {
-            width += 20f * scale;
-        }
+        int digits = Math.max(1, String.valueOf(ammoCount).length());
+        float width = 28f * scale + digits * 10f * scale;
         if (hasSlingshot) {
             width += 24f * scale; // Extra space for slingshot icon
         }
         return Math.max(32f * scale, width);
     }
 
-    private void drawStoneAmmo(float chipX, float chipY, float chipHeight, float scale, int visibleStoneIcons, boolean hasSlingshot) {
+    private void drawStoneAmmo(float chipX, float chipY, float chipHeight, float scale, int ammoCount, boolean hasSlingshot) {
         shapeRenderer.end(); // End shape rendering to draw textures
 
         // Draw slingshot icon first if player has it
@@ -343,22 +337,18 @@ public class Hud implements Disposable {
 
         shapeRenderer.begin(ShapeRenderer.ShapeType.Filled); // Resume shape rendering
 
-        if (visibleStoneIcons <= 0) {
+        if (ammoCount <= 0) {
             return;
         }
         float centerY = chipY + chipHeight * 0.5f;
-        float startX = chipX + 8f * scale + (hasSlingshot ? 22f * scale : 0f);
-        float iconSpacing = 10f * scale;
-        float radius = 2.9f * scale;
-
-        for (int i = 0; i < visibleStoneIcons; i++) {
-            float x = startX + i * iconSpacing + radius;
-            shapeRenderer.setColor(STONE_SHADOW);
-            shapeRenderer.circle(x + 0.9f * scale, centerY - 0.8f * scale, radius + 0.5f * scale, 12);
-            shapeRenderer.setColor(STONE_ICON);
-            shapeRenderer.circle(x, centerY + 0.4f * scale, radius, 12);
-            shapeRenderer.circle(x + 2.2f * scale, centerY - 1.0f * scale, radius * 0.72f, 10);
-        }
+        float centerX = chipX + 10f * scale + (hasSlingshot ? 24f * scale : 0f);
+        float radius = 4.1f * scale;
+        shapeRenderer.setColor(STONE_SHADOW);
+        shapeRenderer.circle(centerX + 0.9f * scale, centerY - 0.9f * scale, radius + 0.5f * scale, 14);
+        shapeRenderer.setColor(STONE_ICON);
+        shapeRenderer.circle(centerX, centerY + 0.2f * scale, radius, 14);
+        shapeRenderer.setColor(0.95f, 0.97f, 1f, 0.32f);
+        shapeRenderer.circle(centerX - 1.1f * scale, centerY + 1.2f * scale, radius * 0.34f, 10);
     }
 
     private void loadItemTextures() {
