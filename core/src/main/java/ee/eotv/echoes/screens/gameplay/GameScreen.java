@@ -15,6 +15,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.utils.TimeUtils;
 import com.badlogic.gdx.utils.viewport.FitViewport;
 import ee.eotv.echoes.Main;
 import ee.eotv.echoes.config.GameConfig;
@@ -97,14 +98,20 @@ public class GameScreen implements Screen {
     private float replayStatusTimer;
     private boolean wasPlayerDowned = false;
     private boolean wasEndState = false;
+    private boolean replayRecorderTransferred = false;
 
     public GameScreen(Main game, boolean loadFromSave) {
         this(game, loadFromSave, GameLevelRegistry.getFirstLevelIndex());
     }
 
     public GameScreen(Main game, boolean loadFromSave, int levelIndex) {
+        this(game, loadFromSave, levelIndex, null);
+    }
+
+    private GameScreen(Main game, boolean loadFromSave, int levelIndex, ReplayRecorder replayRecorder) {
         this.game = game;
         this.levelIndex = GameLevelRegistry.clampLevelIndex(levelIndex);
+        this.replayRecorder = replayRecorder;
 
         camera = new OrthographicCamera();
         camera.setToOrtho(false, 40, 30);
@@ -267,6 +274,7 @@ public class GameScreen implements Screen {
         }
         if (levelManager.getContactListener().isGameOver()) {
             isGameOverState = true;
+            finishReplayRecordingIfNeeded();
             gameOverTable.setVisible(true);
             Gdx.input.setInputProcessor(stage);
             return;
@@ -454,9 +462,13 @@ public class GameScreen implements Screen {
     }
 
     private void handleExitReached() {
-        finishReplayRecordingIfNeeded();
         if (GameLevelRegistry.hasNextLevel(levelIndex)) {
-            GameScreen nextScreen = new GameScreen(game, false, levelIndex + 1);
+            int nextLevelIndex = levelIndex + 1;
+            if (replayRecorder != null) {
+                replayRecorder.transitionToLevel(nextLevelIndex, levelManager, player);
+                replayRecorderTransferred = true;
+            }
+            GameScreen nextScreen = new GameScreen(game, false, nextLevelIndex, replayRecorder);
             nextScreen.applyCarryoverFrom(player);
             nextScreen.saveProgress();
             soundManager.stopAllAudio();
@@ -464,6 +476,7 @@ public class GameScreen implements Screen {
             return;
         }
         isVictory = true;
+        finishReplayRecordingIfNeeded();
         victoryTable.setVisible(true);
         Gdx.input.setInputProcessor(stage);
     }
@@ -514,7 +527,9 @@ public class GameScreen implements Screen {
 
     @Override
     public void dispose() {
-        finishReplayRecordingIfNeeded();
+        if (!replayRecorderTransferred) {
+            finishReplayRecordingIfNeeded();
+        }
         if (worldRenderer != null) worldRenderer.dispose();
         if (player != null) player.dispose();
         if (levelManager != null) levelManager.dispose();
@@ -555,8 +570,8 @@ public class GameScreen implements Screen {
         }
         ReplayData replayData = replayRecorder.finish(levelManager, player, isVictory, isGameOverState);
         replayRecorder = null;
-        String savedPath = ReplayStorage.save(replayData);
-        setReplayStatus("Replay saved: " + savedPath);
+        ReplayStorage.save(replayData);
+        setReplayStatus("Replay saved");
     }
 
     private void renderReplayStatus(float delta) {
@@ -565,15 +580,34 @@ public class GameScreen implements Screen {
         }
         replayUiProjection.setToOrtho2D(0f, 0f, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         if (replayRecorder != null) {
+            float badgeWidth = 236f;
+            float badgeHeight = 58f;
+            float badgeX = Gdx.graphics.getWidth() - badgeWidth - 20f;
+            float badgeY = Gdx.graphics.getHeight() - badgeHeight - 18f;
+            float pulse = 0.62f + 0.38f * (0.5f + 0.5f * MathUtils.sin(TimeUtils.millis() * 0.012f));
+
+            overlayRenderer.setProjectionMatrix(replayUiProjection);
+            overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
+            overlayRenderer.setColor(0.04f, 0.05f, 0.07f, 0.86f);
+            overlayRenderer.rect(badgeX, badgeY, badgeWidth, badgeHeight);
+            overlayRenderer.setColor(1f, 1f, 1f, 0.08f);
+            overlayRenderer.rect(badgeX, badgeY + badgeHeight - 2f, badgeWidth, 2f);
+            overlayRenderer.setColor(0.92f, 0.18f, 0.18f, pulse);
+            overlayRenderer.circle(badgeX + 20f, badgeY + badgeHeight * 0.5f, 6f, 20);
+            overlayRenderer.end();
+
             game.getBatch().setProjectionMatrix(replayUiProjection);
             game.getBatch().begin();
-            overlayFont.setColor(Color.RED);
+            overlayFont.setColor(1f, 0.95f, 0.95f, 1f);
+            overlayFont.draw(game.getBatch(), "REC", badgeX + 34f, badgeY + 40f);
+            overlayFont.setColor(0.98f, 0.98f, 0.98f, 0.96f);
+            overlayFont.draw(game.getBatch(), formatReplayTime(replayRecorder.getElapsedSeconds()), badgeX + 74f, badgeY + 40f);
+            overlayFont.setColor(0.78f, 0.84f, 0.92f, 0.88f);
             overlayFont.draw(
                 game.getBatch(),
-                "REC  " + KeybindManager.keyName(KeybindManager.getKey(KeybindManager.Action.TOGGLE_REPLAY_RECORDING))
-                    + " to save replay",
-                20f,
-                Gdx.graphics.getHeight() - 20f
+                "Press " + KeybindManager.keyName(KeybindManager.getKey(KeybindManager.Action.TOGGLE_REPLAY_RECORDING)) + " to stop",
+                badgeX + 16f,
+                badgeY + 18f
             );
             game.getBatch().end();
         }
@@ -581,11 +615,29 @@ public class GameScreen implements Screen {
             return;
         }
         replayStatusTimer = Math.max(0f, replayStatusTimer - delta);
+        float toastWidth = 236f;
+        float toastHeight = 34f;
+        float toastX = Gdx.graphics.getWidth() - toastWidth - 20f;
+        float toastY = Gdx.graphics.getHeight() - (replayRecorder != null ? 102f : 52f);
+
+        overlayRenderer.setProjectionMatrix(replayUiProjection);
+        overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        overlayRenderer.setColor(0.04f, 0.05f, 0.07f, 0.84f);
+        overlayRenderer.rect(toastX, toastY, toastWidth, toastHeight);
+        overlayRenderer.end();
+
         game.getBatch().setProjectionMatrix(replayUiProjection);
         game.getBatch().begin();
         overlayFont.setColor(Color.WHITE);
-        overlayFont.draw(game.getBatch(), replayStatusMessage, 20f, Gdx.graphics.getHeight() - 46f);
+        overlayFont.draw(game.getBatch(), replayStatusMessage, toastX + 14f, toastY + 22f);
         game.getBatch().end();
+    }
+
+    private String formatReplayTime(float elapsedSeconds) {
+        int totalSeconds = Math.max(0, Math.round(elapsedSeconds));
+        int minutes = totalSeconds / 60;
+        int seconds = totalSeconds % 60;
+        return String.format("%02d:%02d", minutes, seconds);
     }
 
     private void setReplayStatus(String message) {

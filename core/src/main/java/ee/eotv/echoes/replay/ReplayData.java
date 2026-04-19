@@ -14,6 +14,7 @@ public class ReplayData {
 
     public static class Frame {
         public float time;
+        public int levelIndex;
         public PlayerFrame player = new PlayerFrame();
         public ArrayList<EnemyFrame> enemies = new ArrayList<>();
         public ArrayList<ItemFrame> items = new ArrayList<>();

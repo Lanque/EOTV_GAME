@@ -78,28 +78,34 @@ public class ReplayMenuScreen implements Screen {
         } else {
             for (ReplayStorage.ReplayFile replayFile : replayFiles) {
                 ReplayData replayData = replayFile.getReplayData();
+                String resultLabel = buildResultLabel(replayData);
                 String label = String.format(
                     Locale.ROOT,
-                    "LEVEL %d  |  %.1fs  |  %s",
-                    replayData.levelIndex,
-                    replayData.duration,
-                    replayData.recordedAt == null ? replayFile.getFileName() : replayData.recordedAt.replace('T', ' ')
+                    "%s  |  %.0fs  |  %s",
+                    buildCompactLevelLabel(replayData),
+                    Math.max(1f, replayData.duration),
+                    formatRecordedAt(replayData, replayFile.getFileName())
                 );
                 Table row = new Table();
                 row.defaults().pad(4f);
+                Table badgeTable = new Table();
+                badgeTable.setBackground(skin.newDrawable("white", 0.16f, 0.18f, 0.22f, 0.95f));
+                Label badge = new Label(resultLabel, new Label.LabelStyle(skin.getFont("default"), getResultColor(replayData)));
+                badgeTable.add(badge).pad(6f, 10f, 6f, 10f);
+                row.add(badgeTable).width(112f).height(52f).left();
                 row.add(createButton(label, new Runnable() {
                     @Override
                     public void run() {
                         hideDeleteDialog();
                         game.setScreen(new ReplayScreen(game, replayData));
                     }
-                })).width(330f).height(52f).left();
+                })).width(248f).height(52f).left();
                 row.add(createButton("DELETE", new Runnable() {
                     @Override
                     public void run() {
                         showDeleteDialog(replayFile.getFileName());
                     }
-                })).width(120f).height(52f);
+                })).width(82f).height(52f);
                 replayList.add(row).left().row();
             }
         }
@@ -170,6 +176,79 @@ public class ReplayMenuScreen implements Screen {
     private void hideDeleteDialog() {
         pendingDeleteFileName = null;
         deleteDialog.setVisible(false);
+    }
+
+    private String buildLevelLabel(ReplayData replayData) {
+        int startLevel = replayData == null ? 1 : replayData.levelIndex;
+        int endLevel = startLevel;
+        if (replayData != null && replayData.frames != null) {
+            for (ReplayData.Frame frame : replayData.frames) {
+                if (frame != null && frame.levelIndex > 0) {
+                    endLevel = Math.max(endLevel, frame.levelIndex);
+                }
+            }
+        }
+        if (endLevel <= startLevel) {
+            return "LEVEL " + startLevel;
+        }
+        return "LEVEL " + startLevel + "-" + endLevel;
+    }
+
+    private String buildCompactLevelLabel(ReplayData replayData) {
+        int startLevel = replayData == null ? 1 : replayData.levelIndex;
+        int endLevel = startLevel;
+        if (replayData != null && replayData.frames != null) {
+            for (ReplayData.Frame frame : replayData.frames) {
+                if (frame != null && frame.levelIndex > 0) {
+                    endLevel = Math.max(endLevel, frame.levelIndex);
+                }
+            }
+        }
+        if (endLevel <= startLevel) {
+            return "L" + startLevel;
+        }
+        return "L" + startLevel + "-" + endLevel;
+    }
+
+    private String buildResultLabel(ReplayData replayData) {
+        if (replayData == null) {
+            return "UNKNOWN";
+        }
+        if (replayData.victory) {
+            return "VICTORY";
+        }
+        if (replayData.gameOver) {
+            return "GAME OVER";
+        }
+        return "INCOMPLETE";
+    }
+
+    private Color getResultColor(ReplayData replayData) {
+        if (replayData == null) {
+            return new Color(0.82f, 0.88f, 0.95f, 1f);
+        }
+        if (replayData.victory) {
+            return new Color(0.35f, 0.92f, 0.48f, 1f);
+        }
+        if (replayData.gameOver) {
+            return new Color(0.95f, 0.34f, 0.34f, 1f);
+        }
+        return new Color(0.95f, 0.78f, 0.34f, 1f);
+    }
+
+    private String formatRecordedAt(ReplayData replayData, String fallbackName) {
+        if (replayData == null || replayData.recordedAt == null || replayData.recordedAt.trim().isEmpty()) {
+            return fallbackName;
+        }
+        String normalized = replayData.recordedAt.replace('T', ' ');
+        if (normalized.length() >= 16) {
+            return normalized.substring(5, 16);
+        }
+        int dotIndex = normalized.indexOf('.');
+        if (dotIndex > 0) {
+            return normalized.substring(0, dotIndex);
+        }
+        return normalized;
     }
 
     private TextButton createButton(String text, Runnable action) {
