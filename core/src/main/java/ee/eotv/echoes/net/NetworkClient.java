@@ -156,6 +156,16 @@ public class NetworkClient {
         client.sendTCP(new NetMessages.DeleteRoomSaveRequest());
     }
 
+    public void sendSwitchRoleRequest(Player.Role desiredRole) {
+        NetMessages.SwitchRoleRequest request = new NetMessages.SwitchRoleRequest();
+        request.desiredRole = Player.toNetRole(desiredRole);
+        client.sendTCP(request);
+    }
+
+    public void sendRestartLevelRequest() {
+        client.sendTCP(new NetMessages.RestartLevelRequest());
+    }
+
     public void stop() {
         if (client.isConnected()) {
             client.sendTCP(new NetMessages.LeaveLobbyRequest());

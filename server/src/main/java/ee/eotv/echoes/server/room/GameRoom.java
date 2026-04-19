@@ -182,6 +182,10 @@ public class GameRoom {
      */
     public synchronized boolean join(Connection guest, Player.Role role) {
         if (canPromoteJoinerToHost()) {
+            if (role != null && guestRole != null && role == guestRole) {
+                sendJoinFailure(guest, "Role already taken.");
+                return false;
+            }
             promoteJoinerToHost(guest, role);
             return true;
         }
@@ -206,7 +210,7 @@ public class GameRoom {
     private void promoteJoinerToHost(Connection guest, Player.Role role) {
         hostConnection = guest;
         connectionToPlayerId.put(guest.getID(), HOST_ID);
-        hostRole = role == null ? Player.Role.ALL : role;
+        hostRole = role != null ? role : defaultOppositeRole(guestRole);
 
         float spawnX = levelManager.getPlayerSpawnX();
         float spawnY = levelManager.getPlayerSpawnY();
@@ -242,7 +246,7 @@ public class GameRoom {
         if (role != null && role != hostRole) {
             return role;
         }
-        return hostRole == Player.Role.FLASHLIGHT ? Player.Role.STONES : Player.Role.FLASHLIGHT;
+        return defaultOppositeRole(hostRole);
     }
 
     private void sendJoinFailure(Connection guest, String message) {
@@ -275,9 +279,6 @@ public class GameRoom {
             guestConnection = null;
             guestPlayerEntity = null;
             guestRole = null;
-            if (hostPlayerEntity != null) {
-                hostPlayerEntity.setRole(Player.Role.ALL);
-            }
         }
         if (playerId == HOST_ID) {
             hostConnection = null;
@@ -286,9 +287,6 @@ public class GameRoom {
             gameStarted = guestPlayerEntity != null;
             gameOver = false;
             victory = false;
-            if (guestPlayerEntity != null) {
-                guestPlayerEntity.setRole(Player.Role.ALL);
-            }
         }
         players.remove(playerId);
         antidoteTimers.remove(playerId);
@@ -305,6 +303,34 @@ public class GameRoom {
         if (hostPlayerEntity == null) {
             throwQueue.clear();
         }
+    }
+
+    public synchronized void handleSwitchRole(int connectionId, NetMessages.SwitchRoleRequest request) {
+        Integer playerId = connectionToPlayerId.get(connectionId);
+        if (playerId == null || !isSoloRoom()) {
+            return;
+        }
+        Player.Role desiredRole = request == null || request.desiredRole == null
+            ? null
+            : Player.fromNetRole(request.desiredRole);
+        if (playerId == HOST_ID && hostPlayerEntity != null) {
+            hostRole = resolveSoloRole(hostPlayerEntity.getRole(), desiredRole);
+            hostPlayerEntity.setRole(hostRole);
+        } else if (playerId == GUEST_ID && guestPlayerEntity != null) {
+            guestRole = resolveSoloRole(guestPlayerEntity.getRole(), desiredRole);
+            guestPlayerEntity.setRole(guestRole);
+        } else {
+            return;
+        }
+        sendWorldState();
+    }
+
+    public synchronized void handleRestartLevel(int connectionId) {
+        if (!connectionToPlayerId.containsKey(connectionId) || !gameOver) {
+            return;
+        }
+        restartCurrentLevel();
+        sendWorldState();
     }
 
     /**
@@ -810,6 +836,50 @@ public class GameRoom {
         throwQueue.clear();
     }
 
+    private void restartCurrentLevel() {
+        if (hostPlayerEntity != null) {
+            hostPlayerEntity.dispose();
+        }
+        if (guestPlayerEntity != null) {
+            guestPlayerEntity.dispose();
+        }
+        if (levelManager != null) {
+            levelManager.dispose();
+        }
+
+        levelManager = levelCoordinator.createLevelManager(currentLevelIndex);
+        stoneManager = createStoneManager(levelManager);
+        itemTracker = new RoomItemTracker(levelManager.getItems());
+        rebuildRoomSystems();
+        players.clear();
+
+        float spawnX = levelManager.getPlayerSpawnX();
+        float spawnY = levelManager.getPlayerSpawnY();
+        hostPlayerEntity = hostConnection == null ? null : buildPlayer(levelManager, spawnX, spawnY, hostRole, null);
+        if (hostPlayerEntity != null) {
+            players.put(HOST_ID, hostPlayerEntity);
+        }
+        guestPlayerEntity = guestConnection == null
+            ? null
+            : buildPlayer(levelManager, spawnX + SPAWN_OFFSET_X, spawnY, guestRole, null);
+        if (guestPlayerEntity != null) {
+            players.put(GUEST_ID, guestPlayerEntity);
+        }
+
+        gameStarted = hostPlayerEntity != null || guestPlayerEntity != null;
+        gameOver = false;
+        victory = false;
+        reviveTimerHost = 0f;
+        reviveTimerGuest = 0f;
+        reviveGraceHost = 0f;
+        reviveGraceGuest = 0f;
+        antidoteTimers.clear();
+        pendingToggleLight.clear();
+        latestInputs.clear();
+        throwQueue.clear();
+        tick = 0L;
+    }
+
     private void restoreSnapshot(RoomPersistenceManager.RoomSnapshot snapshot) {
         if (snapshot == null) {
             return;
@@ -967,6 +1037,24 @@ public class GameRoom {
             snapshot.apply(player);
         }
         return player;
+    }
+
+    private boolean isSoloRoom() {
+        return (hostConnection != null) ^ (guestConnection != null);
+    }
+
+    private Player.Role resolveSoloRole(Player.Role currentRole, Player.Role desiredRole) {
+        if (desiredRole != null && desiredRole != Player.Role.ALL) {
+            return desiredRole;
+        }
+        return defaultOppositeRole(currentRole);
+    }
+
+    private Player.Role defaultOppositeRole(Player.Role currentRole) {
+        if (currentRole == Player.Role.STONES) {
+            return Player.Role.FLASHLIGHT;
+        }
+        return Player.Role.STONES;
     }
 
 }

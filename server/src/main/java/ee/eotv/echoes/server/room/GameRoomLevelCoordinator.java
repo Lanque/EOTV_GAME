@@ -47,21 +47,21 @@ final class GameRoomLevelCoordinator {
 
     static final class PlayerStateSnapshot {
         private final int ammo;
-        private final boolean hasKeycard;
         private final float stamina;
         private final float sanity;
         private final float flashlightCharge;
         private final boolean lightOn;
         private final boolean infiniteFlashlight;
+        private final boolean godMode;
 
         private PlayerStateSnapshot(Player player) {
             ammo = player.getAmmo();
-            hasKeycard = player.hasKeycard();
             stamina = player.getStamina();
             sanity = player.getSanity();
             flashlightCharge = player.getFlashlightCharge();
             lightOn = player.isLightOn();
             infiniteFlashlight = player.isInfiniteFlashlight();
+            godMode = player.isGodMode();
         }
 
         static PlayerStateSnapshot capture(Player player) {
@@ -70,12 +70,12 @@ final class GameRoomLevelCoordinator {
 
         void apply(Player player) {
             player.setAmmo(ammo);
-            player.setHasKeycard(hasKeycard);
             player.setStamina(stamina);
             player.setSanity(sanity);
             player.setFlashlightCharge(flashlightCharge);
             player.setLightOn(lightOn);
             player.setInfiniteFlashlight(infiniteFlashlight);
+            player.setGodMode(godMode);
         }
     }
 

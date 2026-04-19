@@ -61,6 +61,8 @@ public class MultiplayerMenuScreen implements Screen {
     private Table joinSection;
     private Table modeContent;
     private String currentRestoreCode = "";
+    private int lastMenuFontPx = -1;
+    private int lastTitleFontPx = -1;
 
     public MultiplayerMenuScreen(Main game) {
         this.game = game;
@@ -70,9 +72,13 @@ public class MultiplayerMenuScreen implements Screen {
     }
 
     private void createMenu() {
-        skin = UiSkinFactory.createMenuSkin(20, true);
-        UiSkinFactory.addTitleFont(skin, 48);
+        int menuRasterPx = Math.max(34, Math.min(56, Math.round(Gdx.graphics.getHeight() / 24f)));
+        int titleRasterPx = Math.max(72, Math.min(112, Math.round(Gdx.graphics.getHeight() / 12f)));
+        skin = UiSkinFactory.createMenuSkin(20, menuRasterPx, true);
+        UiSkinFactory.addTitleFont(skin, 48, titleRasterPx);
         UiSkinFactory.addDefaultTextFieldStyle(skin, 0.1f, 1f, 10f, 8f);
+        lastMenuFontPx = menuRasterPx;
+        lastTitleFontPx = titleRasterPx;
 
         ipField = createField("127.0.0.1", "Server IP");
         hostLobbyField = createField("", "Optional lobby ID");
@@ -452,7 +458,10 @@ public class MultiplayerMenuScreen implements Screen {
                 if (client != null) {
                     NetMessages.StartGame startGame = currentClient.getStartGame();
                     if (startGame != null) {
-                        game.setScreen(new MultiplayerGameScreen(game, currentClient, startGame, currentRestoreCode));
+                        int joinedLobbyId = response == null ? 0 : response.lobbyId;
+                        game.setScreen(
+                            new MultiplayerGameScreen(game, currentClient, startGame, currentRestoreCode, joinedLobbyId)
+                        );
                     }
                 }
             }
@@ -481,7 +490,11 @@ public class MultiplayerMenuScreen implements Screen {
         }
     }
 
-    @Override public void resize(int width, int height) { stage.getViewport().update(width, height, true); }
+    @Override
+    public void resize(int width, int height) {
+        stage.getViewport().update(width, height, true);
+        rebuildMenuForResolution();
+    }
     @Override public void show() { }
     @Override public void pause() { }
     @Override public void resume() { }
@@ -492,5 +505,45 @@ public class MultiplayerMenuScreen implements Screen {
         stopNetwork();
         stage.dispose();
         skin.dispose();
+    }
+
+    private void rebuildMenuForResolution() {
+        int menuRasterPx = Math.max(34, Math.min(56, Math.round(Gdx.graphics.getHeight() / 24f)));
+        int titleRasterPx = Math.max(72, Math.min(112, Math.round(Gdx.graphics.getHeight() / 12f)));
+        if (menuRasterPx == lastMenuFontPx && titleRasterPx == lastTitleFontPx) {
+            return;
+        }
+
+        String ip = ipField == null ? "127.0.0.1" : ipField.getText();
+        String hostLobby = hostLobbyField == null ? "" : hostLobbyField.getText();
+        String restoreInput = restoreCodeInputField == null ? "" : restoreCodeInputField.getText();
+        String joinLobby = joinLobbyField == null ? "" : joinLobbyField.getText();
+        String status = statusLabel == null ? "Create a lobby or join an existing one." : statusLabel.getText().toString();
+        Player.Role role = selectedRole;
+        Mode mode = activeMode;
+        boolean waiting = isWaiting;
+        boolean ready = lobbyReady;
+        String restoreCode = currentRestoreCode;
+
+        stage.clear();
+        if (skin != null) {
+            skin.dispose();
+        }
+        createMenu();
+
+        selectedRole = role;
+        activeMode = mode;
+        isWaiting = waiting;
+        lobbyReady = ready;
+        ipField.setText(ip);
+        hostLobbyField.setText(hostLobby);
+        restoreCodeInputField.setText(restoreInput);
+        joinLobbyField.setText(joinLobby);
+        setRestoreCode(restoreCode);
+        statusLabel.setText(status);
+        updateRoleButtonColors();
+        updateModeButtonColors();
+        refreshModeVisibility();
+        setActionButtonsDisabled(isWaiting);
     }
 }

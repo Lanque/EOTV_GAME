@@ -3,11 +3,14 @@ package ee.eotv.echoes.screens.multiplayer;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
+import com.badlogic.gdx.utils.Align;
 import ee.eotv.echoes.ui.theme.MenuButtonFactory;
 
 public final class MultiplayerMenuOverlay {
@@ -17,6 +20,8 @@ public final class MultiplayerMenuOverlay {
         void onSave();
         void onLoad();
         void onDeleteSave();
+        void onSwitchRole();
+        void onRespawn();
         void onRestart();
         void onExitToMenu();
         void onCopySecretCode();
@@ -26,17 +31,23 @@ public final class MultiplayerMenuOverlay {
     private final Skin skin;
     private final Actions actions;
     private final String restoreCode;
+    private final int lobbyId;
     private final Table pauseTable;
     private final Table gameOverTable;
     private final Table victoryTable;
     private final Label persistenceStatusLabel;
+    private final Label sessionInfoLabel;
+    private final Label sessionAlertLabel;
 
-    public MultiplayerMenuOverlay(Stage stage, Skin skin, Actions actions, String restoreCode) {
+    public MultiplayerMenuOverlay(Stage stage, Skin skin, Actions actions, String restoreCode, int lobbyId) {
         this.stage = stage;
         this.skin = skin;
         this.actions = actions;
         this.restoreCode = restoreCode == null ? "" : restoreCode.trim();
+        this.lobbyId = lobbyId;
         this.persistenceStatusLabel = createPersistenceStatusLabel();
+        this.sessionInfoLabel = new Label("", skin);
+        this.sessionAlertLabel = new Label("", skin);
         this.pauseTable = createPauseMenu();
         this.gameOverTable = createGameOverMenu();
         this.victoryTable = createVictoryMenu();
@@ -49,6 +60,15 @@ public final class MultiplayerMenuOverlay {
     public void setPersistenceStatus(String text, boolean success) {
         persistenceStatusLabel.setText(text == null ? "" : text);
         persistenceStatusLabel.setColor(success ? Color.GREEN : Color.SALMON);
+    }
+
+    public void setSessionInfo(String text) {
+        sessionInfoLabel.setText(text == null ? "" : text);
+    }
+
+    public void setSessionAlert(String text, boolean warning) {
+        sessionAlertLabel.setText(text == null ? "" : text);
+        sessionAlertLabel.setColor(warning ? Color.SALMON : Color.LIGHT_GRAY);
     }
 
     public void renderPause(float delta) {
@@ -72,22 +92,25 @@ public final class MultiplayerMenuOverlay {
         TextButton saveBtn = MenuButtonFactory.createButton("SAVE ROOM", skin, actions::onSave);
         TextButton loadBtn = MenuButtonFactory.createButton("LOAD ROOM", skin, actions::onLoad);
         TextButton deleteSaveBtn = MenuButtonFactory.createButton("DELETE ROOM SAVE", skin, actions::onDeleteSave);
+        TextButton switchRoleBtn = MenuButtonFactory.createButton("SWITCH ROLE (SOLO)", skin, actions::onSwitchRole);
         TextButton exitBtn = MenuButtonFactory.createButton("EXIT TO MENU", skin, actions::onExitToMenu);
-        Label secretCodeLabel = new Label(restoreCode.isEmpty() ? "" : "Secret code: " + restoreCode, skin);
-        TextButton copyCodeBtn = MenuButtonFactory.createButton("COPY SECRET CODE", skin, actions::onCopySecretCode);
-        copyCodeBtn.setDisabled(restoreCode.isEmpty());
+        Label secretCodeLabel = createSecretCodeLabel();
 
-        table.add(resumeBtn).width(200).height(50).pad(10).row();
-        table.add(settingsBtn).width(200).height(50).pad(10).row();
-        table.add(saveBtn).width(200).height(50).pad(10).row();
-        table.add(loadBtn).width(200).height(50).pad(10).row();
-        table.add(deleteSaveBtn).width(200).height(50).pad(10).row();
+        table.defaults().center();
+        table.add(resumeBtn).width(240).height(48).pad(8).row();
+        table.add(settingsBtn).width(240).height(48).pad(8).row();
+        table.add(saveBtn).width(240).height(48).pad(8).row();
+        table.add(loadBtn).width(240).height(48).pad(8).row();
+        table.add(deleteSaveBtn).width(240).height(48).pad(8).row();
+        table.add(switchRoleBtn).width(240).height(48).pad(8).row();
+        table.add(sessionInfoLabel).width(360f).padTop(8).row();
         if (!restoreCode.isEmpty()) {
-            table.add(secretCodeLabel).padTop(6).row();
-            table.add(copyCodeBtn).width(200).height(50).pad(10).row();
+            table.add(secretCodeLabel).width(360f).padTop(4).row();
         }
-        table.add(persistenceStatusLabel).padTop(6).padBottom(6).row();
-        table.add(exitBtn).width(200).height(50).pad(10);
+        table.add(sessionAlertLabel).width(360f).padTop(8).row();
+        table.add(persistenceStatusLabel).width(360f).padTop(6).padBottom(2).row();
+        table.add(exitBtn).width(240).height(48).padTop(14);
+        table.setVisible(false);
         stage.addActor(table);
         return table;
     }
@@ -95,6 +118,24 @@ public final class MultiplayerMenuOverlay {
     private Label createPersistenceStatusLabel() {
         Label label = new Label("", skin);
         label.setColor(Color.LIGHT_GRAY);
+        label.setAlignment(Align.center);
+        label.setWrap(true);
+        return label;
+    }
+
+    private Label createSecretCodeLabel() {
+        Label label = new Label(restoreCode.isEmpty() ? "" : "Secret code: " + restoreCode + "  [click to copy]", skin);
+        label.setAlignment(Align.center);
+        label.setWrap(true);
+        label.setColor(restoreCode.isEmpty() ? Color.GRAY : new Color(0.82f, 0.90f, 1f, 0.96f));
+        if (!restoreCode.isEmpty()) {
+            label.addListener(new ClickListener() {
+                @Override
+                public void clicked(InputEvent event, float x, float y) {
+                    actions.onCopySecretCode();
+                }
+            });
+        }
         return label;
     }
 
@@ -102,7 +143,7 @@ public final class MultiplayerMenuOverlay {
         Table table = new Table();
         table.setFillParent(true);
         Label label = new Label("GAME OVER", skin);
-        TextButton restartBtn = MenuButtonFactory.createButton("RESTART", skin, actions::onRestart);
+        TextButton restartBtn = MenuButtonFactory.createButton("RESPAWN", skin, actions::onRespawn);
         TextButton exitBtn = MenuButtonFactory.createButton("EXIT TO MENU", skin, actions::onExitToMenu);
 
         table.add(label).padBottom(30).row();
@@ -132,7 +173,17 @@ public final class MultiplayerMenuOverlay {
         visible.setVisible(true);
         hiddenA.setVisible(false);
         hiddenB.setVisible(false);
-        Gdx.input.setInputProcessor(stage);
+        sessionInfoLabel.setAlignment(Align.center);
+        sessionInfoLabel.setWrap(true);
+        sessionAlertLabel.setAlignment(Align.center);
+        sessionAlertLabel.setWrap(true);
+        renderStage(delta, true);
+    }
+
+    private void renderStage(float delta, boolean updateInputProcessor) {
+        if (updateInputProcessor) {
+            Gdx.input.setInputProcessor(stage);
+        }
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         stage.act(delta);

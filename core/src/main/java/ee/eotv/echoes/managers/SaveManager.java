@@ -64,6 +64,7 @@ public class SaveManager {
             : player.isInfiniteFlashlight();
         boolean hasSlingshot = playerData.hasSlingshot != null ? playerData.hasSlingshot : player.hasSlingshot;
         boolean hasAntidote = playerData.hasAntidote != null ? playerData.hasAntidote : player.hasAntidote;
+        boolean godMode = playerData.godMode != null ? playerData.godMode : player.isGodMode();
 
         player.setPosition(playerData.posX, playerData.posY);
         player.setAmmo(playerData.ammo);
@@ -73,6 +74,7 @@ public class SaveManager {
         player.setFlashlightCharge(flashlightCharge);
         player.setLightOn(lightOn);
         player.setInfiniteFlashlight(infiniteFlashlight);
+        player.setGodMode(godMode);
         player.hasSlingshot = hasSlingshot;
         player.hasAntidote = hasAntidote;
 
@@ -138,6 +140,7 @@ public class SaveManager {
         playerData.flashlightCharge = player.getFlashlightCharge();
         playerData.lightOn = player.isLightOn();
         playerData.infiniteFlashlight = player.isInfiniteFlashlight();
+        playerData.godMode = player.isGodMode();
         playerData.hasSlingshot = player.hasSlingshot;
         playerData.hasAntidote = player.hasAntidote;
         saveData.player = playerData;
@@ -247,6 +250,7 @@ public class SaveManager {
         public Float flashlightCharge;
         public Boolean lightOn;
         public Boolean infiniteFlashlight;
+        public Boolean godMode;
         public Boolean hasSlingshot;
         public Boolean hasAntidote;
     }

@@ -52,6 +52,69 @@ public class ExitZone {
         }
     }
 
+    public void blockAdvance(Player player) {
+        if (player == null) {
+            return;
+        }
+
+        Vector2 position = player.getPosition();
+        Vector2 velocity = player.getVelocity();
+        float minX = bounds.width > PLAYER_RADIUS * 2f ? bounds.x + PLAYER_RADIUS : bounds.x + bounds.width * 0.5f;
+        float maxX = bounds.width > PLAYER_RADIUS * 2f ? bounds.x + bounds.width - PLAYER_RADIUS : minX;
+        float minY = bounds.height > PLAYER_RADIUS * 2f ? bounds.y + PLAYER_RADIUS : bounds.y + bounds.height * 0.5f;
+        float maxY = bounds.height > PLAYER_RADIUS * 2f ? bounds.y + bounds.height - PLAYER_RADIUS : minY;
+
+        float distanceToLeft = Math.abs(position.x - minX);
+        float distanceToRight = Math.abs(position.x - maxX);
+        float distanceToBottom = Math.abs(position.y - minY);
+        float distanceToTop = Math.abs(position.y - maxY);
+
+        float nearestDistance = distanceToLeft;
+        int nearestEdge = 0;
+        if (distanceToRight < nearestDistance) {
+            nearestDistance = distanceToRight;
+            nearestEdge = 1;
+        }
+        if (distanceToBottom < nearestDistance) {
+            nearestDistance = distanceToBottom;
+            nearestEdge = 2;
+        }
+        if (distanceToTop < nearestDistance) {
+            nearestEdge = 3;
+        }
+
+        float nextX = position.x;
+        float nextY = position.y;
+        switch (nearestEdge) {
+            case 0:
+                if (velocity.x > 0f) {
+                    nextX = minX;
+                }
+                break;
+            case 1:
+                if (velocity.x < 0f) {
+                    nextX = maxX;
+                }
+                break;
+            case 2:
+                if (velocity.y > 0f) {
+                    nextY = minY;
+                }
+                break;
+            case 3:
+                if (velocity.y < 0f) {
+                    nextY = maxY;
+                }
+                break;
+            default:
+                break;
+        }
+
+        if (Math.abs(nextX - position.x) > 0.001f || Math.abs(nextY - position.y) > 0.001f) {
+            player.setPosition(nextX, nextY);
+        }
+    }
+
     private boolean overlapsCircle(Vector2 center, float radius) {
         float closestX = MathUtils.clamp(center.x, bounds.x, bounds.x + bounds.width);
         float closestY = MathUtils.clamp(center.y, bounds.y, bounds.y + bounds.height);

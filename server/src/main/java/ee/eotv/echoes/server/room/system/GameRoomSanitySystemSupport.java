@@ -65,13 +65,15 @@ public final class GameRoomSanitySystemSupport {
 
     private void updatePlayerSanity(float delta, Player player, Player teammate, boolean hasTeammate,
                                     boolean teamLightOn, ScreamHandler screamHandler) {
+        boolean inSafeZone = levelManager.isInSafeZone(player.getPosition().x, player.getPosition().y);
         boolean nearTeammate = teammate == null || player.getPosition().dst(teammate.getPosition()) <= TEAM_SANITY_RANGE;
         SanitySystem.Context context = new SanitySystem.Context()
             .setHasTeammate(hasTeammate)
-            .setInDarkness(!player.isLightOn())
+            .setInDarkness(!player.isLightOn() && !inSafeZone)
             .setNearTeammate(nearTeammate)
             .setTeammateLightOn(teamLightOn)
-            .setInSafeZone(levelManager.isInSafeZone(player.getPosition().x, player.getPosition().y));
+            .setInSafeZone(inSafeZone)
+            .setUnderThreat(levelManager.isPlayerUnderThreat(player));
         SanitySystem.Outcome outcome = sanitySystem.update(player, delta, context);
         if (outcome.shouldTriggerScream()) {
             screamEvents++;

@@ -59,6 +59,7 @@ final class GameRoomSnapshotSupport {
             snapshot.hasSlingshot,
             snapshot.hasAntidote
         );
+        player.setGodMode(snapshot.godMode);
     }
 
     static void restoreEnemies(LevelManager levelManager, RoomPersistenceManager.EnemySnapshot[] snapshots) {
@@ -108,6 +109,7 @@ final class GameRoomSnapshotSupport {
         snapshot.infiniteFlashlight = player.isInfiniteFlashlight();
         snapshot.hasSlingshot = player.hasSlingshot;
         snapshot.hasAntidote = player.hasAntidote;
+        snapshot.godMode = player.isGodMode();
         return snapshot;
     }
 

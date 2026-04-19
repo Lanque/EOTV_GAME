@@ -1,7 +1,6 @@
 package ee.eotv.echoes.screens.gameplay;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -25,20 +24,33 @@ final class MultiplayerGameScreenUi {
         void onSave();
         void onLoad();
         void onDeleteSave();
+        void onSwitchRole();
+        void onRespawn();
         void onRestart();
         void onExitToMenu();
         void onCopySecretCode();
         void onDeveloperAction(DeveloperMenuOverlay.Action action);
     }
 
+    private final Main game;
+    private final Actions actions;
     private final Stage stage;
-    private final Skin skin;
     private final ShapeRenderer overlayRenderer;
-    private final BitmapFont overlayFont;
     private final MissionBriefOverlay missionBrief;
-    private final InteractionPromptOverlay interactionPromptOverlay;
-    private final MultiplayerMenuOverlay menuOverlay;
-    private final DeveloperMenuOverlay developerMenu;
+    private BitmapFont overlayFont;
+    private Skin skin;
+    private InteractionPromptOverlay interactionPromptOverlay;
+    private MultiplayerMenuOverlay menuOverlay;
+    private DeveloperMenuOverlay developerMenu;
+    private final String restoreCode;
+    private final int lobbyId;
+    private String pauseStatusText = "";
+    private boolean pauseStatusSuccess = true;
+    private String sessionInfoText = "";
+    private String sessionAlertText = "";
+    private boolean sessionAlertWarning = false;
+    private int lastOverlayFontPx = -1;
+    private int lastSkinFontPx = -1;
 
     MultiplayerGameScreenUi(
         Main game,
@@ -46,16 +58,17 @@ final class MultiplayerGameScreenUi {
         Actions actions,
         int introPageCount,
         float introAutoHideSeconds,
-        String restoreCode
+        String restoreCode,
+        int lobbyId
     ) {
+        this.game = game;
+        this.actions = actions;
+        this.restoreCode = restoreCode;
+        this.lobbyId = lobbyId;
         this.stage = new Stage(new FitViewport(1280, 720));
-        this.skin = UiSkinFactory.createOverlaySkin(18, true);
         this.overlayRenderer = new ShapeRenderer();
-        this.overlayFont = UiFontFactory.createUiFont(16);
-        this.interactionPromptOverlay = new InteractionPromptOverlay(stage, game.getBatch(), overlayFont, overlayRenderer);
         this.missionBrief = new MissionBriefOverlay(introPageCount, introAutoHideSeconds);
-        this.menuOverlay = createMenuOverlay(actions, restoreCode);
-        this.developerMenu = new DeveloperMenuOverlay(stage, skin, actions::onDeveloperAction);
+        rebuildResponsiveUi();
     }
 
     InteractionPromptOverlay getInteractionPromptOverlay() {
@@ -89,17 +102,27 @@ final class MultiplayerGameScreenUi {
     }
 
     void setPauseStatus(String text, boolean success) {
-        menuOverlay.setPersistenceStatus(text, success);
+        pauseStatusText = text == null ? "" : text;
+        pauseStatusSuccess = success;
+        menuOverlay.setPersistenceStatus(pauseStatusText, pauseStatusSuccess);
+    }
+
+    void setSessionInfo(String text) {
+        sessionInfoText = text == null ? "" : text;
+        menuOverlay.setSessionInfo(sessionInfoText);
+    }
+
+    void setSessionAlert(String text, boolean warning) {
+        sessionAlertText = text == null ? "" : text;
+        sessionAlertWarning = warning;
+        menuOverlay.setSessionAlert(sessionAlertText, sessionAlertWarning);
     }
 
     void renderOverlayState(float delta, boolean paused, boolean gameOver, boolean victory) {
         if (developerMenu.isVisible()) {
             Gdx.input.setInputProcessor(stage);
-            Gdx.gl.glEnable(GL20.GL_BLEND);
-            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
             stage.act(delta);
             stage.draw();
-            Gdx.gl.glDisable(GL20.GL_BLEND);
             return;
         }
         if (paused) {
@@ -121,6 +144,7 @@ final class MultiplayerGameScreenUi {
 
     void resize(int width, int height) {
         stage.getViewport().update(width, height, true);
+        rebuildResponsiveUi();
     }
 
     void show(boolean paused, boolean gameOver, boolean victory) {
@@ -129,13 +153,17 @@ final class MultiplayerGameScreenUi {
 
     void dispose() {
         missionBrief.dispose();
-        overlayFont.dispose();
+        if (overlayFont != null) {
+            overlayFont.dispose();
+        }
         overlayRenderer.dispose();
         stage.dispose();
-        skin.dispose();
+        if (skin != null) {
+            skin.dispose();
+        }
     }
 
-    private MultiplayerMenuOverlay createMenuOverlay(Actions actions, String restoreCode) {
+    private MultiplayerMenuOverlay createMenuOverlay(Actions actions, String restoreCode, int lobbyId) {
         return new MultiplayerMenuOverlay(stage, skin, new MultiplayerMenuOverlay.Actions() {
             @Override
             public void onResume() {
@@ -163,6 +191,16 @@ final class MultiplayerGameScreenUi {
             }
 
             @Override
+            public void onSwitchRole() {
+                actions.onSwitchRole();
+            }
+
+            @Override
+            public void onRespawn() {
+                actions.onRespawn();
+            }
+
+            @Override
             public void onRestart() {
                 actions.onRestart();
             }
@@ -176,6 +214,38 @@ final class MultiplayerGameScreenUi {
             public void onCopySecretCode() {
                 actions.onCopySecretCode();
             }
-        }, restoreCode);
+        }, restoreCode, lobbyId);
+    }
+
+    private void rebuildResponsiveUi() {
+        int nextSkinFontPx = Math.max(34, Math.min(56, Math.round(Gdx.graphics.getHeight() / 24f)));
+        int nextOverlayFontPx = Math.max(30, Math.min(48, Math.round(Gdx.graphics.getHeight() / 28f)));
+        if (skin != null && overlayFont != null
+            && nextSkinFontPx == lastSkinFontPx
+            && nextOverlayFontPx == lastOverlayFontPx) {
+            return;
+        }
+
+        boolean developerVisible = developerMenu != null && developerMenu.isVisible();
+        stage.clear();
+        if (overlayFont != null) {
+            overlayFont.dispose();
+        }
+        if (skin != null) {
+            skin.dispose();
+        }
+
+        skin = UiSkinFactory.createOverlaySkin(18, nextSkinFontPx, true);
+        overlayFont = UiFontFactory.createUiFont(16, nextOverlayFontPx);
+        interactionPromptOverlay = new InteractionPromptOverlay(stage, game.getBatch(), overlayFont, overlayRenderer);
+        menuOverlay = createMenuOverlay(actions, restoreCode, lobbyId);
+        developerMenu = new DeveloperMenuOverlay(stage, skin, actions::onDeveloperAction);
+        developerMenu.setVisible(developerVisible);
+        menuOverlay.setPersistenceStatus(pauseStatusText, pauseStatusSuccess);
+        menuOverlay.setSessionInfo(sessionInfoText);
+        menuOverlay.setSessionAlert(sessionAlertText, sessionAlertWarning);
+
+        lastSkinFontPx = nextSkinFontPx;
+        lastOverlayFontPx = nextOverlayFontPx;
     }
 }
