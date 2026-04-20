@@ -268,13 +268,12 @@ public class StoneManager {
 
     private boolean handleEnemyImpact(float x, float y, Player thrower) {
         if (levelManager == null) return false;
-        if (!GameLevelRegistry.isLabLevel(levelManager.getLevelIndex())) return false;
-        if (thrower == null || !thrower.hasSlingshot) return false;
 
         boolean hit = false;
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) continue;
             if (!wasEnemyHitByStone(enemy, x, y, thrower)) continue;
+            if (requiresSlingshotForStoneStun(enemy) && (thrower == null || !thrower.hasSlingshot)) continue;
             hit = true;
             if (enemy instanceof LabEnemy) {
                 LabEnemy lab = (LabEnemy) enemy;
@@ -292,13 +291,12 @@ public class StoneManager {
 
     private boolean handleEnemyImpactAlongSegment(Vector2 start, Vector2 end, Player thrower) {
         if (levelManager == null) return false;
-        if (!GameLevelRegistry.isLabLevel(levelManager.getLevelIndex())) return false;
-        if (thrower == null || !thrower.hasSlingshot) return false;
 
         boolean hit = false;
         for (Enemy enemy : levelManager.getEnemies()) {
             if (!enemy.isActive()) continue;
             if (!wasEnemyHitBySegment(enemy, start, end)) continue;
+            if (requiresSlingshotForStoneStun(enemy) && (thrower == null || !thrower.hasSlingshot)) continue;
             hit = true;
             if (enemy instanceof LabEnemy) {
                 LabEnemy lab = (LabEnemy) enemy;
@@ -309,6 +307,10 @@ public class StoneManager {
             }
         }
         return hit;
+    }
+
+    private boolean requiresSlingshotForStoneStun(Enemy enemy) {
+        return enemy instanceof LabEnemy && GameLevelRegistry.isLabLevel(levelManager.getLevelIndex());
     }
 
     private void resolveStoneImpact(Iterator<Stone> iter, Stone stone, float impactX, float impactY, boolean enemyHit) {
