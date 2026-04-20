@@ -19,13 +19,15 @@ public final class ReplayRecorder {
     private static final float CAPTURE_INTERVAL = 1f / 30f;
 
     private final ReplayData replayData = new ReplayData();
+    private int currentLevelIndex;
     private float elapsed;
     private float captureAccumulator;
 
     public ReplayRecorder(int levelIndex) {
+        currentLevelIndex = levelIndex;
         replayData.levelIndex = levelIndex;
         replayData.recordedAt = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
-        replayData.replayName = "level-" + levelIndex + "-" +
+        replayData.replayName = "run-" +
             LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT));
     }
 
@@ -58,9 +60,22 @@ public final class ReplayRecorder {
         return replayData;
     }
 
+    public float getElapsedSeconds() {
+        return elapsed;
+    }
+
+    public void transitionToLevel(int nextLevelIndex, LevelManager levelManager, Player player) {
+        if (levelManager != null && player != null) {
+            captureFrame(levelManager, player, elapsed);
+        }
+        currentLevelIndex = nextLevelIndex;
+        captureAccumulator = 0f;
+    }
+
     private void captureFrame(LevelManager levelManager, Player player, float time) {
         ReplayData.Frame frame = new ReplayData.Frame();
         frame.time = time;
+        frame.levelIndex = currentLevelIndex;
         capturePlayer(frame.player, player);
         for (Enemy enemy : levelManager.getEnemies()) {
             ReplayData.EnemyFrame enemyFrame = new ReplayData.EnemyFrame();
