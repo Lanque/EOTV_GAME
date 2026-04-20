@@ -42,6 +42,8 @@ public class Network {
         kryo.register(NetMessages.SoundPlateState[].class);
         kryo.register(NetMessages.PressurePlateState.class);
         kryo.register(NetMessages.PressurePlateState[].class);
+        kryo.register(NetMessages.AntidoteStationState.class);
+        kryo.register(NetMessages.AntidoteStationState[].class);
         kryo.register(NetMessages.EchoEvent.class);
         kryo.register(NetMessages.StoneFlightEvent.class);
         kryo.register(NetMessages.SoundEvent.class);

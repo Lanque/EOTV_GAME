@@ -485,6 +485,7 @@ public class GameScreen implements Screen {
         if (previousPlayer == null || player == null) {
             return;
         }
+        player.setHasKeycard(false);
         player.setAmmo(previousPlayer.getAmmo());
         player.setStamina(previousPlayer.getStamina());
         player.setSanity(previousPlayer.getSanity());

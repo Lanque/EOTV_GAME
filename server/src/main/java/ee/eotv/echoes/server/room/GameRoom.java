@@ -276,6 +276,7 @@ public class GameRoom {
             return;
         }
         if (playerId == GUEST_ID) {
+            pendingGuestSnapshot = GameRoomSnapshotSupport.capturePlayerSnapshot(guestPlayerEntity);
             guestConnection = null;
             guestPlayerEntity = null;
             guestRole = null;
@@ -793,6 +794,11 @@ public class GameRoom {
         managerInstance.setImpactListener(this::sendStoneImpact);
         managerInstance.setThrowListener((x, y, dirX, dirY, power) -> sendSoundEvent(NetMessages.SoundType.THROW, x, y));
         managerInstance.setFlightListener(this::sendStoneFlight);
+        managerInstance.setSpawnedItemListener(item -> {
+            if (itemTracker != null) {
+                itemTracker.register(item);
+            }
+        });
         return managerInstance;
     }
 

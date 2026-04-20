@@ -1,6 +1,7 @@
 package ee.eotv.echoes.screens.multiplayer;
 
 import com.badlogic.gdx.utils.TimeUtils;
+import ee.eotv.echoes.entities.AntidoteStation;
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Generator;
 import ee.eotv.echoes.entities.Item;
@@ -48,6 +49,7 @@ public class MultiplayerWorldStateApplier {
         applyLevers(levelManager);
         applySoundPlates(levelManager);
         applyPressurePlates(levelManager);
+        applyAntidoteStations(levelManager);
         if (currentState.exitUnlocked != levelManager.isExitUnlocked()) {
             levelManager.setExitUnlocked(currentState.exitUnlocked);
         }
@@ -233,9 +235,12 @@ public class MultiplayerWorldStateApplier {
         for (NetMessages.DoorState doorState : currentState.doors) {
             for (Door door : levelManager.getDoors()) {
                 if (Math.abs(door.getPosition().x - doorState.x) < POSITION_MATCH_EPSILON
-                    && Math.abs(door.getPosition().y - doorState.y) < POSITION_MATCH_EPSILON
-                    && doorState.open && !door.isOpen()) {
-                    door.open();
+                    && Math.abs(door.getPosition().y - doorState.y) < POSITION_MATCH_EPSILON) {
+                    if (doorState.open && !door.isOpen()) {
+                        door.open();
+                    } else if (!doorState.open && door.isOpen()) {
+                        door.close();
+                    }
                 }
             }
         }
@@ -293,9 +298,7 @@ public class MultiplayerWorldStateApplier {
                 continue;
             }
             PressurePlate plate = levelManager.getPressurePlates().get(plateState.index);
-            if (plateState.lockedOpen && !plate.isLockedOpen()) {
-                plate.lockOpen();
-            }
+            plate.restoreState(plateState.pressed, plateState.lockedOpen);
             for (Door door : levelManager.getPlateDoors()) {
                 if (door.getPairingId() != plate.getPairingId()) {
                     continue;
@@ -308,6 +311,20 @@ public class MultiplayerWorldStateApplier {
                     door.close();
                 }
             }
+        }
+    }
+
+    private void applyAntidoteStations(LevelManager levelManager) {
+        if (currentState.antidoteStations == null) {
+            return;
+        }
+        for (NetMessages.AntidoteStationState stationState : currentState.antidoteStations) {
+            if (stationState == null || stationState.index < 0
+                || stationState.index >= levelManager.getAntidoteStations().size()) {
+                continue;
+            }
+            AntidoteStation station = levelManager.getAntidoteStations().get(stationState.index);
+            station.restoreState(stationState.used, stationState.progress);
         }
     }
 
