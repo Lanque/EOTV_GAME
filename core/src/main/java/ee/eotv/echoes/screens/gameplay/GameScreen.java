@@ -39,6 +39,7 @@ import ee.eotv.echoes.world.level.LevelManager;
 import ee.eotv.echoes.managers.SoundManager;
 import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.managers.KeybindManager;
+import ee.eotv.echoes.managers.SettingsManager;
 import ee.eotv.echoes.managers.SanitySystem;
 import ee.eotv.echoes.replay.ReplayData;
 import ee.eotv.echoes.replay.ReplayRecorder;
@@ -109,6 +110,11 @@ public class GameScreen implements Screen {
     }
 
     private GameScreen(Main game, boolean loadFromSave, int levelIndex, ReplayRecorder replayRecorder) {
+        this(game, loadFromSave, levelIndex, replayRecorder, true);
+    }
+
+    private GameScreen(Main game, boolean loadFromSave, int levelIndex,
+                       ReplayRecorder replayRecorder, boolean allowAutoRecord) {
         this.game = game;
         this.levelIndex = GameLevelRegistry.clampLevelIndex(levelIndex);
         this.replayRecorder = replayRecorder;
@@ -165,6 +171,7 @@ public class GameScreen implements Screen {
             @Override
             public void onLoad() {
                 if (SaveManager.hasSave()) {
+                    finishReplayRecordingIfNeeded();
                     soundManager.stopAllAudio();
                     game.setScreen(new GameScreen(game, true, SaveManager.getSavedLevelIndex()));
                 }
@@ -184,12 +191,14 @@ public class GameScreen implements Screen {
 
             @Override
             public void onExitToMenu() {
+                finishReplayRecordingIfNeeded();
                 soundManager.stopAllAudio();
                 game.setScreen(new MainMenuScreen(game));
             }
 
             @Override
             public void onRestartLevel() {
+                finishReplayRecordingIfNeeded();
                 soundManager.stopAllAudio();
                 game.setScreen(new GameScreen(game, false, levelIndex));
             }
@@ -221,6 +230,10 @@ public class GameScreen implements Screen {
             SaveManager.loadGame(player, levelManager);
             missionBrief.hideNow();
             objectiveAutosaveTriggered = levelManager.areAllObjectivesCompleted();
+        }
+
+        if (allowAutoRecord && !loadFromSave && this.replayRecorder == null && SettingsManager.isAutoRecordReplays()) {
+            startReplayRecording("Replay auto-recording started");
         }
     }
 
@@ -468,7 +481,7 @@ public class GameScreen implements Screen {
                 replayRecorder.transitionToLevel(nextLevelIndex, levelManager, player);
                 replayRecorderTransferred = true;
             }
-            GameScreen nextScreen = new GameScreen(game, false, nextLevelIndex, replayRecorder);
+            GameScreen nextScreen = new GameScreen(game, false, nextLevelIndex, replayRecorder, false);
             nextScreen.applyCarryoverFrom(player);
             nextScreen.saveProgress();
             soundManager.stopAllAudio();
@@ -558,11 +571,15 @@ public class GameScreen implements Screen {
 
     private void toggleReplayRecording() {
         if (replayRecorder == null) {
-            replayRecorder = new ReplayRecorder(levelIndex);
-            setReplayStatus("Replay recording started");
+            startReplayRecording("Replay recording started");
             return;
         }
         finishReplayRecordingIfNeeded();
+    }
+
+    private void startReplayRecording(String statusMessage) {
+        replayRecorder = new ReplayRecorder(levelIndex);
+        setReplayStatus(statusMessage);
     }
 
     private void finishReplayRecordingIfNeeded() {
