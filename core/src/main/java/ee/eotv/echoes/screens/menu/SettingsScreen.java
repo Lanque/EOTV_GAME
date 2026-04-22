@@ -40,11 +40,13 @@ public class SettingsScreen implements Screen {
     private float music;
     private float sfx;
     private boolean fullscreen;
+    private boolean autoRecordReplays;
 
     private Label masterValueLabel;
     private Label musicValueLabel;
     private Label sfxValueLabel;
     private Label fullscreenValueLabel;
+    private Label autoRecordValueLabel;
     private Label keybindConflictLabel;
     private final Map<KeybindManager.Action, Label> keybindNameLabels = new EnumMap<>(KeybindManager.Action.class);
     private final Map<KeybindManager.Action, Label> keybindValueLabels = new EnumMap<>(KeybindManager.Action.class);
@@ -73,6 +75,7 @@ public class SettingsScreen implements Screen {
         music = SettingsManager.getMusicVolume();
         sfx = SettingsManager.getSfxVolume();
         fullscreen = SettingsManager.isFullscreen();
+        autoRecordReplays = SettingsManager.isAutoRecordReplays();
 
         createUi();
     }
@@ -167,6 +170,7 @@ public class SettingsScreen implements Screen {
         musicValueLabel = new Label(percent(music), skin);
         sfxValueLabel = new Label(percent(sfx), skin);
         fullscreenValueLabel = new Label(fullscreen ? "ON" : "OFF", skin);
+        autoRecordValueLabel = new Label(autoRecordReplays ? "ON" : "OFF", skin);
 
         TextButton masterMinus = new TextButton("-", skin);
         TextButton masterPlus = new TextButton("+", skin);
@@ -235,6 +239,15 @@ public class SettingsScreen implements Screen {
             }
         });
 
+        TextButton autoRecordBtn = new TextButton("TOGGLE AUTO-RECORD", skin);
+        autoRecordBtn.addListener(new ClickListener() {
+            @Override public void clicked(InputEvent event, float x, float y) {
+                autoRecordReplays = !autoRecordReplays;
+                SettingsManager.setAutoRecordReplays(autoRecordReplays);
+                autoRecordValueLabel.setText(autoRecordReplays ? "ON" : "OFF");
+            }
+        });
+
         contentTable.add(new Label("MASTER", skin)).pad(8);
         contentTable.add(masterMinus).width(50).height(40).pad(8);
         contentTable.add(masterValueLabel).width(80).pad(8);
@@ -253,6 +266,10 @@ public class SettingsScreen implements Screen {
         contentTable.add(new Label("FULLSCREEN", skin)).padTop(20).pad(8);
         contentTable.add(fullscreenBtn).colspan(2).width(220).height(45).padTop(20).pad(8);
         contentTable.add(fullscreenValueLabel).padTop(20).pad(8).row();
+
+        contentTable.add(new Label("AUTO-RECORD REPLAYS", skin)).pad(8);
+        contentTable.add(autoRecordBtn).colspan(2).width(220).height(45).pad(8);
+        contentTable.add(autoRecordValueLabel).pad(8).row();
     }
 
     private void buildKeybindsTab() {

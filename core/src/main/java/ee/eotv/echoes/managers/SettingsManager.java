@@ -12,6 +12,7 @@ public final class SettingsManager {
     private static final String KEY_MUSIC_VOLUME = "musicVolume";
     private static final String KEY_SFX_VOLUME = "sfxVolume";
     private static final String KEY_FULLSCREEN = "fullscreen";
+    private static final String KEY_AUTO_RECORD_REPLAYS = "autoRecordReplays";
 
     private static Preferences prefs() {
         return Gdx.app.getPreferences(PREFS_NAME);
@@ -58,6 +59,16 @@ public final class SettingsManager {
     public static void setFullscreen(boolean fullscreen) {
         Preferences p = prefs();
         p.putBoolean(KEY_FULLSCREEN, fullscreen);
+        p.flush();
+    }
+
+    public static boolean isAutoRecordReplays() {
+        return prefs().getBoolean(KEY_AUTO_RECORD_REPLAYS, false);
+    }
+
+    public static void setAutoRecordReplays(boolean enabled) {
+        Preferences p = prefs();
+        p.putBoolean(KEY_AUTO_RECORD_REPLAYS, enabled);
         p.flush();
     }
 }

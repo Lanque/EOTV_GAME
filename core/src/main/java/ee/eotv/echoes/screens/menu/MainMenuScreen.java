@@ -79,6 +79,7 @@ public class MainMenuScreen implements Screen {
         TextButton replaysButton = createButton("REPLAYS", new Runnable() {
             @Override
             public void run() {
+                soundManager.stopMenuMusic();
                 game.setScreen(new ReplayMenuScreen(game));
             }
         });
