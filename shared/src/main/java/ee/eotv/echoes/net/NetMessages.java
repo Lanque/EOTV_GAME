@@ -151,6 +151,7 @@ public class NetMessages {
         public LeverState[] levers;
         public SoundPlateState[] soundPlates;
         public PressurePlateState[] pressurePlates; // [NEW] Level 3
+        public AntidoteStationState[] antidoteStations;
         public boolean exitUnlocked;
         public boolean gameOver;
         public boolean victory;
@@ -245,6 +246,14 @@ public class NetMessages {
         public int pairingId;
         public boolean pressed;     // true while a player stands on it
         public boolean lockedOpen;  // true after paired computer is repaired
+    }
+
+    public static class AntidoteStationState {
+        public int index;
+        public float x;
+        public float y;
+        public boolean used;
+        public float progress;
     }
 
     public static class EchoEvent {

@@ -127,6 +127,12 @@ final class GameRoomLevelCoordinator {
         Player nextGuest = guestRole == null
             ? null
             : playerFactory.create(nextLevelManager, spawnX + SPAWN_OFFSET_X, spawnY, guestRole, guestSnapshot);
+        if (nextHost != null) {
+            nextHost.setHasKeycard(false);
+        }
+        if (nextGuest != null) {
+            nextGuest.setHasKeycard(false);
+        }
 
         return new LevelTransition(nextLevelIndex, nextLevelManager, nextStoneManager, nextItemTracker, nextHost, nextGuest, false);
     }

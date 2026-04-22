@@ -38,6 +38,10 @@ public class StoneManager {
         void onStoneFlight(float x, float y, float vx, float vy);
     }
 
+    public interface SpawnedItemListener {
+        void onItemSpawned(Item item);
+    }
+
     private class Stone {
         Body body;
         float timeAlive = 0;
@@ -64,6 +68,7 @@ public class StoneManager {
     private StoneImpactListener impactListener;
     private StoneThrowListener throwListener;
     private StoneFlightListener flightListener;
+    private SpawnedItemListener spawnedItemListener;
 
     private static final float MIN_THROW_DISTANCE = GameConfig.Stone.MIN_THROW_DISTANCE;
     private static final float POWER_PER_WORLD_UNIT = GameConfig.Stone.POWER_PER_WORLD_UNIT;
@@ -80,6 +85,7 @@ public class StoneManager {
     public void setImpactListener(StoneImpactListener listener) { this.impactListener = listener; }
     public void setThrowListener(StoneThrowListener listener) { this.throwListener = listener; }
     public void setFlightListener(StoneFlightListener listener) { this.flightListener = listener; }
+    public void setSpawnedItemListener(SpawnedItemListener listener) { this.spawnedItemListener = listener; }
 
     public void setChargeState(float power, boolean charging) {
         currentPower = Math.max(0f, Math.min(power, maxPower));
@@ -321,7 +327,10 @@ public class StoneManager {
         if (impactListener != null) {
             impactListener.onStoneImpact(impactX, impactY, 11f, echoColor, enemyHit);
         }
-        levelManager.spawnItem(Item.Type.STONE, impactX, impactY);
+        Item spawnedStone = levelManager.spawnItem(Item.Type.STONE, impactX, impactY);
+        if (spawnedItemListener != null) {
+            spawnedItemListener.onItemSpawned(spawnedStone);
+        }
         world.destroyBody(stone.body);
         iter.remove();
     }

@@ -1,5 +1,6 @@
 package ee.eotv.echoes.server.room.state;
 
+import ee.eotv.echoes.entities.AntidoteStation;
 import ee.eotv.echoes.entities.Door;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
@@ -16,8 +17,6 @@ import java.util.ArrayList;
  * Builds {@link NetMessages.WorldState} payloads from live room entities.
  */
 public final class RoomStateAssembler {
-    public static final long ITEM_SNAPSHOT_INTERVAL_TICKS = 120L;
-
     /**
      * Builds a full world state suitable for UDP replication.
      */
@@ -36,13 +35,14 @@ public final class RoomStateAssembler {
         state.currentLevelIndex = currentLevelIndex;
         state.players = buildPlayers(hostPlayer, guestPlayer);
         state.enemies = buildEnemies(levelManager.getEnemies());
-        state.items = (tick % ITEM_SNAPSHOT_INTERVAL_TICKS) == 0 ? itemTracker.snapshotActiveItems() : null;
+        state.items = itemTracker.snapshotActiveItems();
         state.itemDeltas = itemTracker.drainDeltas();
         state.doors = buildDoors(levelManager);
         state.generators = buildGenerators(levelManager);
         state.levers = buildLevers(levelManager);
         state.soundPlates = buildSoundPlates(levelManager);
         state.pressurePlates = buildPressurePlates(levelManager);
+        state.antidoteStations = buildAntidoteStations(levelManager);
         state.exitUnlocked = levelManager.isExitUnlocked();
         state.gameOver = gameOver;
         state.victory = victory;
@@ -151,6 +151,22 @@ public final class RoomStateAssembler {
             state.pairingId  = plate.getPairingId();
             state.pressed    = plate.isPressed();
             state.lockedOpen = plate.isLockedOpen();
+            out[i] = state;
+        }
+        return out;
+    }
+
+    private NetMessages.AntidoteStationState[] buildAntidoteStations(LevelManager levelManager) {
+        ArrayList<AntidoteStation> stations = levelManager.getAntidoteStations();
+        NetMessages.AntidoteStationState[] out = new NetMessages.AntidoteStationState[stations.size()];
+        for (int i = 0; i < stations.size(); i++) {
+            AntidoteStation station = stations.get(i);
+            NetMessages.AntidoteStationState state = new NetMessages.AntidoteStationState();
+            state.index = i;
+            state.x = station.getPosition().x;
+            state.y = station.getPosition().y;
+            state.used = station.isUsed();
+            state.progress = station.getProgress();
             out[i] = state;
         }
         return out;

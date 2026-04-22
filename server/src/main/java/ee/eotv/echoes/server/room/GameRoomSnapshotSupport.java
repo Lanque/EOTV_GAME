@@ -62,6 +62,10 @@ final class GameRoomSnapshotSupport {
         player.setGodMode(snapshot.godMode);
     }
 
+    static RoomPersistenceManager.PlayerSnapshot capturePlayerSnapshot(Player player) {
+        return capturePlayer(player);
+    }
+
     static void restoreEnemies(LevelManager levelManager, RoomPersistenceManager.EnemySnapshot[] snapshots) {
         if (levelManager == null || snapshots == null) {
             return;

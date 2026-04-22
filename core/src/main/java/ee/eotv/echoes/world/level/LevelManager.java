@@ -6,6 +6,7 @@ import com.badlogic.gdx.maps.objects.RectangleMapObject;
 import com.badlogic.gdx.maps.tiled.renderers.OrthogonalTiledMapRenderer;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.maps.tiled.TiledMap;
+import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
 import com.badlogic.gdx.maps.tiled.TmxMapLoader;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -37,6 +38,8 @@ public class LevelManager {
     private static final float GENERATOR_COMFORT_RADIUS = 4.75f;
     private static final int GENERATOR_LIGHT_RAYS = 48;
     private static final Color GENERATOR_LIGHT_COLOR = new Color(0.78f, 0.96f, 0.72f, 0.82f);
+    private static final int DECORATIVE_SLINGSHOT_GID = 10973;
+    private static final int DECORATIVE_ANTIDOTE_GID = 10978;
 
     private World world;
     private RayHandler rayHandler;
@@ -177,6 +180,7 @@ public class LevelManager {
 
             loadWalls();
             loadSpawns();
+            replaceDecorativePickupTiles();
             loadSanityZonesClient();
             if (!hasExplicitSafeZones) addFallbackSafeZone();
         } else {
@@ -204,6 +208,74 @@ public class LevelManager {
     private void loadSpawns() {
         new LevelSpawnLoader().load(map, this);
         matchPlateDoors();
+    }
+
+    private void replaceDecorativePickupTiles() {
+        if (map == null) {
+            return;
+        }
+        for (MapLayer rawLayer : map.getLayers()) {
+            if (!(rawLayer instanceof TiledMapTileLayer)) {
+                continue;
+            }
+            replaceDecorativePickupTiles((TiledMapTileLayer) rawLayer);
+        }
+    }
+
+    private void replaceDecorativePickupTiles(TiledMapTileLayer layer) {
+        for (int y = 0; y < layer.getHeight(); y++) {
+            for (int x = 0; x < layer.getWidth(); x++) {
+                TiledMapTileLayer.Cell targetCell = layer.getCell(x, y);
+                if (targetCell == null || targetCell.getTile() == null) {
+                    continue;
+                }
+                int tileId = targetCell.getTile().getId();
+                if (tileId != DECORATIVE_SLINGSHOT_GID && tileId != DECORATIVE_ANTIDOTE_GID) {
+                    continue;
+                }
+                TiledMapTileLayer.Cell replacementCell = findNeighborCellCopy(layer, x, y);
+                layer.setCell(x, y, replacementCell);
+            }
+        }
+    }
+
+    private void replaceDecorativeTileAt(float worldX, float worldY) {
+        int tileX = (int) Math.floor(worldX);
+        int tileY = (int) Math.floor(worldY);
+        for (MapLayer rawLayer : map.getLayers()) {
+            if (!(rawLayer instanceof TiledMapTileLayer)) {
+                continue;
+            }
+            TiledMapTileLayer layer = (TiledMapTileLayer) rawLayer;
+            TiledMapTileLayer.Cell targetCell = layer.getCell(tileX, tileY);
+            if (targetCell == null) {
+                continue;
+            }
+            TiledMapTileLayer.Cell replacementCell = findNeighborCellCopy(layer, tileX, tileY);
+            layer.setCell(tileX, tileY, replacementCell);
+        }
+    }
+
+    private TiledMapTileLayer.Cell findNeighborCellCopy(TiledMapTileLayer layer, int tileX, int tileY) {
+        int[][] offsets = new int[][]{
+            {-1, 0},
+            {1, 0},
+            {0, -1},
+            {0, 1}
+        };
+        for (int[] offset : offsets) {
+            TiledMapTileLayer.Cell sourceCell = layer.getCell(tileX + offset[0], tileY + offset[1]);
+            if (sourceCell == null) {
+                continue;
+            }
+            TiledMapTileLayer.Cell copy = new TiledMapTileLayer.Cell();
+            copy.setTile(sourceCell.getTile());
+            copy.setFlipHorizontally(sourceCell.getFlipHorizontally());
+            copy.setFlipVertically(sourceCell.getFlipVertically());
+            copy.setRotation(sourceCell.getRotation());
+            return copy;
+        }
+        return null;
     }
 
     private void loadWalls() {
@@ -272,8 +344,10 @@ public class LevelManager {
         return isWithinGeneratorComfortZone(x, y);
     }
 
-    public void spawnItem(Item.Type type, float x, float y) {
-        items.add(new Item(type, x, y));
+    public Item spawnItem(Item.Type type, float x, float y) {
+        Item item = new Item(type, x, y);
+        items.add(item);
+        return item;
     }
 
     public void spawnDoor(float x, float y) {

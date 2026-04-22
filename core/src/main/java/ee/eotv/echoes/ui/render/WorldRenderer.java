@@ -110,6 +110,10 @@ public class WorldRenderer {
         batch.setProjectionMatrix(camera.combined);
         batch.begin();
 
+        for (Item item : levelManager.getItems()) {
+            item.render(batch);
+        }
+
         localPlayer.render(batch);
 
         if (remotePlayer != null) {

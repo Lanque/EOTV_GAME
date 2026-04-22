@@ -8,8 +8,10 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import ee.eotv.echoes.config.GameConfig;
+import ee.eotv.echoes.entities.AntidoteStation;
 import ee.eotv.echoes.entities.Enemy;
 import ee.eotv.echoes.entities.Generator;
+import ee.eotv.echoes.entities.Item;
 import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
@@ -43,7 +45,14 @@ public final class MultiplayerClientEffectsSystem {
     private static final float LEVER_PULL_TIME = 0.75f;
     private static final float GENERATOR_REPAIR_TIME = GameConfig.Generator.REPAIR_TIME;
     private static final float ANTIDOTE_APPLY_TIME = 5f;
+    private static final float ANTIDOTE_CRAFT_TIME = 10f;
     private static final float ANTIDOTE_RANGE = 1.2f;
+    private static final String ANTIDOTE_CRAFT_HINT_TEXT = "Press E to craft antidote";
+    private static final String ANTIDOTE_CRAFT_HOLD_TEXT = "Hold E to craft antidote";
+    private static final String ANTIDOTE_CRAFT_BLOCKED_TEXT =
+        "Antidote crafting is a very detailed operation, it requires constant attention and light";
+    private static final String SLINGSHOT_BLOCKED_TEXT =
+        "This ancient crossbow can only be wielded by a true master";
     private static final float KEYCARD_DOOR_HINT_RANGE = 1.5f;
     private static final String KEYCARD_DOOR_HINT_TEXT = "This door needs a keycard";
     private static final float SOFTWARE_DOOR_HINT_RANGE = 1.5f;
@@ -187,6 +196,19 @@ public final class MultiplayerClientEffectsSystem {
             return;
         }
 
+        Item blockedSlingshot = findBlockedSlingshotHintTarget(localPlayer, levelManager);
+        if (blockedSlingshot != null) {
+            overlay.renderPrompt(
+                SLINGSHOT_BLOCKED_TEXT,
+                0f,
+                false,
+                new Color(0.9f, 0.68f, 0.3f, 0.95f),
+                0.17f,
+                0.135f
+            );
+            return;
+        }
+
         Lever leverTarget = findLeverTarget(localPlayer, levelManager);
         if (leverTarget != null && !leverTarget.isActivated()) {
             String text = isHoldingRepair ? "Hold E to pull lever" : "Press E to pull lever";
@@ -251,19 +273,46 @@ public final class MultiplayerClientEffectsSystem {
             return;
         }
         LabEnemy target = findStunnedLabEnemy(localPlayer, levelManager);
-        if (target == null) {
+        if (target != null) {
+            boolean holdingInteract = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
+            float progress = Math.min(antidoteHoldTimer / ANTIDOTE_APPLY_TIME, 1f);
+            overlay.renderPrompt(
+                holdingInteract ? "Hold E to apply antidote" : "Press E to apply antidote",
+                progress,
+                true,
+                new Color(0.35f, 0.95f, 0.45f, 0.95f),
+                0.17f,
+                0.135f
+            );
             return;
         }
-        boolean holdingInteract = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
-        float progress = Math.min(antidoteHoldTimer / ANTIDOTE_APPLY_TIME, 1f);
-        overlay.renderPrompt(
-            holdingInteract ? "Hold E to apply antidote" : "Press E to apply antidote",
-            progress,
-            true,
-            new Color(0.35f, 0.95f, 0.45f, 0.95f),
-            0.17f,
-            0.135f
-        );
+
+        AntidoteStation stationTarget = findAntidoteStationTarget(localPlayer, levelManager);
+        if (stationTarget != null) {
+            boolean holdingInteract = KeybindManager.isPressed(KeybindManager.Action.INTERACT);
+            float progress = Math.min(stationTarget.getProgress() / ANTIDOTE_CRAFT_TIME, 1f);
+            overlay.renderPrompt(
+                holdingInteract ? ANTIDOTE_CRAFT_HOLD_TEXT : ANTIDOTE_CRAFT_HINT_TEXT,
+                progress,
+                true,
+                new Color(0.55f, 0.85f, 1f, 0.95f),
+                0.17f,
+                0.135f
+            );
+            return;
+        }
+
+        AntidoteStation blockedStation = findBlockedAntidoteStationHintTarget(localPlayer, levelManager);
+        if (blockedStation != null) {
+            overlay.renderPrompt(
+                ANTIDOTE_CRAFT_BLOCKED_TEXT,
+                0f,
+                false,
+                new Color(0.55f, 0.85f, 1f, 0.95f),
+                0.17f,
+                0.135f
+            );
+        }
     }
 
     public float computeChaseMusicIntensity(LevelManager levelManager, Player localPlayer, Player remotePlayer) {
@@ -687,6 +736,54 @@ public final class MultiplayerClientEffectsSystem {
             LabEnemy labEnemy = (LabEnemy) enemy;
             if (labEnemy.isStunned() && player.getPosition().dst(labEnemy.getPosition()) <= ANTIDOTE_RANGE) {
                 return labEnemy;
+            }
+        }
+        return null;
+    }
+
+    private AntidoteStation findAntidoteStationTarget(Player player, LevelManager levelManager) {
+        if (player == null || levelManager == null || player.hasAntidote) {
+            return null;
+        }
+        if (player.getRole() != Player.Role.FLASHLIGHT && player.getRole() != Player.Role.ALL) {
+            return null;
+        }
+        for (AntidoteStation station : levelManager.getAntidoteStations()) {
+            if (station.isAvailable() && player.getPosition().dst(station.getPosition()) <= ANTIDOTE_RANGE) {
+                return station;
+            }
+        }
+        return null;
+    }
+
+    private AntidoteStation findBlockedAntidoteStationHintTarget(Player player, LevelManager levelManager) {
+        if (player == null || levelManager == null || player.hasAntidote) {
+            return null;
+        }
+        if (player.getRole() == Player.Role.FLASHLIGHT || player.getRole() == Player.Role.ALL) {
+            return null;
+        }
+        for (AntidoteStation station : levelManager.getAntidoteStations()) {
+            if (station.isAvailable() && player.getPosition().dst(station.getPosition()) <= ANTIDOTE_RANGE) {
+                return station;
+            }
+        }
+        return null;
+    }
+
+    private Item findBlockedSlingshotHintTarget(Player player, LevelManager levelManager) {
+        if (player == null || levelManager == null) {
+            return null;
+        }
+        if (player.getRole() == Player.Role.STONES || player.getRole() == Player.Role.ALL) {
+            return null;
+        }
+        for (Item item : levelManager.getItems()) {
+            if (item == null || !item.isActive() || item.getType() != Item.Type.SLINGSHOT) {
+                continue;
+            }
+            if (player.getPosition().dst(item.getPosition()) <= GameConfig.Interaction.ITEM_PICKUP_RANGE) {
+                return item;
             }
         }
         return null;
