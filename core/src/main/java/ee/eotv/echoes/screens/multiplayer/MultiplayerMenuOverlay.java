@@ -166,10 +166,11 @@ public final class MultiplayerMenuOverlay {
     private Table createVictoryMenu() {
         Table table = new Table();
         table.setFillParent(true);
+        table.top().padTop(36f);
         Label label = new Label("VICTORY", skin);
-        label.setFontScale(0.9f);
+        label.setFontScale(0.72f);
         Label subtitle = createLabel("Co-op extraction complete", new Color(0.72f, 0.86f, 0.82f, 0.95f));
-        subtitle.setFontScale(0.48f);
+        subtitle.setFontScale(0.36f);
         subtitle.setAlignment(Align.center);
         victoryStatsTable = new Table();
         TextButton restartBtn = MenuButtonFactory.createButton("RESTART", skin, actions::onRestart);
@@ -178,9 +179,9 @@ public final class MultiplayerMenuOverlay {
         buttonRow.add(restartBtn).width(200).height(50).padRight(14f);
         buttonRow.add(exitBtn).width(220).height(50);
 
-        table.add(label).padBottom(4).row();
-        table.add(subtitle).padBottom(10).row();
-        table.add(victoryStatsTable).width(720f).height(285f).padBottom(18).row();
+        table.add(label).padBottom(2).row();
+        table.add(subtitle).padBottom(8).row();
+        table.add(victoryStatsTable).width(720f).height(248f).padBottom(14).row();
         table.add(buttonRow);
         table.setVisible(false);
         stage.addActor(table);
@@ -208,12 +209,12 @@ public final class MultiplayerMenuOverlay {
         card.defaults().padLeft(18f).padRight(18f);
         Label titleLabel = createLabel(title, titleColor);
         titleLabel.setAlignment(Align.center);
-        titleLabel.setFontScale(0.56f);
-        card.add(titleLabel).colspan(2).growX().padTop(12f).padBottom(8f).row();
+        titleLabel.setFontScale(0.46f);
+        card.add(titleLabel).colspan(2).growX().padTop(10f).padBottom(6f).row();
         Label flavorLabel = createLabel(flavorText(stats), new Color(0.82f, 0.88f, 0.9f, 0.96f));
         flavorLabel.setAlignment(Align.center);
-        flavorLabel.setFontScale(0.30f);
-        card.add(flavorLabel).colspan(2).growX().padBottom(8f).row();
+        flavorLabel.setFontScale(0.24f);
+        card.add(flavorLabel).colspan(2).growX().padBottom(6f).row();
         addStatRow(card, "TIME", formatTime(stats.elapsedSeconds), new Color(0.88f, 1f, 0.94f, 1f));
         addStatRow(card, "GENERATORS", String.valueOf(stats.generatorsRepaired), new Color(0.95f, 0.82f, 0.36f, 1f));
         addStatRow(card, "ANTIDOTES", String.valueOf(stats.antidotesUsed), new Color(0.48f, 0.92f, 0.58f, 1f));
@@ -226,12 +227,12 @@ public final class MultiplayerMenuOverlay {
     private void addStatRow(Table card, String name, String value, Color valueColor) {
         Label nameLabel = createLabel(name, new Color(0.62f, 0.68f, 0.72f, 0.95f));
         Label valueLabel = createLabel(value, valueColor);
-        nameLabel.setFontScale(0.44f);
-        valueLabel.setFontScale(0.62f);
+        nameLabel.setFontScale(0.36f);
+        valueLabel.setFontScale(0.50f);
         nameLabel.setAlignment(Align.left);
         valueLabel.setAlignment(Align.right);
-        card.add(nameLabel).left().growX().padTop(2f).padBottom(2f);
-        card.add(valueLabel).right().width(112f).padTop(2f).padBottom(2f).row();
+        card.add(nameLabel).left().growX().padTop(1f).padBottom(1f);
+        card.add(valueLabel).right().width(112f).padTop(1f).padBottom(1f).row();
     }
 
     private NetMessages.PlayerStats findStats(NetMessages.PlayerStats[] stats, int playerId) {

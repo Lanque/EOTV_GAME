@@ -561,6 +561,10 @@ public class GameRoom {
         if (!gameStarted) {
             return;
         }
+        if (gameOver || victory) {
+            sendWorldState();
+            return;
+        }
         if (hostPlayerEntity == null && guestPlayerEntity != null) {
             elapsedSeconds += Math.max(0f, delta);
             updateSoloGuest(delta, latestInputs.get(GUEST_ID));
