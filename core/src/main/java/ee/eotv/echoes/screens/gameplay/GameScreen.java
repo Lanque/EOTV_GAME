@@ -103,6 +103,7 @@ public class GameScreen implements Screen {
     private boolean replayRecorderTransferred = false;
     private final NetMessages.PlayerStats runStats = new NetMessages.PlayerStats();
     private boolean playerWasDownedForStats = false;
+    private boolean initialAutosaveTriggered = false;
 
     public GameScreen(Main game, boolean loadFromSave) {
         this(game, loadFromSave, GameLevelRegistry.getFirstLevelIndex());
@@ -225,11 +226,13 @@ public class GameScreen implements Screen {
                 @Override
                 public void onGeneratorRepaired() {
                     runStats.generatorsRepaired++;
+                    autosaveProgress("Autosaved: generator repaired");
                 }
 
                 @Override
                 public void onAntidoteUsed() {
                     runStats.antidotesUsed++;
+                    autosaveProgress("Autosaved: antidote applied");
                 }
             }
         );
@@ -246,11 +249,14 @@ public class GameScreen implements Screen {
             SaveManager.loadGame(player, levelManager);
             missionBrief.hideNow();
             objectiveAutosaveTriggered = levelManager.areAllObjectivesCompleted();
+            initialAutosaveTriggered = true;
         }
 
         if (allowAutoRecord && !loadFromSave && this.replayRecorder == null && SettingsManager.isAutoRecordReplays()) {
             startReplayRecording("Replay auto-recording started");
         }
+
+        maybeAutosaveLevelStart(loadFromSave);
     }
 
     @Override
@@ -503,12 +509,13 @@ public class GameScreen implements Screen {
             GameScreen nextScreen = new GameScreen(game, false, nextLevelIndex, replayRecorder, false);
             nextScreen.applyCarryoverFrom(player);
             nextScreen.applyStatsCarryover(runStats);
-            nextScreen.saveProgress();
+            nextScreen.autosaveProgress("Autosaved: next level");
             soundManager.stopAllAudio();
             game.setScreen(nextScreen);
             return;
         }
         isVictory = true;
+        autosaveProgress("Autosaved: victory");
         finishReplayRecordingIfNeeded();
         menuOverlay.setVictoryStats(runStats);
         victoryTable.setVisible(true);
@@ -552,10 +559,23 @@ public class GameScreen implements Screen {
         SaveManager.saveGame(player, levelIndex, levelManager);
     }
 
+    private void autosaveProgress(String message) {
+        SaveManager.autosaveGame(player, levelIndex, levelManager);
+        setReplayStatus(message);
+    }
+
+    private void maybeAutosaveLevelStart(boolean loadFromSave) {
+        if (loadFromSave || initialAutosaveTriggered) {
+            return;
+        }
+        autosaveProgress("Autosaved: level start");
+        initialAutosaveTriggered = true;
+    }
+
     private void maybeAutosaveObjectiveCompletion() {
         boolean objectivesCompleted = levelManager.areAllObjectivesCompleted();
         if (!objectiveAutosaveTriggered && objectivesCompleted) {
-            saveProgress();
+            autosaveProgress("Autosaved: objectives complete");
             objectiveAutosaveTriggered = true;
         } else if (!objectivesCompleted) {
             objectiveAutosaveTriggered = false;

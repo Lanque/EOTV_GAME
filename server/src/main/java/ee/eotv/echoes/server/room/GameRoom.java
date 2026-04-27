@@ -94,6 +94,7 @@ public class GameRoom {
     private boolean gameStarted = false;
     private boolean gameOver = false;
     private boolean victory = false;
+    private boolean objectiveAutosaveTriggered = false;
     private long tick = 0;
     private float elapsedSeconds = 0f;
     private final NetMessages.PlayerStats hostStats = createStats(HOST_ID);
@@ -170,6 +171,7 @@ public class GameRoom {
                 @Override
                 public void onGeneratorRepaired(int playerId) {
                     statsFor(playerId).generatorsRepaired++;
+                    autosaveRoom("generator repaired", "Autosaved: generator repaired");
                 }
             },
             LEVER_PULL_TIME,
@@ -183,7 +185,10 @@ public class GameRoom {
             ANTIDOTE_APPLY_RANGE,
             ANTIDOTE_APPLY_TIME,
             this::sendSoundEvent,
-            playerId -> statsFor(playerId).antidotesUsed++
+            playerId -> {
+                statsFor(playerId).antidotesUsed++;
+                autosaveRoom("antidote applied", "Autosaved: antidote applied");
+            }
         );
     }
 
@@ -367,6 +372,7 @@ public class GameRoom {
 
         sendStartGame(hostConnection, HOST_ID, hostRole);
         sendStartGame(guestConnection, GUEST_ID, guestRole);
+        autosaveRoom("game start");
 
         GameLog.info(LOG_SOURCE, "Room " + id + " game started.");
     }
@@ -489,6 +495,55 @@ public class GameRoom {
                 : e.getMessage();
         }
         eventHub().broadcastTCP(response);
+    }
+
+    private void maybeAutosaveObjectiveCompletion() {
+        boolean objectivesCompleted = levelManager != null && levelManager.areAllObjectivesCompleted();
+        if (!objectiveAutosaveTriggered && objectivesCompleted) {
+            autosaveRoom("objectives complete");
+            objectiveAutosaveTriggered = true;
+        } else if (!objectivesCompleted) {
+            objectiveAutosaveTriggered = false;
+        }
+    }
+
+    private void maybeAutosaveEndState(boolean wasGameOver, boolean wasVictory) {
+        if (!wasGameOver && gameOver) {
+            autosaveRoom("game over");
+        }
+        if (!wasVictory && victory) {
+            autosaveRoom("victory");
+        }
+    }
+
+    private void autosaveRoom(String reason) {
+        autosaveRoom(reason, null);
+    }
+
+    private void autosaveRoom(String reason, String clientMessage) {
+        if (restoreCodeHash == null || restoreCodeHash.trim().isEmpty()) {
+            return;
+        }
+        try {
+            persistenceManager.save(
+                restoreCodeHash,
+                GameRoomSnapshotSupport.capture(
+                    currentLevelIndex,
+                    restoreCodeHash,
+                    hostPlayerEntity,
+                    guestPlayerEntity,
+                    levelManager,
+                    gameOver,
+                    victory
+                )
+            );
+            GameLog.info(LOG_SOURCE, "Room " + id + " autosaved: " + reason + ".");
+            if (clientMessage != null && !clientMessage.trim().isEmpty()) {
+                broadcastPersistenceResponse(NetMessages.PersistenceAction.SAVE, true, clientMessage);
+            }
+        } catch (Exception e) {
+            GameLog.error(LOG_SOURCE, "Room " + id + " autosave failed: " + reason + ".", e);
+        }
     }
 
     public synchronized void restoreSavedRoom() throws java.io.IOException {
@@ -631,10 +686,14 @@ public class GameRoom {
         objectiveSystem.updateCollectiblesAndDoors(hostPlayerEntity, guestPlayerEntity);
         antidoteSystem.updateStations(delta, hostInput, guestInput, hostPlayerEntity, guestPlayerEntity);
         antidoteSystem.updateApplications(delta, hostInput, guestInput, hostPlayerEntity, guestPlayerEntity);
+        maybeAutosaveObjectiveCompletion();
+        boolean wasGameOver = gameOver;
+        boolean wasVictory = victory;
         GameRoomObjectiveSystem.Outcome roomOutcome =
             objectiveSystem.evaluateEndState(hostPlayerEntity, guestPlayerEntity, currentLevelIndex, gameOver, victory);
         gameOver = roomOutcome.isGameOver();
         victory = roomOutcome.isVictory();
+        maybeAutosaveEndState(wasGameOver, wasVictory);
         sanitySupport.sampleTelemetry(delta, hostPlayerEntity, guestPlayerEntity);
 
         sendWorldState();
@@ -679,7 +738,10 @@ public class GameRoom {
         objectiveSystem.updateCollectiblesAndDoors(guestPlayerEntity, null);
         antidoteSystem.updateStations(delta, null, guestInput, null, guestPlayerEntity);
         antidoteSystem.updateApplications(delta, null, guestInput, null, guestPlayerEntity);
+        maybeAutosaveObjectiveCompletion();
 
+        boolean wasGameOver = gameOver;
+        boolean wasVictory = victory;
         gameOver = guestPlayerEntity.isDowned();
         victory = false;
         sampleDownedStats();
@@ -692,6 +754,7 @@ public class GameRoom {
                 victory = true;
             }
         }
+        maybeAutosaveEndState(wasGameOver, wasVictory);
     }
 
     private void applyInput(Player player, NetMessages.InputState input, float delta) {
@@ -901,6 +964,7 @@ public class GameRoom {
         );
         if (transition.isVictory()) {
             victory = true;
+            autosaveRoom("victory");
             return;
         }
 
@@ -920,6 +984,7 @@ public class GameRoom {
 
         gameOver = false;
         victory = false;
+        objectiveAutosaveTriggered = levelManager.areAllObjectivesCompleted();
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
         reviveGraceHost = 0f;
@@ -928,6 +993,7 @@ public class GameRoom {
         pendingToggleLight.clear();
         latestInputs.clear();
         throwQueue.clear();
+        autosaveRoom("level transition");
     }
 
     private void restartCurrentLevel() {
@@ -963,6 +1029,7 @@ public class GameRoom {
         gameStarted = hostPlayerEntity != null || guestPlayerEntity != null;
         gameOver = false;
         victory = false;
+        objectiveAutosaveTriggered = levelManager.areAllObjectivesCompleted();
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
         reviveGraceHost = 0f;
@@ -1049,6 +1116,7 @@ public class GameRoom {
 
         gameOver = snapshot.gameOver;
         victory = snapshot.victory;
+        objectiveAutosaveTriggered = levelManager.areAllObjectivesCompleted();
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
         reviveGraceHost = 0f;
@@ -1107,6 +1175,19 @@ public class GameRoom {
         Connection target = getConnectionForId(connectionId);
         if (target != null) {
             target.sendTCP(response);
+        }
+    }
+
+    private void broadcastPersistenceResponse(NetMessages.PersistenceAction action, boolean success, String message) {
+        NetMessages.RoomPersistenceResponse response = new NetMessages.RoomPersistenceResponse();
+        response.action = action;
+        response.success = success;
+        response.message = message;
+        if (hostConnection != null) {
+            hostConnection.sendTCP(response);
+        }
+        if (guestConnection != null) {
+            guestConnection.sendTCP(response);
         }
     }
 
