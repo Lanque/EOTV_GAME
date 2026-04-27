@@ -182,17 +182,17 @@ public class StoneManager {
         return computeChargePower(getAimVector(player, camera).len());
     }
 
-    public void throwStoneFromNetwork(Player p, float targetX, float targetY, float power) {
-        if (!p.canThrowStones() || p.getAmmo() <= 0) return;
+    public boolean throwStoneFromNetwork(Player p, float targetX, float targetY, float power) {
+        if (!p.canThrowStones() || p.getAmmo() <= 0) return false;
         Vector2 pos = p.getPosition();
         Vector2 aimVector = new Vector2(targetX - pos.x, targetY - pos.y);
         float clampedPower = Math.min(power, maxPower);
         if (!canReleaseThrow(aimVector, clampedPower)) {
-            return;
+            return false;
         }
         Vector2 dir = aimVector.nor();
         if (!throwStone(pos, dir, clampedPower, p)) {
-            return;
+            return false;
         }
         p.setAmmo(p.getAmmo() - 1);
         if (throwListener != null) {
@@ -200,6 +200,7 @@ public class StoneManager {
         } else if (soundManager != null) {
             soundManager.playThrow();
         }
+        return true;
     }
 
     private boolean throwStone(Vector2 pos, Vector2 dir, float power, Player thrower) {

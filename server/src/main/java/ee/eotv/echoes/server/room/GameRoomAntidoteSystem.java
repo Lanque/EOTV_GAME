@@ -14,11 +14,16 @@ final class GameRoomAntidoteSystem {
         void send(NetMessages.SoundType type, float x, float y);
     }
 
+    interface AntidoteUseListener {
+        void onAntidoteUsed(int playerId);
+    }
+
     private final Map<Integer, Float> antidoteTimers;
     private final float antidoteCraftTime;
     private final float antidoteApplyRange;
     private final float antidoteApplyTime;
     private final SoundSink soundSink;
+    private final AntidoteUseListener antidoteUseListener;
 
     private LevelManager levelManager;
 
@@ -27,13 +32,15 @@ final class GameRoomAntidoteSystem {
                            float antidoteCraftTime,
                            float antidoteApplyRange,
                            float antidoteApplyTime,
-                           SoundSink soundSink) {
+                           SoundSink soundSink,
+                           AntidoteUseListener antidoteUseListener) {
         this.levelManager = levelManager;
         this.antidoteTimers = antidoteTimers;
         this.antidoteCraftTime = antidoteCraftTime;
         this.antidoteApplyRange = antidoteApplyRange;
         this.antidoteApplyTime = antidoteApplyTime;
         this.soundSink = soundSink;
+        this.antidoteUseListener = antidoteUseListener;
     }
 
     void updateStations(float delta,
@@ -133,6 +140,9 @@ final class GameRoomAntidoteSystem {
             antidoteTimers.remove(playerId);
             levelManager.checkObjectiveCompletion();
             soundSink.send(NetMessages.SoundType.COLLECT, player.getPosition().x, player.getPosition().y);
+            if (antidoteUseListener != null) {
+                antidoteUseListener.onAntidoteUsed(playerId);
+            }
         } else {
             antidoteTimers.put(playerId, timer);
         }

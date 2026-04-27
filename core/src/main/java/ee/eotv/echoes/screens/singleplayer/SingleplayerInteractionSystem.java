@@ -48,6 +48,11 @@ public final class SingleplayerInteractionSystem {
         void onExitReached();
     }
 
+    public interface StatsSink {
+        void onGeneratorRepaired();
+        void onAntidoteUsed();
+    }
+
     public static final class InteractionTargets {
         private final Lever leverTarget;
         private final Generator repairTarget;
@@ -93,11 +98,19 @@ public final class SingleplayerInteractionSystem {
     private final EnemyAudioTracker enemyAudioTracker = new EnemyAudioTracker();
     private final Map<Enemy, Float> activeScreamPulseTimers = new IdentityHashMap<>();
     private final Map<Enemy, Float> activeScreamPulseIntervals = new IdentityHashMap<>();
+    private final StatsSink statsSink;
     private float antidoteHoldTimer = 0f;
 
     public SingleplayerInteractionSystem(LevelManager levelManager, Player player, SoundManager soundManager,
                                          ExitHandler exitHandler, float generatorRepairTime, float generatorRepairRange,
                                          float leverPullTime, float leverInteractRange) {
+        this(levelManager, player, soundManager, exitHandler, generatorRepairTime, generatorRepairRange,
+            leverPullTime, leverInteractRange, null);
+    }
+
+    public SingleplayerInteractionSystem(LevelManager levelManager, Player player, SoundManager soundManager,
+                                         ExitHandler exitHandler, float generatorRepairTime, float generatorRepairRange,
+                                         float leverPullTime, float leverInteractRange, StatsSink statsSink) {
         this.levelManager = levelManager;
         this.player = player;
         this.soundManager = soundManager;
@@ -106,6 +119,7 @@ public final class SingleplayerInteractionSystem {
         this.generatorRepairRange = generatorRepairRange;
         this.leverPullTime = leverPullTime;
         this.leverInteractRange = leverInteractRange;
+        this.statsSink = statsSink;
     }
 
     public InteractionTargets resolveTargets(boolean holdRepair) {
@@ -501,6 +515,9 @@ public final class SingleplayerInteractionSystem {
                 if (next >= generatorRepairTime) {
                     generator.setRepaired(true);
                     generator.resetRepairNoise();
+                    if (statsSink != null) {
+                        statsSink.onGeneratorRepaired();
+                    }
                     lockLinkedPressurePlates(generator);
                 } else {
                     generator.setRepairProgress(next);
@@ -617,6 +634,9 @@ public final class SingleplayerInteractionSystem {
             return;
         }
         if (player.tryApplyAntidote(antidoteTarget)) {
+            if (statsSink != null) {
+                statsSink.onAntidoteUsed();
+            }
             levelManager.addEcho(antidoteTarget.getPosition().x, antidoteTarget.getPosition().y,
                 8f, new Color(0.4f, 1f, 0.6f, 0.9f));
             soundManager.playCollectAt(antidoteTarget.getPosition().x, antidoteTarget.getPosition().y,

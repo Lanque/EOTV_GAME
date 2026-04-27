@@ -49,6 +49,8 @@ final class MultiplayerGameScreenUi {
     private String sessionInfoText = "";
     private String sessionAlertText = "";
     private boolean sessionAlertWarning = false;
+    private NetMessages.PlayerStats[] victoryStats;
+    private int victoryStatsLocalPlayerId;
     private int lastOverlayFontPx = -1;
     private int lastSkinFontPx = -1;
 
@@ -116,6 +118,12 @@ final class MultiplayerGameScreenUi {
         sessionAlertText = text == null ? "" : text;
         sessionAlertWarning = warning;
         menuOverlay.setSessionAlert(sessionAlertText, sessionAlertWarning);
+    }
+
+    void setVictoryStats(NetMessages.PlayerStats[] stats, int localPlayerId) {
+        victoryStats = stats;
+        victoryStatsLocalPlayerId = localPlayerId;
+        menuOverlay.setVictoryStats(victoryStats, victoryStatsLocalPlayerId);
     }
 
     void renderOverlayState(float delta, boolean paused, boolean gameOver, boolean victory) {
@@ -244,6 +252,7 @@ final class MultiplayerGameScreenUi {
         menuOverlay.setPersistenceStatus(pauseStatusText, pauseStatusSuccess);
         menuOverlay.setSessionInfo(sessionInfoText);
         menuOverlay.setSessionAlert(sessionAlertText, sessionAlertWarning);
+        menuOverlay.setVictoryStats(victoryStats, victoryStatsLocalPlayerId);
 
         lastSkinFontPx = nextSkinFontPx;
         lastOverlayFontPx = nextOverlayFontPx;

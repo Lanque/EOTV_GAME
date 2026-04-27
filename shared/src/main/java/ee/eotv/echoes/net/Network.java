@@ -26,6 +26,8 @@ public class Network {
         kryo.register(NetMessages.WorldState.class);
         kryo.register(NetMessages.PlayerState.class);
         kryo.register(NetMessages.PlayerState[].class);
+        kryo.register(NetMessages.PlayerStats.class);
+        kryo.register(NetMessages.PlayerStats[].class);
         kryo.register(NetMessages.EnemyState.class);
         kryo.register(NetMessages.EnemyState[].class);
         kryo.register(NetMessages.ItemState.class);

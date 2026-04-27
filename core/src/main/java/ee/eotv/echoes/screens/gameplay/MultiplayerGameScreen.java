@@ -473,6 +473,10 @@ public class MultiplayerGameScreen implements Screen, MultiplayerClientEffectsSy
             info += (info.isEmpty() ? "" : "  |  ") + "Role: " + localPlayer.getRole().name();
         }
         ui.setSessionInfo(info);
+        NetMessages.WorldState currentState = worldStateApplier.getCurrentState();
+        if (currentState != null) {
+            ui.setVictoryStats(currentState.playerStats, localPlayerId);
+        }
 
         boolean partnerConnected = worldStateApplier.hasPlayerState(remotePlayerId);
         if (partnerConnected) {

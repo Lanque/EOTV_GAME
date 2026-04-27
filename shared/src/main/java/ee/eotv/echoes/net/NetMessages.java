@@ -143,6 +143,7 @@ public class NetMessages {
         public long tick;
         public int currentLevelIndex;
         public PlayerState[] players;
+        public PlayerStats[] playerStats;
         public EnemyState[] enemies;
         public ItemState[] items;
         public ItemDelta[] itemDeltas;
@@ -155,6 +156,15 @@ public class NetMessages {
         public boolean exitUnlocked;
         public boolean gameOver;
         public boolean victory;
+    }
+
+    public static class PlayerStats {
+        public int playerId;
+        public float elapsedSeconds;
+        public int generatorsRepaired;
+        public int antidotesUsed;
+        public int stonesThrown;
+        public int timesDowned;
     }
 
     public static class PlayerState {
