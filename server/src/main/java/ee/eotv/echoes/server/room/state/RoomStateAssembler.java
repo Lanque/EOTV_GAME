@@ -28,12 +28,14 @@ public final class RoomStateAssembler {
         LevelManager levelManager,
         RoomItemTracker itemTracker,
         boolean gameOver,
-        boolean victory
+        boolean victory,
+        NetMessages.PlayerStats[] playerStats
     ) {
         NetMessages.WorldState state = new NetMessages.WorldState();
         state.tick = tick;
         state.currentLevelIndex = currentLevelIndex;
         state.players = buildPlayers(hostPlayer, guestPlayer);
+        state.playerStats = playerStats;
         state.enemies = buildEnemies(levelManager.getEnemies());
         state.items = itemTracker.snapshotActiveItems();
         state.itemDeltas = itemTracker.drainDeltas();

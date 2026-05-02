@@ -95,6 +95,11 @@ public class GameRoom {
     private boolean gameOver = false;
     private boolean victory = false;
     private long tick = 0;
+    private float elapsedSeconds = 0f;
+    private final NetMessages.PlayerStats hostStats = createStats(HOST_ID);
+    private final NetMessages.PlayerStats guestStats = createStats(GUEST_ID);
+    private boolean hostWasDowned = false;
+    private boolean guestWasDowned = false;
 
     private float reviveTimerHost = 0f;
     private float reviveTimerGuest = 0f;
@@ -161,6 +166,11 @@ public class GameRoom {
                 public void loadNextLevel() {
                     GameRoom.this.loadNextLevel();
                 }
+
+                @Override
+                public void onGeneratorRepaired(int playerId) {
+                    statsFor(playerId).generatorsRepaired++;
+                }
             },
             LEVER_PULL_TIME,
             GENERATOR_REPAIR_TIME
@@ -172,7 +182,8 @@ public class GameRoom {
             ANTIDOTE_CRAFT_TIME,
             ANTIDOTE_APPLY_RANGE,
             ANTIDOTE_APPLY_TIME,
-            this::sendSoundEvent
+            this::sendSoundEvent,
+            playerId -> statsFor(playerId).antidotesUsed++
         );
     }
 
@@ -293,6 +304,11 @@ public class GameRoom {
         antidoteTimers.remove(playerId);
         latestInputs.remove(playerId);
         pendingToggleLight.remove(playerId);
+        if (playerId == HOST_ID) {
+            hostWasDowned = false;
+        } else if (playerId == GUEST_ID) {
+            guestWasDowned = false;
+        }
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
         reviveGraceHost = 0f;
@@ -545,7 +561,12 @@ public class GameRoom {
         if (!gameStarted) {
             return;
         }
+        if (gameOver || victory) {
+            sendWorldState();
+            return;
+        }
         if (hostPlayerEntity == null && guestPlayerEntity != null) {
+            elapsedSeconds += Math.max(0f, delta);
             updateSoloGuest(delta, latestInputs.get(GUEST_ID));
             sendWorldState();
             return;
@@ -553,6 +574,7 @@ public class GameRoom {
         if (hostPlayerEntity == null) {
             return;
         }
+        elapsedSeconds += Math.max(0f, delta);
 
         NetMessages.InputState hostInput = latestInputs.get(HOST_ID);
         NetMessages.InputState guestInput = latestInputs.get(GUEST_ID);
@@ -601,6 +623,7 @@ public class GameRoom {
         reviveTimerGuest = timers.getGuestProgress();
         reviveGraceHost = timers.getHostGrace();
         reviveGraceGuest = timers.getGuestGrace();
+        sampleDownedStats();
         sanitySupport.updateSanityForPlayers(delta, hostPlayerEntity, guestPlayerEntity, this::triggerSanityScream);
         objectiveSystem.updateLevers(delta, interactionTargets.getHostLever(), interactionTargets.getGuestLever());
         objectiveSystem.updateGenerators(delta, interactionTargets.getHostGenerator(), interactionTargets.getGuestGenerator());
@@ -659,6 +682,7 @@ public class GameRoom {
 
         gameOver = guestPlayerEntity.isDowned();
         victory = false;
+        sampleDownedStats();
         sanitySupport.sampleTelemetry(delta, hostPlayerEntity, guestPlayerEntity);
         if (levelManager.isExitUnlocked() && levelManager.getExitZone() != null
             && levelManager.getExitZone().getBounds().contains(guestPlayerEntity.getPosition())) {
@@ -698,9 +722,13 @@ public class GameRoom {
         NetMessages.ThrowStone throwStone;
         while ((throwStone = throwQueue.poll()) != null) {
             if (throwStone.playerId == HOST_ID && hostTarget == null) {
-                stoneManager.throwStoneFromNetwork(hostPlayerEntity, throwStone.targetX, throwStone.targetY, throwStone.power);
+                if (stoneManager.throwStoneFromNetwork(hostPlayerEntity, throwStone.targetX, throwStone.targetY, throwStone.power)) {
+                    hostStats.stonesThrown++;
+                }
             } else if (throwStone.playerId == GUEST_ID && guestPlayerEntity != null && guestTarget == null) {
-                stoneManager.throwStoneFromNetwork(guestPlayerEntity, throwStone.targetX, throwStone.targetY, throwStone.power);
+                if (stoneManager.throwStoneFromNetwork(guestPlayerEntity, throwStone.targetX, throwStone.targetY, throwStone.power)) {
+                    guestStats.stonesThrown++;
+                }
             }
         }
     }
@@ -734,9 +762,69 @@ public class GameRoom {
             levelManager,
             itemTracker,
             gameOver,
-            victory
+            victory,
+            buildStatsSnapshot()
         );
         eventHub().broadcastUDP(state);
+    }
+
+    private static NetMessages.PlayerStats createStats(int playerId) {
+        NetMessages.PlayerStats stats = new NetMessages.PlayerStats();
+        stats.playerId = playerId;
+        return stats;
+    }
+
+    private NetMessages.PlayerStats[] buildStatsSnapshot() {
+        hostStats.elapsedSeconds = elapsedSeconds;
+        guestStats.elapsedSeconds = elapsedSeconds;
+        return new NetMessages.PlayerStats[] {
+            hostPlayerEntity == null ? null : copyStats(hostStats),
+            guestPlayerEntity == null ? null : copyStats(guestStats)
+        };
+    }
+
+    private NetMessages.PlayerStats copyStats(NetMessages.PlayerStats source) {
+        NetMessages.PlayerStats copy = new NetMessages.PlayerStats();
+        copy.playerId = source.playerId;
+        copy.elapsedSeconds = source.elapsedSeconds;
+        copy.generatorsRepaired = source.generatorsRepaired;
+        copy.antidotesUsed = source.antidotesUsed;
+        copy.stonesThrown = source.stonesThrown;
+        copy.timesDowned = source.timesDowned;
+        return copy;
+    }
+
+    private NetMessages.PlayerStats statsFor(int playerId) {
+        return playerId == HOST_ID ? hostStats : guestStats;
+    }
+
+    private void resetRunStats() {
+        elapsedSeconds = 0f;
+        resetStats(hostStats);
+        resetStats(guestStats);
+        hostWasDowned = false;
+        guestWasDowned = false;
+    }
+
+    private void resetStats(NetMessages.PlayerStats stats) {
+        stats.elapsedSeconds = 0f;
+        stats.generatorsRepaired = 0;
+        stats.antidotesUsed = 0;
+        stats.stonesThrown = 0;
+        stats.timesDowned = 0;
+    }
+
+    private void sampleDownedStats() {
+        boolean hostDowned = hostPlayerEntity != null && hostPlayerEntity.isDowned();
+        boolean guestDowned = guestPlayerEntity != null && guestPlayerEntity.isDowned();
+        if (hostDowned && !hostWasDowned) {
+            hostStats.timesDowned++;
+        }
+        if (guestDowned && !guestWasDowned) {
+            guestStats.timesDowned++;
+        }
+        hostWasDowned = hostDowned;
+        guestWasDowned = guestDowned;
     }
 
     private NetMessages.InputState copyInput(NetMessages.InputState input, int playerId) {
@@ -884,6 +972,7 @@ public class GameRoom {
         latestInputs.clear();
         throwQueue.clear();
         tick = 0L;
+        resetRunStats();
     }
 
     private void restoreSnapshot(RoomPersistenceManager.RoomSnapshot snapshot) {

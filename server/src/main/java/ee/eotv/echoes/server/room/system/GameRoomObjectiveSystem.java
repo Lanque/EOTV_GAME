@@ -22,6 +22,7 @@ public final class GameRoomObjectiveSystem {
         void sendSound(NetMessages.SoundType type, float x, float y);
         void sendEcho(float x, float y, float radius, Color color);
         void loadNextLevel();
+        void onGeneratorRepaired(int playerId);
     }
 
     public static final class Outcome {
@@ -95,6 +96,7 @@ public final class GameRoomObjectiveSystem {
                 if (next >= generatorRepairTime) {
                     generator.setRepaired(true);
                     generator.resetRepairNoise();
+                    eventSink.onGeneratorRepaired(generator == hostTarget ? 1 : 2);
                     lockLinkedPressurePlates(generator);
                 } else {
                     generator.setRepairProgress(next);

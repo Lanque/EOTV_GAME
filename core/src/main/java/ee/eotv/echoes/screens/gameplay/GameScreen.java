@@ -41,6 +41,7 @@ import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.managers.KeybindManager;
 import ee.eotv.echoes.managers.SettingsManager;
 import ee.eotv.echoes.managers.SanitySystem;
+import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.replay.ReplayData;
 import ee.eotv.echoes.replay.ReplayRecorder;
 import ee.eotv.echoes.replay.ReplayStorage;
@@ -100,6 +101,8 @@ public class GameScreen implements Screen {
     private boolean wasPlayerDowned = false;
     private boolean wasEndState = false;
     private boolean replayRecorderTransferred = false;
+    private final NetMessages.PlayerStats runStats = new NetMessages.PlayerStats();
+    private boolean playerWasDownedForStats = false;
 
     public GameScreen(Main game, boolean loadFromSave) {
         this(game, loadFromSave, GameLevelRegistry.getFirstLevelIndex());
@@ -118,6 +121,7 @@ public class GameScreen implements Screen {
         this.game = game;
         this.levelIndex = GameLevelRegistry.clampLevelIndex(levelIndex);
         this.replayRecorder = replayRecorder;
+        this.runStats.playerId = 1;
 
         camera = new OrthographicCamera();
         camera.setToOrtho(false, 40, 30);
@@ -141,6 +145,7 @@ public class GameScreen implements Screen {
             }
         });
         stoneManager.setThrowListener((x, y, dirX, dirY, power) -> {
+            runStats.stonesThrown++;
             soundManager.playThrowAt(x, y, player.getPosition().x, player.getPosition().y, 0.9f, 18f);
             worldRenderer.spawnStoneThrowParticles(x, y, dirX, dirY);
         });
@@ -215,7 +220,18 @@ public class GameScreen implements Screen {
             generatorRepairTime,
             generatorRepairRange,
             leverPullTime,
-            leverInteractRange
+            leverInteractRange,
+            new SingleplayerInteractionSystem.StatsSink() {
+                @Override
+                public void onGeneratorRepaired() {
+                    runStats.generatorsRepaired++;
+                }
+
+                @Override
+                public void onAntidoteUsed() {
+                    runStats.antidotesUsed++;
+                }
+            }
         );
         sanityEffectsSystem = new SingleplayerSanityEffectsSystem(
             sanitySystem,
@@ -282,11 +298,13 @@ public class GameScreen implements Screen {
     }
 
     private void updateGameplay(float delta) {
+        runStats.elapsedSeconds += Math.max(0f, delta);
         if (player.isGodMode()) {
             levelManager.getContactListener().clearGameOver();
         }
         if (levelManager.getContactListener().isGameOver()) {
             isGameOverState = true;
+            runStats.timesDowned++;
             finishReplayRecordingIfNeeded();
             gameOverTable.setVisible(true);
             Gdx.input.setInputProcessor(stage);
@@ -314,6 +332,7 @@ public class GameScreen implements Screen {
                 ? interactionTargets
                 : new SingleplayerInteractionSystem.InteractionTargets(null, null, null, null)
         );
+        sampleDownedStats();
     }
 
     private void stunLabEnemyNear(float x, float y) {
@@ -483,6 +502,7 @@ public class GameScreen implements Screen {
             }
             GameScreen nextScreen = new GameScreen(game, false, nextLevelIndex, replayRecorder, false);
             nextScreen.applyCarryoverFrom(player);
+            nextScreen.applyStatsCarryover(runStats);
             nextScreen.saveProgress();
             soundManager.stopAllAudio();
             game.setScreen(nextScreen);
@@ -490,8 +510,28 @@ public class GameScreen implements Screen {
         }
         isVictory = true;
         finishReplayRecordingIfNeeded();
+        menuOverlay.setVictoryStats(runStats);
         victoryTable.setVisible(true);
         Gdx.input.setInputProcessor(stage);
+    }
+
+    private void sampleDownedStats() {
+        boolean downed = player != null && player.isDowned();
+        if (downed && !playerWasDownedForStats) {
+            runStats.timesDowned++;
+        }
+        playerWasDownedForStats = downed;
+    }
+
+    private void applyStatsCarryover(NetMessages.PlayerStats previousStats) {
+        if (previousStats == null) {
+            return;
+        }
+        runStats.elapsedSeconds = previousStats.elapsedSeconds;
+        runStats.generatorsRepaired = previousStats.generatorsRepaired;
+        runStats.antidotesUsed = previousStats.antidotesUsed;
+        runStats.stonesThrown = previousStats.stonesThrown;
+        runStats.timesDowned = previousStats.timesDowned;
     }
 
     private void applyCarryoverFrom(Player previousPlayer) {
