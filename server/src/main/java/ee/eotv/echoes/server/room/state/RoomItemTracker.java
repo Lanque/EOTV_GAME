@@ -55,6 +55,7 @@ public final class RoomItemTracker {
         tracked.type = item.getType();
         tracked.x = item.getPosition().x;
         tracked.y = item.getPosition().y;
+        tracked.glowsInDarkness = item.glowsInDarkness();
         tracked.active = active;
         trackedItems.put(id, tracked);
     }
@@ -86,6 +87,7 @@ public final class RoomItemTracker {
         delta.x = tracked.x;
         delta.y = tracked.y;
         delta.type = Item.toNetType(tracked.type);
+        delta.glowsInDarkness = tracked.glowsInDarkness;
         pendingItemDeltas.add(delta);
     }
 
@@ -103,6 +105,7 @@ public final class RoomItemTracker {
             state.x = tracked.x;
             state.y = tracked.y;
             state.type = Item.toNetType(tracked.type);
+            state.glowsInDarkness = tracked.glowsInDarkness;
             snapshot.add(state);
         }
         return snapshot.toArray(new NetMessages.ItemState[0]);
@@ -137,6 +140,7 @@ public final class RoomItemTracker {
         Item.Type type;
         float x;
         float y;
+        boolean glowsInDarkness;
         boolean active;
     }
 }

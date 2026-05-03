@@ -210,7 +210,14 @@ public class MultiplayerWorldStateApplier {
             networkItemsById.clear();
             for (NetMessages.ItemState itemState : currentState.items) {
                 if (itemState != null) {
-                    spawnTrackedItem(levelManager, itemState.id, itemState.type, itemState.x, itemState.y);
+                    spawnTrackedItem(
+                        levelManager,
+                        itemState.id,
+                        itemState.type,
+                        itemState.x,
+                        itemState.y,
+                        itemState.glowsInDarkness
+                    );
                 }
             }
         }
@@ -222,7 +229,14 @@ public class MultiplayerWorldStateApplier {
                 if (itemDelta.removed) {
                     removeTrackedItem(levelManager, itemDelta.id, itemDelta.type, itemDelta.x, itemDelta.y);
                 } else {
-                    spawnTrackedItem(levelManager, itemDelta.id, itemDelta.type, itemDelta.x, itemDelta.y);
+                    spawnTrackedItem(
+                        levelManager,
+                        itemDelta.id,
+                        itemDelta.type,
+                        itemDelta.x,
+                        itemDelta.y,
+                        itemDelta.glowsInDarkness
+                    );
                 }
             }
         }
@@ -328,9 +342,10 @@ public class MultiplayerWorldStateApplier {
         }
     }
 
-    private void spawnTrackedItem(LevelManager levelManager, int itemId, NetMessages.ItemType itemType, float x, float y) {
+    private void spawnTrackedItem(LevelManager levelManager, int itemId, NetMessages.ItemType itemType,
+                                  float x, float y, boolean glowsInDarkness) {
         removeTrackedItem(levelManager, itemId, itemType, x, y);
-        levelManager.spawnItem(Item.fromNetType(itemType), x, y);
+        levelManager.spawnItem(Item.fromNetType(itemType), x, y, glowsInDarkness);
         int lastIndex = levelManager.getItems().size() - 1;
         if (lastIndex >= 0) {
             networkItemsById.put(itemId, levelManager.getItems().get(lastIndex));
