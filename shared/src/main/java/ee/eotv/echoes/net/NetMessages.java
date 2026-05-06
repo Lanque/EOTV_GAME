@@ -207,6 +207,7 @@ public class NetMessages {
         public float x;
         public float y;
         public ItemType type;
+        public boolean glowsInDarkness;
     }
 
     public static class ItemDelta {
@@ -215,6 +216,7 @@ public class NetMessages {
         public float x;
         public float y;
         public ItemType type;
+        public boolean glowsInDarkness;
     }
 
     public static class DoorState {

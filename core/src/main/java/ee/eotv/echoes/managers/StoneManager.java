@@ -330,7 +330,7 @@ public class StoneManager {
         if (impactListener != null) {
             impactListener.onStoneImpact(impactX, impactY, 11f, echoColor, enemyHit);
         }
-        Item spawnedStone = levelManager.spawnItem(Item.Type.STONE, impactX, impactY);
+        Item spawnedStone = levelManager.spawnItem(Item.Type.STONE, impactX, impactY, true);
         if (spawnedItemListener != null) {
             spawnedItemListener.onItemSpawned(spawnedStone);
         }

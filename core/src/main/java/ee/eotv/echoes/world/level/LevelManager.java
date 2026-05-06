@@ -25,6 +25,7 @@ import ee.eotv.echoes.world.physics.WorldContactListener;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.Map;
 
 public class LevelManager {
@@ -38,6 +39,11 @@ public class LevelManager {
     private static final float GENERATOR_COMFORT_RADIUS = 4.75f;
     private static final int GENERATOR_LIGHT_RAYS = 48;
     private static final Color GENERATOR_LIGHT_COLOR = new Color(0.78f, 0.96f, 0.72f, 0.82f);
+    private static final int THROWN_STONE_LIGHT_RAYS = 32;
+    private static final float THROWN_STONE_LIGHT_RADIUS = 2.35f;
+    private static final float THROWN_STONE_LIGHT_INTERVAL = 1.15f;
+    private static final float THROWN_STONE_LIGHT_FLASH_DURATION = 0.18f;
+    private static final Color THROWN_STONE_LIGHT_COLOR = new Color(0.92f, 0.97f, 1f, 0.78f);
     private static final int DECORATIVE_SLINGSHOT_GID = 10973;
     private static final int DECORATIVE_ANTIDOTE_GID = 10978;
 
@@ -72,6 +78,7 @@ public class LevelManager {
     private ArrayList<float[]> plateDoorMarkers = new ArrayList<>();
     private ArrayList<Rectangle> sanitySafeZones = new ArrayList<>();
     private final Map<Generator, PointLight> repairedGeneratorLights = new IdentityHashMap<>();
+    private final Map<Item, PointLight> glowingThrownStoneLights = new IdentityHashMap<>();
     private final ArrayList<Vector2> ventilationSources = new ArrayList<>();
     private final ArrayList<Vector2> waterDropSources = new ArrayList<>();
     private final ArrayList<Vector2> waterPipeSources = new ArrayList<>();
@@ -95,6 +102,7 @@ public class LevelManager {
 
     private TiledMap map;
     private float physicsAccumulator = 0f;
+    private float thrownStoneLightTimer = 0f;
 
     public LevelManager() {
         this(DEFAULT_ASSET_MAP_PATH, DEFAULT_FILE_MAP_PATH, true);
@@ -345,7 +353,11 @@ public class LevelManager {
     }
 
     public Item spawnItem(Item.Type type, float x, float y) {
-        Item item = new Item(type, x, y);
+        return spawnItem(type, x, y, false);
+    }
+
+    public Item spawnItem(Item.Type type, float x, float y, boolean glowsInDarkness) {
+        Item item = new Item(type, x, y, glowsInDarkness);
         items.add(item);
         return item;
     }
@@ -606,6 +618,7 @@ public class LevelManager {
             physicsAccumulator -= FIXED_STEP;
         }
         updateGeneratorComfortLights();
+        updateThrownStoneLights(delta);
         if (rayHandler != null) {
             echoSystem.update(delta, activeEchoes, activeEchoTimers, activeEchoBaseAlphas,
                 stoneEchoes, stoneEchoTimers, stoneEchoBaseAlphas);
@@ -619,6 +632,7 @@ public class LevelManager {
             }
         }
         repairedGeneratorLights.clear();
+        clearThrownStoneLights();
         echoSystem.dispose(activeEchoes, activeEchoTimers, activeEchoBaseAlphas,
             stoneEchoes, stoneEchoTimers, stoneEchoBaseAlphas, enemies);
 
@@ -868,6 +882,81 @@ public class LevelManager {
                 repairedGeneratorLights.remove(generator);
             }
         }
+    }
+
+    private void updateThrownStoneLights(float delta) {
+        thrownStoneLightTimer += delta;
+        if (rayHandler == null || !lightingEnabled) {
+            clearThrownStoneLights();
+            return;
+        }
+
+        for (Item item : items) {
+            if (!shouldPulseLight(item)) {
+                continue;
+            }
+
+            PointLight light = glowingThrownStoneLights.get(item);
+            if (light == null) {
+                light = new PointLight(
+                    rayHandler,
+                    THROWN_STONE_LIGHT_RAYS,
+                    new Color(THROWN_STONE_LIGHT_COLOR),
+                    THROWN_STONE_LIGHT_RADIUS,
+                    item.getPosition().x,
+                    item.getPosition().y
+                );
+                light.setContactFilter((short) 0x0001, (short) 0, (short) ~Player.CATEGORY_PLAYER);
+                light.setSoft(true);
+                light.setXray(false);
+                glowingThrownStoneLights.put(item, light);
+            }
+
+            light.setPosition(item.getPosition().x, item.getPosition().y);
+            float phaseOffset = item.getPosition().x * 0.11f + item.getPosition().y * 0.07f;
+            float phase = (thrownStoneLightTimer + phaseOffset) % THROWN_STONE_LIGHT_INTERVAL;
+            if (phase < THROWN_STONE_LIGHT_FLASH_DURATION) {
+                float pulse = (float) Math.sin((phase / THROWN_STONE_LIGHT_FLASH_DURATION) * Math.PI);
+                light.setDistance(THROWN_STONE_LIGHT_RADIUS * (0.72f + pulse * 0.28f));
+                light.setColor(
+                    THROWN_STONE_LIGHT_COLOR.r,
+                    THROWN_STONE_LIGHT_COLOR.g,
+                    THROWN_STONE_LIGHT_COLOR.b,
+                    THROWN_STONE_LIGHT_COLOR.a * pulse
+                );
+                light.setActive(true);
+            } else {
+                light.setActive(false);
+            }
+        }
+
+        Iterator<Map.Entry<Item, PointLight>> iterator = glowingThrownStoneLights.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<Item, PointLight> entry = iterator.next();
+            if (shouldPulseLight(entry.getKey())) {
+                continue;
+            }
+            if (entry.getValue() != null) {
+                entry.getValue().remove();
+            }
+            iterator.remove();
+        }
+    }
+
+    private boolean shouldPulseLight(Item item) {
+        return item != null
+            && item.isActive()
+            && item.getType() == Item.Type.STONE
+            && item.glowsInDarkness();
+    }
+
+    private void clearThrownStoneLights() {
+        for (PointLight pointLight : glowingThrownStoneLights.values()) {
+            if (pointLight != null) {
+                pointLight.remove();
+            }
+        }
+        glowingThrownStoneLights.clear();
     }
 
     private void initializeAtmosphereSources() {

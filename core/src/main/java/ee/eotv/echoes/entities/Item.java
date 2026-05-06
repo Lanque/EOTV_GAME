@@ -49,11 +49,17 @@ public class Item {
 
     private final Vector2 position;
     private final Type type;
+    private final boolean glowsInDarkness;
     private boolean active = true;
 
     public Item(Type type, float x, float y) {
+        this(type, x, y, false);
+    }
+
+    public Item(Type type, float x, float y, boolean glowsInDarkness) {
         this.type = type;
         this.position = new Vector2(x, y);
+        this.glowsInDarkness = glowsInDarkness;
     }
 
     public void render(ShapeRenderer shapeRenderer) {
@@ -144,6 +150,7 @@ public class Item {
 
     public Vector2 getPosition() { return position; }
     public Type getType() { return type; }
+    public boolean glowsInDarkness() { return glowsInDarkness; }
     public boolean isActive() { return active; }
     public void collect() { this.active = false; }
     public void setActive(boolean value) { this.active = value; }
