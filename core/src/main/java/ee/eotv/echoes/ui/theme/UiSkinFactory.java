@@ -18,10 +18,12 @@ public final class UiSkinFactory {
     private static final float MENU_UP_GRAY = 0.2f;
     private static final float MENU_DOWN_GRAY = 0.4f;
     private static final float MENU_OVER_GRAY = 0.3f;
+    private static final float MENU_DISABLED_GRAY = 0.12f;
     private static final float MENU_ALPHA = 1f;
     private static final float OVERLAY_UP_GRAY = 0.3f;
     private static final float OVERLAY_DOWN_GRAY = 0.5f;
     private static final float OVERLAY_OVER_GRAY = 0.4f;
+    private static final float OVERLAY_DISABLED_GRAY = 0.18f;
     private static final float OVERLAY_ALPHA = 0.9f;
 
     private UiSkinFactory() {
@@ -66,7 +68,13 @@ public final class UiSkinFactory {
         buttonStyle.up = skin.newDrawable("white", upGray, upGray, upGray, alpha);
         buttonStyle.down = skin.newDrawable("white", downGray, downGray, downGray, alpha);
         buttonStyle.over = skin.newDrawable("white", overGray, overGray, overGray, alpha);
+        float disabledGray = alpha >= MENU_ALPHA ? MENU_DISABLED_GRAY : OVERLAY_DISABLED_GRAY;
+        buttonStyle.disabled = skin.newDrawable("white", disabledGray, disabledGray, disabledGray, Math.max(0.82f, alpha));
         buttonStyle.font = skin.getFont("default");
+        buttonStyle.fontColor = new Color(0.96f, 0.96f, 0.98f, 1f);
+        buttonStyle.overFontColor = new Color(1f, 1f, 1f, 1f);
+        buttonStyle.downFontColor = new Color(1f, 1f, 1f, 1f);
+        buttonStyle.disabledFontColor = new Color(0.52f, 0.56f, 0.62f, 0.95f);
         skin.add("default", buttonStyle);
 
         ScrollPane.ScrollPaneStyle scrollPaneStyle = new ScrollPane.ScrollPaneStyle();
@@ -139,10 +147,25 @@ public final class UiSkinFactory {
         TextField.TextFieldStyle fieldStyle = new TextField.TextFieldStyle();
         fieldStyle.font = skin.getFont("default");
         fieldStyle.fontColor = Color.WHITE;
+        fieldStyle.disabledFontColor = new Color(0.58f, 0.62f, 0.68f, 0.95f);
 
         Drawable fieldBg = skin.newDrawable("white", bgGray, bgGray, bgGray, bgAlpha);
+        Drawable disabledFieldBg = skin.newDrawable(
+            "white",
+            Math.max(0f, bgGray - 0.04f),
+            Math.max(0f, bgGray - 0.04f),
+            Math.max(0f, bgGray - 0.04f),
+            Math.max(0.82f, bgAlpha)
+        );
         if (fieldBg instanceof BaseDrawable) {
             BaseDrawable pad = (BaseDrawable) fieldBg;
+            pad.setLeftWidth(padX);
+            pad.setRightWidth(padX);
+            pad.setTopHeight(padY);
+            pad.setBottomHeight(padY);
+        }
+        if (disabledFieldBg instanceof BaseDrawable) {
+            BaseDrawable pad = (BaseDrawable) disabledFieldBg;
             pad.setLeftWidth(padX);
             pad.setRightWidth(padX);
             pad.setTopHeight(padY);
@@ -155,6 +178,7 @@ public final class UiSkinFactory {
         }
 
         fieldStyle.background = fieldBg;
+        fieldStyle.disabledBackground = disabledFieldBg;
         fieldStyle.cursor = cursor;
         skin.add("default", fieldStyle);
     }
