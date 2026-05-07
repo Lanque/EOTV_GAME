@@ -33,12 +33,20 @@ public class SaveManager {
     }
 
     public static void saveGame(Player player, int levelIndex, LevelManager levelManager) {
+        saveGame(player, levelIndex, levelManager, false);
+    }
+
+    public static void autosaveGame(Player player, int levelIndex, LevelManager levelManager) {
+        saveGame(player, levelIndex, levelManager, true);
+    }
+
+    private static void saveGame(Player player, int levelIndex, LevelManager levelManager, boolean autosave) {
         Preferences prefs = Gdx.app.getPreferences(PREFS_NAME);
-        SaveData saveData = buildSaveData(player, levelIndex, levelManager);
+        SaveData saveData = buildSaveData(player, levelIndex, levelManager, autosave);
         prefs.putString(SAVE_DATA_KEY, JSON.toJson(saveData));
         prefs.flush();
 
-        GameLog.info(LOG_SOURCE, "Game saved at level " + saveData.levelIndex + ".");
+        GameLog.info(LOG_SOURCE, (autosave ? "Autosave" : "Game save") + " stored at level " + saveData.levelIndex + ".");
     }
 
     public static void loadGame(Player player) {
@@ -121,14 +129,17 @@ public class SaveManager {
         if (saveData == null) {
             return "No save";
         }
-        return "LEVEL " + GameLevelRegistry.clampLevelIndex(saveData.levelIndex) + " - " + formatSavedAt(saveData.savedAtEpochMs);
+        String label = saveData.autosave ? "AUTOSAVE" : "SAVE";
+        return label + " - LEVEL " + GameLevelRegistry.clampLevelIndex(saveData.levelIndex)
+            + " - " + formatSavedAt(saveData.savedAtEpochMs);
     }
 
-    private static SaveData buildSaveData(Player player, int levelIndex, LevelManager levelManager) {
+    private static SaveData buildSaveData(Player player, int levelIndex, LevelManager levelManager, boolean autosave) {
         SaveData saveData = new SaveData();
         saveData.version = SAVE_VERSION;
         saveData.levelIndex = GameLevelRegistry.clampLevelIndex(levelIndex);
         saveData.savedAtEpochMs = System.currentTimeMillis();
+        saveData.autosave = autosave;
 
         PlayerData playerData = new PlayerData();
         playerData.posX = player.getPosition().x;
@@ -236,6 +247,7 @@ public class SaveManager {
         public int version;
         public int levelIndex;
         public long savedAtEpochMs;
+        public boolean autosave;
         public PlayerData player;
         public WorldData world;
     }

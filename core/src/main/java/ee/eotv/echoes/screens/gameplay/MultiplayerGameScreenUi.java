@@ -1,6 +1,8 @@
 package ee.eotv.echoes.screens.gameplay;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -51,6 +53,8 @@ final class MultiplayerGameScreenUi {
     private boolean sessionAlertWarning = false;
     private NetMessages.PlayerStats[] victoryStats;
     private int victoryStatsLocalPlayerId;
+    private String toastMessage;
+    private float toastTimer;
     private int lastOverlayFontPx = -1;
     private int lastSkinFontPx = -1;
 
@@ -100,6 +104,7 @@ final class MultiplayerGameScreenUi {
         NetMessages.RoomPersistenceResponse response;
         while ((response = client.getPersistenceResponses().poll()) != null) {
             menuOverlay.setPersistenceStatus(response.message, response.success);
+            showToast(response.message);
         }
     }
 
@@ -140,6 +145,7 @@ final class MultiplayerGameScreenUi {
         } else if (victory) {
             menuOverlay.renderVictory(delta);
         }
+        renderToast(delta);
     }
 
     void refreshInputProcessor(boolean paused, boolean gameOver, boolean victory) {
@@ -223,6 +229,41 @@ final class MultiplayerGameScreenUi {
                 actions.onCopySecretCode();
             }
         }, restoreCode, lobbyId);
+    }
+
+    private void showToast(String message) {
+        if (message == null || message.trim().isEmpty()) {
+            return;
+        }
+        toastMessage = message;
+        toastTimer = 3.5f;
+    }
+
+    private void renderToast(float delta) {
+        if (toastTimer <= 0f || toastMessage == null || overlayFont == null) {
+            return;
+        }
+        toastTimer = Math.max(0f, toastTimer - delta);
+        float viewportWidth = stage.getViewport().getWorldWidth();
+        float viewportHeight = stage.getViewport().getWorldHeight();
+        float toastWidth = 270f;
+        float toastHeight = 36f;
+        float toastX = viewportWidth - toastWidth - 20f;
+        float toastY = viewportHeight - toastHeight - 52f;
+
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        overlayRenderer.setProjectionMatrix(stage.getViewport().getCamera().combined);
+        overlayRenderer.begin(ShapeRenderer.ShapeType.Filled);
+        overlayRenderer.setColor(0.04f, 0.05f, 0.07f, 0.84f);
+        overlayRenderer.rect(toastX, toastY, toastWidth, toastHeight);
+        overlayRenderer.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+
+        game.getBatch().setProjectionMatrix(stage.getViewport().getCamera().combined);
+        game.getBatch().begin();
+        overlayFont.setColor(Color.WHITE);
+        overlayFont.draw(game.getBatch(), toastMessage, toastX + 14f, toastY + 23f);
+        game.getBatch().end();
     }
 
     private void rebuildResponsiveUi() {
