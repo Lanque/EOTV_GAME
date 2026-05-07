@@ -429,7 +429,7 @@ public class GameRoom {
 
         sendStartGame(hostConnection, HOST_ID, hostRole);
         sendStartGame(guestConnection, GUEST_ID, guestRole);
-        autosaveRoom("game start");
+        autosaveRoom("game start", "Autosaved: level start");
 
         GameLog.info(LOG_SOURCE, "Room " + id + " game started.");
     }
@@ -1050,7 +1050,7 @@ public class GameRoom {
         pendingToggleLight.clear();
         latestInputs.clear();
         throwQueue.clear();
-        autosaveRoom("level transition");
+        autosaveRoom("level transition", "Autosaved: level start");
     }
 
     private void restartCurrentLevel() {
