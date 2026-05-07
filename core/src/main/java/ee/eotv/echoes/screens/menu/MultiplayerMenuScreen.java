@@ -437,17 +437,27 @@ public class MultiplayerMenuScreen implements Screen {
     }
 
     private void updateRoleButtonColors() {
+        Color disabled = new Color(0.52f, 0.56f, 0.62f, 0.95f);
         Color active = Color.WHITE;
         Color inactive = Color.LIGHT_GRAY;
-        flashlightButton.getLabel().setColor(selectedRole == Player.Role.FLASHLIGHT ? active : inactive);
-        stonesButton.getLabel().setColor(selectedRole == Player.Role.STONES ? active : inactive);
+        flashlightButton.getLabel().setColor(flashlightButton.isDisabled()
+            ? disabled
+            : (selectedRole == Player.Role.FLASHLIGHT ? active : inactive));
+        stonesButton.getLabel().setColor(stonesButton.isDisabled()
+            ? disabled
+            : (selectedRole == Player.Role.STONES ? active : inactive));
     }
 
     private void updateModeButtonColors() {
+        Color disabled = new Color(0.52f, 0.56f, 0.62f, 0.95f);
         Color active = Color.WHITE;
         Color inactive = Color.LIGHT_GRAY;
-        hostModeButton.getLabel().setColor(activeMode == Mode.HOST ? active : inactive);
-        joinModeButton.getLabel().setColor(activeMode == Mode.JOIN ? active : inactive);
+        hostModeButton.getLabel().setColor(hostModeButton.isDisabled()
+            ? disabled
+            : (activeMode == Mode.HOST ? active : inactive));
+        joinModeButton.getLabel().setColor(joinModeButton.isDisabled()
+            ? disabled
+            : (activeMode == Mode.JOIN ? active : inactive));
     }
 
     private void copyRestoreCode() {
@@ -609,6 +619,8 @@ public class MultiplayerMenuScreen implements Screen {
         setButtonEnabled(joinModeButton, !lockInputs);
         setButtonEnabled(flashlightButton, !lockInputs);
         setButtonEnabled(stonesButton, !lockInputs);
+        updateModeButtonColors();
+        updateRoleButtonColors();
 
         setFieldEnabled(ipField, !lockInputs);
         setFieldEnabled(hostLobbyField, !lockInputs && hostModeActive);
