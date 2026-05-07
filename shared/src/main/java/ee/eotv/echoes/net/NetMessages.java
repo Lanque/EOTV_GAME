@@ -87,12 +87,17 @@ public class NetMessages {
     public static class RestartLevelRequest {
     }
 
+    public static class StartGameRequest {
+    }
+
     public static class LobbyJoinedResponse {
         public boolean success;
         public int lobbyId;
         public boolean isHost;
         public String message;
         public String restoreCode;
+        public int playersConnected;
+        public boolean canStartGame;
     }
 
     public static class StartGame {
@@ -207,6 +212,7 @@ public class NetMessages {
         public float x;
         public float y;
         public ItemType type;
+        public boolean glowsInDarkness;
     }
 
     public static class ItemDelta {
@@ -215,6 +221,7 @@ public class NetMessages {
         public float x;
         public float y;
         public ItemType type;
+        public boolean glowsInDarkness;
     }
 
     public static class DoorState {

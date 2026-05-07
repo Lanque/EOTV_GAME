@@ -72,6 +72,8 @@ public class DedicatedServer extends ApplicationAdapter {
                     handleSwitchRole(connection, (NetMessages.SwitchRoleRequest) object);
                 } else if (object instanceof NetMessages.RestartLevelRequest) {
                     handleRestartLevel(connection);
+                } else if (object instanceof NetMessages.StartGameRequest) {
+                    handleStartGame(connection);
                 } else if (object instanceof NetMessages.InputState) {
                     handleInput(connection, (NetMessages.InputState) object);
                 } else if (object instanceof NetMessages.ThrowStone) {
@@ -132,6 +134,8 @@ public class DedicatedServer extends ApplicationAdapter {
             if (previousRoomId != null && previousRoomId != room.getId()) {
                 detachConnectionFromSpecificRoom(connection.getID(), previousRoomId, false);
             }
+            response.playersConnected = 1;
+            response.canStartGame = false;
         } catch (Exception e) {
             room.dispose();
             rooms.remove(room.getId());
@@ -226,6 +230,17 @@ public class DedicatedServer extends ApplicationAdapter {
         GameRoom room = rooms.get(roomId);
         if (room != null) {
             room.handleRestartLevel(connection.getID());
+        }
+    }
+
+    private void handleStartGame(Connection connection) {
+        Integer roomId = playerToRoomMap.get(connection.getID());
+        if (roomId == null) {
+            return;
+        }
+        GameRoom room = rooms.get(roomId);
+        if (room != null) {
+            room.handleStartGameRequest(connection.getID());
         }
     }
 

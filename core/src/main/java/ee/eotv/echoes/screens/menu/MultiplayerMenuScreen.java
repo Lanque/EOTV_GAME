@@ -30,6 +30,9 @@ public class MultiplayerMenuScreen implements Screen {
 
     private static final float SHELL_WIDTH = 360f;
     private static final Color SUBTLE_TEXT = new Color(0.82f, 0.88f, 0.95f, 1f);
+    private static final Color SUCCESS_TEXT = new Color(0.74f, 0.95f, 0.82f, 1f);
+    private static final Color ERROR_TEXT = new Color(0.98f, 0.6f, 0.58f, 1f);
+    private static final String DEFAULT_STATUS = "Create a lobby or join an existing one.";
 
     private final Main game;
     private final Stage stage;
@@ -40,8 +43,17 @@ public class MultiplayerMenuScreen implements Screen {
     private Mode activeMode = Mode.HOST;
     private boolean isWaiting = false;
     private boolean lobbyReady = false;
+    private int currentLobbyId = 0;
+    private int currentPlayersConnected = 0;
+    private boolean lobbyCanStartGame = false;
+    private boolean connectedAsHost = false;
+    private String statusMessage = DEFAULT_STATUS;
+    private Color statusColor = new Color(SUBTLE_TEXT);
+    private NetMessages.LobbyJoinedResponse lastProcessedLobbyResponse;
 
     private Label statusLabel;
+    private Label lobbyMetaLabel;
+    private Label occupancyLabel;
     private TextButton flashlightButton;
     private TextButton stonesButton;
     private TextButton hostModeButton;
@@ -49,7 +61,9 @@ public class MultiplayerMenuScreen implements Screen {
     private TextButton createButton;
     private TextButton joinButton;
     private TextButton copyCodeButton;
+    private TextButton startGameButton;
     private TextButton cancelButton;
+    private TextButton backButton;
 
     private TextField ipField;
     private TextField hostLobbyField;
@@ -111,6 +125,17 @@ public class MultiplayerMenuScreen implements Screen {
                 copyRestoreCode();
             }
         });
+        startGameButton = createActionButton("START GAME", new Runnable() {
+            @Override
+            public void run() {
+                if (client == null || !connectedAsHost || !lobbyCanStartGame) {
+                    return;
+                }
+                client.sendStartGameRequest();
+                setStatus("Start request sent. Launching match...", SUCCESS_TEXT);
+                refreshInteractivity();
+            }
+        });
         cancelButton = createActionButton("CANCEL", new Runnable() {
             @Override
             public void run() {
@@ -148,20 +173,34 @@ public class MultiplayerMenuScreen implements Screen {
         joinSection = buildJoinSection();
         modeContent = new Table();
 
-        statusLabel = new Label("Create a lobby or join an existing one.", new Label.LabelStyle(skin.getFont("default"), SUBTLE_TEXT));
+        statusLabel = new Label(DEFAULT_STATUS, new Label.LabelStyle(skin.getFont("default"), SUBTLE_TEXT));
         statusLabel.setWrap(true);
         statusLabel.setAlignment(Align.center);
+        lobbyMetaLabel = new Label("", new Label.LabelStyle(skin.getFont("default"), Color.WHITE));
+        lobbyMetaLabel.setWrap(true);
+        lobbyMetaLabel.setAlignment(Align.center);
+        occupancyLabel = new Label("", new Label.LabelStyle(skin.getFont("default"), SUBTLE_TEXT));
+        occupancyLabel.setWrap(true);
+        occupancyLabel.setAlignment(Align.center);
+
+        Table lobbySummary = new Table();
+        lobbySummary.setBackground(skin.newDrawable("white", 0.07f, 0.09f, 0.12f, 0.9f));
+        lobbySummary.pad(10f, 12f, 10f, 12f);
+        lobbySummary.defaults().pad(2f);
+        lobbySummary.add(lobbyMetaLabel).width(SHELL_WIDTH - 24f).row();
+        lobbySummary.add(occupancyLabel).width(SHELL_WIDTH - 24f).row();
 
         Table footer = new Table();
         footer.defaults().width(140f).height(46f).pad(4f);
         footer.add(cancelButton);
-        footer.add(createActionButton("BACK", new Runnable() {
+        backButton = createActionButton("BACK", new Runnable() {
             @Override
             public void run() {
                 stopNetwork();
                 game.setScreen(new MainMenuScreen(game));
             }
-        }));
+        });
+        footer.add(backButton);
 
         content.add(title).padBottom(4f).row();
         content.add(subtitle).width(SHELL_WIDTH).padBottom(10f).row();
@@ -169,6 +208,7 @@ public class MultiplayerMenuScreen implements Screen {
         content.add(ipField).width(SHELL_WIDTH).height(44f).padTop(4f).row();
         content.add(modeRow).padTop(2f).row();
         content.add(modeContent).width(SHELL_WIDTH).padTop(4f).row();
+        content.add(lobbySummary).width(SHELL_WIDTH).padTop(4f).row();
         content.add(statusLabel).width(SHELL_WIDTH).padTop(6f).row();
         content.add(footer).padTop(2f).row();
 
@@ -186,8 +226,9 @@ public class MultiplayerMenuScreen implements Screen {
         updateRoleButtonColors();
         updateModeButtonColors();
         refreshModeVisibility();
-        updateCopyButtonState();
-        setActionButtonsDisabled(false);
+        applyStatusLabel();
+        refreshLobbySummary();
+        refreshInteractivity();
     }
 
     private Table buildHostSection() {
@@ -197,6 +238,7 @@ public class MultiplayerMenuScreen implements Screen {
         host.add(hostLobbyField).width(SHELL_WIDTH).height(44f).row();
         host.add(restoreCodeInputField).width(SHELL_WIDTH).height(44f).row();
         host.add(createButton).width(SHELL_WIDTH).height(46f).row();
+        host.add(startGameButton).width(SHELL_WIDTH).height(46f).row();
         host.add(new Label("Current secret code", new Label.LabelStyle(skin.getFont("default"), SUBTLE_TEXT))).padTop(6f).row();
         host.add(buildRestoreCodeBox()).width(SHELL_WIDTH).minHeight(44f).row();
         host.add(copyCodeButton).width(SHELL_WIDTH).height(46f).row();
@@ -225,6 +267,7 @@ public class MultiplayerMenuScreen implements Screen {
             public void clicked(InputEvent event, float x, float y) {
                 selectedRole = role;
                 updateRoleButtonColors();
+                refreshLobbySummary();
             }
         });
         return button;
@@ -238,7 +281,8 @@ public class MultiplayerMenuScreen implements Screen {
                 activeMode = mode;
                 updateModeButtonColors();
                 refreshModeVisibility();
-                setActionButtonsDisabled(isWaiting);
+                refreshLobbySummary();
+                refreshInteractivity();
             }
         });
         return button;
@@ -273,16 +317,23 @@ public class MultiplayerMenuScreen implements Screen {
         stopNetwork();
         isWaiting = true;
         lobbyReady = false;
+        currentLobbyId = 0;
+        currentPlayersConnected = 0;
+        lobbyCanStartGame = false;
+        connectedAsHost = false;
+        lastProcessedLobbyResponse = null;
         setRestoreCode(null);
-        setActionButtonsDisabled(true);
+        setStatus("Creating lobby...", SUBTLE_TEXT);
+        refreshLobbySummary();
+        refreshInteractivity();
 
         client = new NetworkClient();
         try {
             int requestedLobbyId = parseOptionalLobbyId(hostLobbyField);
             String restoreCode = readField(restoreCodeInputField);
             boolean restoreSavedRoom = !restoreCode.isEmpty();
-
-            statusLabel.setText(restoreSavedRoom ? "Restoring saved lobby..." : "Creating lobby...");
+            setStatus(restoreSavedRoom ? "Restoring saved lobby..." : "Creating lobby...", SUBTLE_TEXT);
+            refreshLobbySummary();
             client.connect(ipField.getText().trim());
             client.createLobby(selectedRole, requestedLobbyId, restoreSavedRoom, restoreSavedRoom ? restoreCode : null);
         } catch (IllegalArgumentException e) {
@@ -296,9 +347,15 @@ public class MultiplayerMenuScreen implements Screen {
         stopNetwork();
         isWaiting = true;
         lobbyReady = false;
+        currentLobbyId = 0;
+        currentPlayersConnected = 0;
+        lobbyCanStartGame = false;
+        connectedAsHost = false;
+        lastProcessedLobbyResponse = null;
         setRestoreCode(null);
-        statusLabel.setText("Joining lobby...");
-        setActionButtonsDisabled(true);
+        setStatus("Joining lobby...", SUBTLE_TEXT);
+        refreshLobbySummary();
+        refreshInteractivity();
 
         client = new NetworkClient();
         try {
@@ -322,9 +379,16 @@ public class MultiplayerMenuScreen implements Screen {
 
     private void handleImmediateFailure(String message) {
         setRestoreCode(null);
-        statusLabel.setText(message);
         isWaiting = false;
-        setActionButtonsDisabled(false);
+        lobbyReady = false;
+        currentLobbyId = 0;
+        currentPlayersConnected = 0;
+        lobbyCanStartGame = false;
+        connectedAsHost = false;
+        lastProcessedLobbyResponse = null;
+        setStatus(message, ERROR_TEXT);
+        refreshLobbySummary();
+        refreshInteractivity();
     }
 
     private int parseOptionalLobbyId(TextField field) {
@@ -392,9 +456,9 @@ public class MultiplayerMenuScreen implements Screen {
         }
         try {
             Gdx.app.getClipboard().setContents(currentRestoreCode);
-            statusLabel.setText("Restore code copied to clipboard.");
+            setStatus("Restore code copied to clipboard.", SUCCESS_TEXT);
         } catch (RuntimeException e) {
-            statusLabel.setText("Failed to access clipboard.");
+            setStatus("Failed to access clipboard.", ERROR_TEXT);
         }
     }
 
@@ -405,64 +469,69 @@ public class MultiplayerMenuScreen implements Screen {
     }
 
     private void updateCopyButtonState() {
-        boolean hasCode = !currentRestoreCode.isEmpty();
-        copyCodeButton.setDisabled(!hasCode);
-        copyCodeButton.setTouchable(hasCode ? Touchable.enabled : Touchable.disabled);
-    }
-
-    private void setActionButtonsDisabled(boolean disabled) {
-        createButton.setDisabled(disabled);
-        joinButton.setDisabled(disabled);
-        cancelButton.setDisabled(!disabled);
-        cancelButton.setTouchable(disabled ? Touchable.enabled : Touchable.disabled);
+        boolean hasCode = !currentRestoreCode.isEmpty() && lobbyReady && connectedAsHost;
+        setButtonEnabled(copyCodeButton, hasCode);
     }
 
     private void resetConnectionState(String message) {
         stopNetwork();
         isWaiting = false;
         lobbyReady = false;
-        if (activeMode != Mode.HOST) {
-            setRestoreCode(null);
-        }
-        statusLabel.setText(message);
-        setActionButtonsDisabled(false);
+        currentLobbyId = 0;
+        currentPlayersConnected = 0;
+        lobbyCanStartGame = false;
+        connectedAsHost = false;
+        lastProcessedLobbyResponse = null;
+        setRestoreCode(null);
+        setStatus(message, ERROR_TEXT);
+        refreshLobbySummary();
+        refreshInteractivity();
     }
 
     @Override
     public void render(float delta) {
-        if (isWaiting && client != null) {
+        if (client != null) {
             NetworkClient currentClient = client;
             if (currentClient.isDisconnected()) {
                 resetConnectionState("Disconnected from server.");
             } else {
                 NetMessages.LobbyJoinedResponse response = currentClient.getLobbyResponse();
-                if (response != null && !response.success) {
-                    resetConnectionState(response.message == null ? "Lobby request failed." : response.message);
-                } else if (response != null && response.success && !lobbyReady) {
-                    lobbyReady = true;
-                    setActionButtonsDisabled(false);
-                    if (response.isHost) {
-                        activeMode = Mode.HOST;
-                        updateModeButtonColors();
-                        refreshModeVisibility();
-                        if (response.lobbyId > 0) {
-                            hostLobbyField.setText(String.valueOf(response.lobbyId));
+                if (response != null && response != lastProcessedLobbyResponse) {
+                    lastProcessedLobbyResponse = response;
+                    if (!response.success) {
+                        resetConnectionState(response.message == null ? "Lobby request failed." : response.message);
+                    } else {
+                        lobbyReady = true;
+                        isWaiting = false;
+                        currentLobbyId = response.lobbyId;
+                        currentPlayersConnected = response.playersConnected;
+                        lobbyCanStartGame = response.canStartGame;
+                        connectedAsHost = response.isHost;
+                        if (response.isHost) {
+                            activeMode = Mode.HOST;
+                            updateModeButtonColors();
+                            refreshModeVisibility();
+                            if (response.lobbyId > 0) {
+                                hostLobbyField.setText(String.valueOf(response.lobbyId));
+                            }
+                            if (response.restoreCode != null && !response.restoreCode.trim().isEmpty()) {
+                                setRestoreCode(response.restoreCode.trim());
+                            }
                         }
-                        if (response.restoreCode != null && !response.restoreCode.trim().isEmpty()) {
-                            setRestoreCode(response.restoreCode.trim());
-                        }
+                        setStatus(resolveLobbyStatus(response), response.canStartGame ? SUCCESS_TEXT : SUBTLE_TEXT);
+                        refreshLobbySummary();
+                        refreshInteractivity();
                     }
-                    statusLabel.setText(resolveLobbyStatus(response));
                 }
+            }
 
-                if (client != null) {
-                    NetMessages.StartGame startGame = currentClient.getStartGame();
-                    if (startGame != null) {
-                        int joinedLobbyId = response == null ? 0 : response.lobbyId;
-                        game.setScreen(
-                            new MultiplayerGameScreen(game, currentClient, startGame, currentRestoreCode, joinedLobbyId)
-                        );
-                    }
+            if (client != null) {
+                NetMessages.StartGame startGame = currentClient.getStartGame();
+                if (startGame != null) {
+                    int joinedLobbyId = currentLobbyId;
+                    game.setScreen(
+                        new MultiplayerGameScreen(game, currentClient, startGame, currentRestoreCode, joinedLobbyId)
+                    );
                 }
             }
         }
@@ -477,10 +546,105 @@ public class MultiplayerMenuScreen implements Screen {
         if (response.message != null && !response.message.trim().isEmpty()) {
             return response.message;
         }
-        if (response.isHost) {
-            return "Lobby " + response.lobbyId + " ready. Share lobby ID, keep secret code private.";
+        if (response.canStartGame && response.isHost) {
+            return "Both players connected. Press START GAME when ready.";
         }
-        return "Joined lobby " + response.lobbyId + ". Waiting for host to start...";
+        if (response.playersConnected >= 2) {
+            return response.isHost
+                ? "Both players connected."
+                : "Connected to host. Waiting for host to start...";
+        }
+        if (response.isHost) {
+            return "Waiting for second player...";
+        }
+        return "Waiting for host...";
+    }
+
+    private void refreshLobbySummary() {
+        if (!lobbyReady || currentLobbyId <= 0) {
+            if (isWaiting) {
+                if (activeMode == Mode.HOST) {
+                    lobbyMetaLabel.setText("Creating lobby as " + formatRole(selectedRole));
+                    occupancyLabel.setText("Connecting to server and reserving a lobby...");
+                } else {
+                    lobbyMetaLabel.setText("Joining as " + formatRole(selectedRole));
+                    occupancyLabel.setText("Connecting to server and resolving lobby...");
+                }
+            } else {
+                if (activeMode == Mode.HOST) {
+                    lobbyMetaLabel.setText("You will host as " + formatRole(selectedRole));
+                    occupancyLabel.setText("Create a lobby, then share the lobby ID with the second player.");
+                } else {
+                    lobbyMetaLabel.setText("You will join as " + formatRole(selectedRole));
+                    occupancyLabel.setText("Enter a lobby ID or secret code from the host.");
+                }
+            }
+            return;
+        }
+
+        lobbyMetaLabel.setText("Lobby ID: " + currentLobbyId + "  •  " + (connectedAsHost ? "HOST" : "GUEST"));
+        if (connectedAsHost) {
+            occupancyLabel.setText(currentPlayersConnected + "/2 connected  •  "
+                + (lobbyCanStartGame ? "Press START GAME when ready." : "Waiting for second player..."));
+        } else {
+            occupancyLabel.setText(currentPlayersConnected + "/2 connected  •  Waiting for host to start...");
+        }
+    }
+
+    private String formatRole(Player.Role role) {
+        return role == Player.Role.STONES ? "STONES" : "FLASHLIGHT";
+    }
+
+    private void refreshInteractivity() {
+        boolean lockInputs = isWaiting || lobbyReady;
+        boolean hostModeActive = activeMode == Mode.HOST;
+        boolean joinModeActive = activeMode == Mode.JOIN;
+
+        setButtonEnabled(createButton, !lockInputs && hostModeActive);
+        setButtonEnabled(joinButton, !lockInputs && joinModeActive);
+        setButtonEnabled(startGameButton, connectedAsHost && lobbyReady && lobbyCanStartGame);
+        setButtonEnabled(cancelButton, lockInputs);
+        setButtonEnabled(backButton, !isWaiting);
+        setButtonEnabled(hostModeButton, !lockInputs);
+        setButtonEnabled(joinModeButton, !lockInputs);
+        setButtonEnabled(flashlightButton, !lockInputs);
+        setButtonEnabled(stonesButton, !lockInputs);
+
+        setFieldEnabled(ipField, !lockInputs);
+        setFieldEnabled(hostLobbyField, !lockInputs && hostModeActive);
+        setFieldEnabled(restoreCodeInputField, !lockInputs && hostModeActive);
+        setFieldEnabled(joinLobbyField, !lockInputs && joinModeActive);
+        updateCopyButtonState();
+    }
+
+    private void setButtonEnabled(TextButton button, boolean enabled) {
+        if (button == null) {
+            return;
+        }
+        button.setDisabled(!enabled);
+        button.setTouchable(enabled ? Touchable.enabled : Touchable.disabled);
+    }
+
+    private void setFieldEnabled(TextField field, boolean enabled) {
+        if (field == null) {
+            return;
+        }
+        field.setDisabled(!enabled);
+        field.setTouchable(enabled ? Touchable.enabled : Touchable.disabled);
+    }
+
+    private void setStatus(String message, Color color) {
+        statusMessage = message == null || message.trim().isEmpty() ? DEFAULT_STATUS : message;
+        statusColor = new Color(color == null ? SUBTLE_TEXT : color);
+        applyStatusLabel();
+    }
+
+    private void applyStatusLabel() {
+        if (statusLabel == null) {
+            return;
+        }
+        statusLabel.setText(statusMessage);
+        statusLabel.setColor(statusColor);
     }
 
     private void stopNetwork() {
@@ -518,12 +682,17 @@ public class MultiplayerMenuScreen implements Screen {
         String hostLobby = hostLobbyField == null ? "" : hostLobbyField.getText();
         String restoreInput = restoreCodeInputField == null ? "" : restoreCodeInputField.getText();
         String joinLobby = joinLobbyField == null ? "" : joinLobbyField.getText();
-        String status = statusLabel == null ? "Create a lobby or join an existing one." : statusLabel.getText().toString();
+        String status = statusMessage;
         Player.Role role = selectedRole;
         Mode mode = activeMode;
         boolean waiting = isWaiting;
         boolean ready = lobbyReady;
         String restoreCode = currentRestoreCode;
+        int lobbyId = currentLobbyId;
+        int playersConnected = currentPlayersConnected;
+        boolean canStartGame = lobbyCanStartGame;
+        boolean host = connectedAsHost;
+        Color savedStatusColor = new Color(statusColor);
 
         stage.clear();
         if (skin != null) {
@@ -535,15 +704,22 @@ public class MultiplayerMenuScreen implements Screen {
         activeMode = mode;
         isWaiting = waiting;
         lobbyReady = ready;
+        currentLobbyId = lobbyId;
+        currentPlayersConnected = playersConnected;
+        lobbyCanStartGame = canStartGame;
+        connectedAsHost = host;
         ipField.setText(ip);
         hostLobbyField.setText(hostLobby);
         restoreCodeInputField.setText(restoreInput);
         joinLobbyField.setText(joinLobby);
         setRestoreCode(restoreCode);
-        statusLabel.setText(status);
+        statusMessage = status;
+        statusColor = savedStatusColor;
+        applyStatusLabel();
         updateRoleButtonColors();
         updateModeButtonColors();
         refreshModeVisibility();
-        setActionButtonsDisabled(isWaiting);
+        refreshLobbySummary();
+        refreshInteractivity();
     }
 }

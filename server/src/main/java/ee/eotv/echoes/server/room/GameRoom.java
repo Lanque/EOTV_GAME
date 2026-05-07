@@ -214,8 +214,7 @@ public class GameRoom {
             return false;
         }
         attachGuest(guest, role);
-        sendLobbyJoined(guest, false);
-        startGame();
+        sendLobbyStateToParticipants();
         return true;
     }
 
@@ -235,9 +234,12 @@ public class GameRoom {
         hostPlayerEntity.setRole(hostRole);
         players.put(HOST_ID, hostPlayerEntity);
 
-        sendLobbyJoined(guest, true);
-        sendStartGame(guest, HOST_ID, hostRole);
-        gameStarted = true;
+        if (gameStarted) {
+            sendLobbyJoined(guest, true);
+            sendStartGame(guest, HOST_ID, hostRole);
+        } else {
+            sendLobbyStateToParticipants();
+        }
     }
 
     private void attachGuest(Connection guest, Player.Role role) {
@@ -275,12 +277,53 @@ public class GameRoom {
     }
 
     private void sendLobbyJoined(Connection target, boolean isHost) {
+        sendLobbyJoined(target, isHost, isHost
+            ? "Lobby created. Waiting for second player..."
+            : "Joined lobby. Waiting for host to start...");
+    }
+
+    private void sendLobbyJoined(Connection target, boolean isHost, String message) {
         NetMessages.LobbyJoinedResponse response = new NetMessages.LobbyJoinedResponse();
         response.success = true;
         response.lobbyId = id;
         response.isHost = isHost;
+        response.message = message;
         response.restoreCode = isHost ? restoreCode : null;
+        response.playersConnected = connectedPlayerCount();
+        response.canStartGame = canStartGame();
         target.sendTCP(response);
+    }
+
+    private void sendLobbyStateToParticipants() {
+        if (hostConnection != null) {
+            sendLobbyJoined(hostConnection, true, resolveLobbyMessage(true));
+        }
+        if (guestConnection != null) {
+            sendLobbyJoined(guestConnection, false, resolveLobbyMessage(false));
+        }
+    }
+
+    private String resolveLobbyMessage(boolean forHost) {
+        if (connectedPlayerCount() < 2) {
+            return forHost
+                ? "Waiting for second player..."
+                : "Waiting for host...";
+        }
+        return forHost
+            ? "Both players connected. Press START GAME when ready."
+            : "Connected to host. Waiting for host to start...";
+    }
+
+    private int connectedPlayerCount() {
+        int count = 0;
+        if (hostConnection != null) count++;
+        if (guestConnection != null) count++;
+        return count;
+    }
+
+    private boolean canStartGame() {
+        return !gameStarted && hostConnection != null && guestConnection != null
+            && hostPlayerEntity != null && guestPlayerEntity != null;
     }
 
     /**
@@ -301,7 +344,7 @@ public class GameRoom {
             hostConnection = null;
             hostPlayerEntity = null;
             hostRole = null;
-            gameStarted = guestPlayerEntity != null;
+            gameStarted = gameStarted && guestPlayerEntity != null;
             gameOver = false;
             victory = false;
         }
@@ -324,6 +367,9 @@ public class GameRoom {
         }
         if (hostPlayerEntity == null) {
             throwQueue.clear();
+        }
+        if (!gameStarted) {
+            sendLobbyStateToParticipants();
         }
     }
 
@@ -353,6 +399,17 @@ public class GameRoom {
         }
         restartCurrentLevel();
         sendWorldState();
+    }
+
+    public synchronized void handleStartGameRequest(int connectionId) {
+        if (hostConnection == null || hostConnection.getID() != connectionId) {
+            return;
+        }
+        if (!canStartGame()) {
+            sendLobbyStateToParticipants();
+            return;
+        }
+        startGame();
     }
 
     /**

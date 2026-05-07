@@ -166,6 +166,10 @@ public class NetworkClient {
         client.sendTCP(new NetMessages.RestartLevelRequest());
     }
 
+    public void sendStartGameRequest() {
+        client.sendTCP(new NetMessages.StartGameRequest());
+    }
+
     public void stop() {
         if (client.isConnected()) {
             client.sendTCP(new NetMessages.LeaveLobbyRequest());
