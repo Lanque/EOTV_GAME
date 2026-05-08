@@ -40,8 +40,8 @@ public class DedicatedServer extends ApplicationAdapter {
         server = new Server();
         Network.register(server.getKryo());
         try {
-            server.bind(Network.TCP_PORT, Network.UDP_PORT);
             server.start();
+            server.bind(Network.TCP_PORT, Network.UDP_PORT);
             GameLog.info("DedicatedServer", "Dedicated server started on port " + Network.TCP_PORT + ".");
         } catch (BindException e) {
             GameLog.error("DedicatedServer", "Server start failed because port " + Network.TCP_PORT + " is already in use.", e);
