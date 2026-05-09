@@ -127,6 +127,13 @@ public final class GameRoomObjectiveSystem {
 
         for (PressurePlate plate : levelManager.getPressurePlates()) {
             boolean changed = plate.update(playerPositions);
+            // Match singleplayer behavior: stepping on a plate once permanently opens it
+            // so remote plate-door setups do not behave differently in co-op.
+            if (plate.isPressed() && !plate.isLockedOpen()) {
+                plate.lockOpen();
+                setPlateDoorOpen(plate, true);
+                continue;
+            }
             if (plate.isLockedOpen()) {
                 setPlateDoorOpen(plate, true);
                 continue;
