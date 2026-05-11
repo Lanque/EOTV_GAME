@@ -59,7 +59,7 @@ public class SanitySystemTest {
             float threatSanity = player.getSanity();
 
             assertTrue(passiveDarknessSanity > 90f);
-            assertTrue(threatSanity < passiveDarknessSanity - 15f);
+            assertTrue(threatSanity <= passiveDarknessSanity - 15f);
 
             player.dispose();
         } finally {

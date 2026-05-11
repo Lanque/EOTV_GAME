@@ -44,6 +44,11 @@ public class LevelManager {
     private static final float THROWN_STONE_LIGHT_INTERVAL = 1.15f;
     private static final float THROWN_STONE_LIGHT_FLASH_DURATION = 0.18f;
     private static final Color THROWN_STONE_LIGHT_COLOR = new Color(0.92f, 0.97f, 1f, 0.78f);
+
+    private static final int SLINGSHOT_LIGHT_RAYS = 40;
+    private static final float SLINGSHOT_LIGHT_RADIUS = 3.5f;
+    private static final Color SLINGSHOT_LIGHT_COLOR = new Color(0.95f, 0.85f, 0.35f, 0.65f);
+    
     private static final int DECORATIVE_SLINGSHOT_GID = 10973;
     private static final int DECORATIVE_ANTIDOTE_GID = 10978;
 
@@ -78,7 +83,7 @@ public class LevelManager {
     private ArrayList<float[]> plateDoorMarkers = new ArrayList<>();
     private ArrayList<Rectangle> sanitySafeZones = new ArrayList<>();
     private final Map<Generator, PointLight> repairedGeneratorLights = new IdentityHashMap<>();
-    private final Map<Item, PointLight> glowingThrownStoneLights = new IdentityHashMap<>();
+    private final Map<Item, PointLight> itemGlowLights = new IdentityHashMap<>();
     private final ArrayList<Vector2> ventilationSources = new ArrayList<>();
     private final ArrayList<Vector2> waterDropSources = new ArrayList<>();
     private final ArrayList<Vector2> waterPipeSources = new ArrayList<>();
@@ -428,6 +433,10 @@ public class LevelManager {
     }
 
     public void alertEnemies(float x, float y, float radius, float aggroDuration) {
+        alertEnemies(x, y, radius, aggroDuration, false);
+    }
+
+    public void alertEnemies(float x, float y, float radius, float aggroDuration, boolean overrideChase) {
         if (radius <= 0f) {
             return;
         }
@@ -440,9 +449,13 @@ public class LevelManager {
             if (enemy.getPosition().dst2(x, y) > radiusSquared) {
                 continue;
             }
-            enemy.investigate(x, y);
-            if (aggroDuration > 0f) {
-                enemy.triggerAggro(aggroDuration);
+            if (overrideChase) {
+                enemy.redirectToSound(x, y, aggroDuration);
+            } else {
+                enemy.investigate(x, y);
+                if (aggroDuration > 0f) {
+                    enemy.triggerAggro(aggroDuration);
+                }
             }
         }
     }
@@ -618,7 +631,7 @@ public class LevelManager {
             physicsAccumulator -= FIXED_STEP;
         }
         updateGeneratorComfortLights();
-        updateThrownStoneLights(delta);
+        updateItemGlowLights(delta);
         if (rayHandler != null) {
             echoSystem.update(delta, activeEchoes, activeEchoTimers, activeEchoBaseAlphas,
                 stoneEchoes, stoneEchoTimers, stoneEchoBaseAlphas);
@@ -632,7 +645,7 @@ public class LevelManager {
             }
         }
         repairedGeneratorLights.clear();
-        clearThrownStoneLights();
+        clearItemGlowLights();
         echoSystem.dispose(activeEchoes, activeEchoTimers, activeEchoBaseAlphas,
             stoneEchoes, stoneEchoTimers, stoneEchoBaseAlphas, enemies);
 
@@ -884,57 +897,85 @@ public class LevelManager {
         }
     }
 
-    private void updateThrownStoneLights(float delta) {
+    private void updateItemGlowLights(float delta) {
         thrownStoneLightTimer += delta;
         if (rayHandler == null || !lightingEnabled) {
-            clearThrownStoneLights();
+            clearItemGlowLights();
             return;
         }
 
         for (Item item : items) {
-            if (!shouldPulseLight(item)) {
+            if (item == null || !item.isActive()) {
                 continue;
             }
 
-            PointLight light = glowingThrownStoneLights.get(item);
+            boolean isStone = item.getType() == Item.Type.STONE && item.glowsInDarkness();
+            boolean isSlingshot = item.getType() == Item.Type.SLINGSHOT;
+
+            if (!isStone && !isSlingshot) {
+                continue;
+            }
+
+            PointLight light = itemGlowLights.get(item);
             if (light == null) {
+                int rays = isStone ? THROWN_STONE_LIGHT_RAYS : SLINGSHOT_LIGHT_RAYS;
+                float radius = isStone ? THROWN_STONE_LIGHT_RADIUS : SLINGSHOT_LIGHT_RADIUS;
+                Color color = isStone ? new Color(THROWN_STONE_LIGHT_COLOR) : new Color(SLINGSHOT_LIGHT_COLOR);
+
                 light = new PointLight(
                     rayHandler,
-                    THROWN_STONE_LIGHT_RAYS,
-                    new Color(THROWN_STONE_LIGHT_COLOR),
-                    THROWN_STONE_LIGHT_RADIUS,
+                    rays,
+                    color,
+                    radius,
                     item.getPosition().x,
                     item.getPosition().y
                 );
                 light.setContactFilter((short) 0x0001, (short) 0, (short) ~Player.CATEGORY_PLAYER);
                 light.setSoft(true);
                 light.setXray(false);
-                glowingThrownStoneLights.put(item, light);
+                itemGlowLights.put(item, light);
             }
 
             light.setPosition(item.getPosition().x, item.getPosition().y);
-            float phaseOffset = item.getPosition().x * 0.11f + item.getPosition().y * 0.07f;
-            float phase = (thrownStoneLightTimer + phaseOffset) % THROWN_STONE_LIGHT_INTERVAL;
-            if (phase < THROWN_STONE_LIGHT_FLASH_DURATION) {
-                float pulse = (float) Math.sin((phase / THROWN_STONE_LIGHT_FLASH_DURATION) * Math.PI);
-                light.setDistance(THROWN_STONE_LIGHT_RADIUS * (0.72f + pulse * 0.28f));
+
+            if (isStone) {
+                float phaseOffset = item.getPosition().x * 0.11f + item.getPosition().y * 0.07f;
+                float phase = (thrownStoneLightTimer + phaseOffset) % THROWN_STONE_LIGHT_INTERVAL;
+                if (phase < THROWN_STONE_LIGHT_FLASH_DURATION) {
+                    float pulse = (float) Math.sin((phase / THROWN_STONE_LIGHT_FLASH_DURATION) * Math.PI);
+                    light.setDistance(THROWN_STONE_LIGHT_RADIUS * (0.72f + pulse * 0.28f));
+                    light.setColor(
+                        THROWN_STONE_LIGHT_COLOR.r,
+                        THROWN_STONE_LIGHT_COLOR.g,
+                        THROWN_STONE_LIGHT_COLOR.b,
+                        THROWN_STONE_LIGHT_COLOR.a * pulse
+                    );
+                    light.setActive(true);
+                } else {
+                    light.setActive(false);
+                }
+            } else {
+                // Slingshot: subtle golden pulse
+                float pulse = 0.85f + 0.15f * (float) Math.sin(thrownStoneLightTimer * 2.5f);
+                light.setDistance(SLINGSHOT_LIGHT_RADIUS * pulse);
                 light.setColor(
-                    THROWN_STONE_LIGHT_COLOR.r,
-                    THROWN_STONE_LIGHT_COLOR.g,
-                    THROWN_STONE_LIGHT_COLOR.b,
-                    THROWN_STONE_LIGHT_COLOR.a * pulse
+                    SLINGSHOT_LIGHT_COLOR.r,
+                    SLINGSHOT_LIGHT_COLOR.g,
+                    SLINGSHOT_LIGHT_COLOR.b,
+                    SLINGSHOT_LIGHT_COLOR.a * (0.6f + 0.4f * pulse)
                 );
                 light.setActive(true);
-            } else {
-                light.setActive(false);
             }
         }
 
-        Iterator<Map.Entry<Item, PointLight>> iterator = glowingThrownStoneLights.entrySet().iterator();
+        Iterator<Map.Entry<Item, PointLight>> iterator = itemGlowLights.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<Item, PointLight> entry = iterator.next();
-            if (items.contains(entry.getKey()) && shouldPulseLight(entry.getKey())) {
-                continue;
+            Item item = entry.getKey();
+            if (items.contains(item) && item.isActive()) {
+                boolean isStone = item.getType() == Item.Type.STONE && item.glowsInDarkness();
+                boolean isSlingshot = item.getType() == Item.Type.SLINGSHOT;
+                if (isStone || isSlingshot) continue;
             }
             if (entry.getValue() != null) {
                 entry.getValue().remove();
@@ -943,20 +984,13 @@ public class LevelManager {
         }
     }
 
-    private boolean shouldPulseLight(Item item) {
-        return item != null
-            && item.isActive()
-            && item.getType() == Item.Type.STONE
-            && item.glowsInDarkness();
-    }
-
-    private void clearThrownStoneLights() {
-        for (PointLight pointLight : glowingThrownStoneLights.values()) {
+    private void clearItemGlowLights() {
+        for (PointLight pointLight : itemGlowLights.values()) {
             if (pointLight != null) {
                 pointLight.remove();
             }
         }
-        glowingThrownStoneLights.clear();
+        itemGlowLights.clear();
     }
 
     private void initializeAtmosphereSources() {

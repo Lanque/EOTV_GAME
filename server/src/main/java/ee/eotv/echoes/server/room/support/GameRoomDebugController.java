@@ -93,6 +93,9 @@ public final class GameRoomDebugController {
             case UNLOCK_EXIT:
                 levelManager.setExitUnlocked(true);
                 break;
+            case TOGGLE_ANTIDOTE:
+                player.hasAntidote = !player.hasAntidote;
+                break;
         }
     }
 

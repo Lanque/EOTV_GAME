@@ -44,7 +44,8 @@ public class NetMessages {
         REPAIR_ALL_GENERATORS,
         ACTIVATE_ALL_LEVERS,
         ACTIVATE_ALL_SOUND_PLATES,
-        UNLOCK_EXIT
+        UNLOCK_EXIT,
+        TOGGLE_ANTIDOTE
     }
 
     public enum PersistenceAction {

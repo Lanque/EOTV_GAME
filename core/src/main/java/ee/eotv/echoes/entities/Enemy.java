@@ -144,6 +144,19 @@ public class Enemy {
         }
     }
 
+    public void redirectToSound(float x, float y, float durationSeconds) {
+        investigateAnchor.set(x, y);
+        investigateTarget.set(x, y);
+        investigateTimer = Math.max(investigateTimer, investigateDuration);
+        investigateRetargetTimer = 0f;
+        investigateAnchorReached = false;
+        alertTimer = Math.max(alertTimer, alertDuration + Math.max(0f, durationSeconds));
+        forcedChaseTimer = 0f;
+        forcedChaseTarget = null;
+        chaseMemoryTimer = 0f;
+        state = State.INVESTIGATE;
+    }
+
     public void update(Player player, float delta) {
         update(player, null, delta);
     }

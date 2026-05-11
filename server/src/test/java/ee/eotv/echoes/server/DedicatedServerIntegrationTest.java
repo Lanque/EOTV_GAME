@@ -178,6 +178,7 @@ public class DedicatedServerIntegrationTest {
             guest.joinLobby(ROOM_ID, Player.Role.STONES);
             NetMessages.LobbyJoinedResponse joined = waitForLobbyResponse(guest);
             assertTrue(joined.success);
+            host.sendStartGameRequest();
             waitForStartGame(host);
             waitForStartGame(guest);
 
@@ -229,6 +230,7 @@ public class DedicatedServerIntegrationTest {
             guest.joinLobby(ROOM_ID, Player.Role.STONES);
             NetMessages.LobbyJoinedResponse joined = waitForLobbyResponse(guest);
             assertTrue(joined.success);
+            host.sendStartGameRequest();
             waitForStartGame(host);
             waitForStartGame(guest);
 

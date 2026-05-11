@@ -56,6 +56,7 @@ public class GameScreen implements Screen {
 
     private final Main game;
     private final int levelIndex;
+    private final String loadSaveId;
 
     private LevelManager levelManager;
     private WorldRenderer worldRenderer;
@@ -106,23 +107,29 @@ public class GameScreen implements Screen {
     private boolean initialAutosaveTriggered = false;
 
     public GameScreen(Main game, boolean loadFromSave) {
-        this(game, loadFromSave, GameLevelRegistry.getFirstLevelIndex());
+        this(game, loadFromSave, GameLevelRegistry.getFirstLevelIndex(), null, null, null, true);
     }
 
     public GameScreen(Main game, boolean loadFromSave, int levelIndex) {
-        this(game, loadFromSave, levelIndex, null);
+        this(game, loadFromSave, levelIndex, null, null, null, true);
     }
 
-    private GameScreen(Main game, boolean loadFromSave, int levelIndex, ReplayRecorder replayRecorder) {
-        this(game, loadFromSave, levelIndex, replayRecorder, true);
+    public GameScreen(Main game, boolean loadFromSave, int levelIndex, String loadSaveId) {
+        this(game, loadFromSave, levelIndex, null, null, loadSaveId, true);
     }
 
-    private GameScreen(Main game, boolean loadFromSave, int levelIndex,
-                       ReplayRecorder replayRecorder, boolean allowAutoRecord) {
+    public GameScreen(Main game, boolean loadFromSave, int levelIndex, ReplayRecorder replayRecorder, NetMessages.PlayerStats carryoverStats) {
+        this(game, loadFromSave, levelIndex, replayRecorder, carryoverStats, null, true);
+    }
+
+    public GameScreen(Main game, boolean loadFromSave, int levelIndex,
+                       ReplayRecorder replayRecorder, NetMessages.PlayerStats carryoverStats, String loadSaveId, boolean allowAutoRecord) {
         this.game = game;
         this.levelIndex = GameLevelRegistry.clampLevelIndex(levelIndex);
+        this.loadSaveId = loadSaveId;
         this.replayRecorder = replayRecorder;
         this.runStats.playerId = 1;
+        applyStatsCarryover(carryoverStats);
 
         camera = new OrthographicCamera();
         camera.setToOrtho(false, 40, 30);
@@ -171,15 +178,15 @@ public class GameScreen implements Screen {
             @Override
             public void onSave() {
                 soundManager.playClick();
-                saveProgress();
+                SaveManager.saveGame(player, levelIndex, levelManager, "Manual Save", runStats);
             }
 
             @Override
-            public void onLoad() {
+            public void onLoadSave(String saveId) {
                 if (SaveManager.hasSave()) {
                     finishReplayRecordingIfNeeded();
                     soundManager.stopAllAudio();
-                    game.setScreen(new GameScreen(game, true, SaveManager.getSavedLevelIndex()));
+                    game.setScreen(new GameScreen(game, true, SaveManager.getSavedLevelIndex(saveId), null, runStats, saveId, true));
                 }
             }
 
@@ -206,7 +213,20 @@ public class GameScreen implements Screen {
             public void onRestartLevel() {
                 finishReplayRecordingIfNeeded();
                 soundManager.stopAllAudio();
-                game.setScreen(new GameScreen(game, false, levelIndex));
+                game.setScreen(createRestartScreen());
+            }
+
+            @Override
+            public void onTryAgain() {
+                finishReplayRecordingIfNeeded();
+                soundManager.stopAllAudio();
+                boolean canRestoreCheckpoint = SaveManager.hasSave() && SaveManager.hasSaveForLevel(levelIndex);
+                if (canRestoreCheckpoint) {
+                    String restartSaveId = SaveManager.getLatestSaveIdForLevel(levelIndex);
+                    game.setScreen(new GameScreen(game, true, levelIndex, null, runStats, restartSaveId, true));
+                } else {
+                    game.setScreen(createRestartScreen());
+                }
             }
         });
         menuTable = menuOverlay.getPauseTable();
@@ -246,10 +266,11 @@ public class GameScreen implements Screen {
         );
 
         if (loadFromSave && SaveManager.hasSave()) {
-            SaveManager.loadGame(player, levelManager);
-            missionBrief.hideNow();
-            objectiveAutosaveTriggered = levelManager.areAllObjectivesCompleted();
-            initialAutosaveTriggered = true;
+            if (SaveManager.loadGame(player, levelManager, loadSaveId, runStats)) {
+                missionBrief.hideNow();
+                objectiveAutosaveTriggered = levelManager.areAllObjectivesCompleted();
+                initialAutosaveTriggered = true;
+            }
         }
 
         if (allowAutoRecord && !loadFromSave && this.replayRecorder == null && SettingsManager.isAutoRecordReplays()) {
@@ -451,7 +472,11 @@ public class GameScreen implements Screen {
     private void togglePause() {
         if (isVictory || isGameOverState) return;
         isPaused = !isPaused;
-        menuTable.setVisible(isPaused);
+        if (isPaused) {
+            menuOverlay.showPauseMenu();
+        } else {
+            menuOverlay.hidePauseMenus();
+        }
         refreshInputProcessor();
     }
 
@@ -506,9 +531,8 @@ public class GameScreen implements Screen {
                 replayRecorder.transitionToLevel(nextLevelIndex, levelManager, player);
                 replayRecorderTransferred = true;
             }
-            GameScreen nextScreen = new GameScreen(game, false, nextLevelIndex, replayRecorder, false);
+            GameScreen nextScreen = new GameScreen(game, false, nextLevelIndex, replayRecorder, runStats, null, false);
             nextScreen.applyCarryoverFrom(player);
-            nextScreen.applyStatsCarryover(runStats);
             nextScreen.autosaveProgress("Autosaved: next level");
             soundManager.stopAllAudio();
             game.setScreen(nextScreen);
@@ -554,20 +578,41 @@ public class GameScreen implements Screen {
         player.setInfiniteFlashlight(previousPlayer.isInfiniteFlashlight());
         player.setGodMode(previousPlayer.isGodMode());
     }
-
     private void saveProgress() {
-        SaveManager.saveGame(player, levelIndex, levelManager);
+        SaveManager.saveGame(player, levelIndex, levelManager, "Manual Save", runStats);
     }
 
     private void autosaveProgress(String message) {
-        SaveManager.autosaveGame(player, levelIndex, levelManager);
+        SaveManager.autosaveGame(player, levelIndex, levelManager, message, runStats);
         setReplayStatus(message);
+    }
+
+    private GameScreen createRestartScreen() {
+        // Create a fresh level instance (not loading from a mid-level save)
+        GameScreen restarted = new GameScreen(game, false, levelIndex, null, runStats);
+        
+        // Clear keycard explicitly
+        player.setHasKeycard(false);
+        
+        // Carry over stats from the current (failing) run to the fresh start
+        // This ensures things like ammo/sanity from the *previous* level entry are preserved
+        // if we use applyCarryoverFrom, but for a "pure" level restart, 
+        // we might want to just let it use the default spawn values or 
+        // carry over from the entry state.
+        
+        // Decision: We use applyCarryoverFrom to keep the player's persistent inventory/state
+        // but start at the fresh map layout.
+        restarted.applyCarryoverFrom(player);
+        restarted.applyStatsCarryover(runStats);
+        
+        return restarted;
     }
 
     private void maybeAutosaveLevelStart(boolean loadFromSave) {
         if (loadFromSave || initialAutosaveTriggered) {
             return;
         }
+        player.setHasKeycard(false); // Ensure keycard is cleared at level start
         autosaveProgress("Autosaved: level start");
         initialAutosaveTriggered = true;
     }
@@ -593,7 +638,6 @@ public class GameScreen implements Screen {
     @Override
     public void hide() {
         if (soundManager != null) {
-            soundManager.stopAllSoundEffects();
             soundManager.setGameplayMusicPaused(true);
             soundManager.setRuntimeLoopsSuppressed(true);
         }
@@ -776,6 +820,9 @@ public class GameScreen implements Screen {
                 break;
             case UNLOCK_EXIT:
                 levelManager.setExitUnlocked(true);
+                break;
+            case TOGGLE_ANTIDOTE:
+                player.hasAntidote = !player.hasAntidote;
                 break;
         }
     }
