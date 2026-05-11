@@ -206,6 +206,11 @@ public class MultiplayerWorldStateApplier {
 
     private void applyItems(LevelManager levelManager) {
         if (currentState.items != null) {
+            for (Item item : levelManager.getItems()) {
+                if (item != null) {
+                    item.setActive(false);
+                }
+            }
             levelManager.getItems().clear();
             networkItemsById.clear();
             for (NetMessages.ItemState itemState : currentState.items) {
@@ -356,6 +361,7 @@ public class MultiplayerWorldStateApplier {
                                    NetMessages.ItemType itemType, float x, float y) {
         Item existingItem = networkItemsById.remove(itemId);
         if (existingItem != null) {
+            existingItem.setActive(false);
             levelManager.getItems().remove(existingItem);
             return;
         }
@@ -372,6 +378,7 @@ public class MultiplayerWorldStateApplier {
                 || Math.abs(candidate.getPosition().y - y) > POSITION_MATCH_EPSILON) {
                 continue;
             }
+            candidate.setActive(false);
             levelManager.getItems().remove(i);
             return;
         }

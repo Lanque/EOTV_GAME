@@ -933,7 +933,7 @@ public class LevelManager {
         Iterator<Map.Entry<Item, PointLight>> iterator = glowingThrownStoneLights.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<Item, PointLight> entry = iterator.next();
-            if (shouldPulseLight(entry.getKey())) {
+            if (items.contains(entry.getKey()) && shouldPulseLight(entry.getKey())) {
                 continue;
             }
             if (entry.getValue() != null) {

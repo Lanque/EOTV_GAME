@@ -7,6 +7,7 @@ import ee.eotv.echoes.entities.LabEnemy;
 import ee.eotv.echoes.entities.Lever;
 import ee.eotv.echoes.entities.Player;
 import ee.eotv.echoes.entities.PressurePlate;
+import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.world.level.LevelManager;
 
 final class GameRoomSnapshotSupport {
@@ -17,6 +18,9 @@ final class GameRoomSnapshotSupport {
                                                        String restoreCodeHash,
                                                        Player hostPlayer,
                                                        Player guestPlayer,
+                                                       float elapsedSeconds,
+                                                       NetMessages.PlayerStats hostStats,
+                                                       NetMessages.PlayerStats guestStats,
                                                        LevelManager levelManager,
                                                        boolean gameOver,
                                                        boolean victory) {
@@ -25,6 +29,9 @@ final class GameRoomSnapshotSupport {
         snapshot.restoreCodeHash = restoreCodeHash;
         snapshot.hostPlayer = capturePlayer(hostPlayer);
         snapshot.guestPlayer = capturePlayer(guestPlayer);
+        snapshot.elapsedSeconds = Math.max(0f, elapsedSeconds);
+        snapshot.hostStats = captureStats(hostStats);
+        snapshot.guestStats = captureStats(guestStats);
         snapshot.world = captureWorld(levelManager);
         snapshot.enemies = captureEnemies(levelManager);
         snapshot.gameOver = gameOver;
@@ -64,6 +71,26 @@ final class GameRoomSnapshotSupport {
 
     static RoomPersistenceManager.PlayerSnapshot capturePlayerSnapshot(Player player) {
         return capturePlayer(player);
+    }
+
+    static void applyStats(NetMessages.PlayerStats target, RoomPersistenceManager.StatsSnapshot snapshot, float fallbackElapsedSeconds) {
+        if (target == null) {
+            return;
+        }
+        if (snapshot == null) {
+            target.elapsedSeconds = Math.max(0f, fallbackElapsedSeconds);
+            target.generatorsRepaired = 0;
+            target.antidotesUsed = 0;
+            target.stonesThrown = 0;
+            target.timesDowned = 0;
+            return;
+        }
+        target.playerId = snapshot.playerId;
+        target.elapsedSeconds = snapshot.elapsedSeconds;
+        target.generatorsRepaired = snapshot.generatorsRepaired;
+        target.antidotesUsed = snapshot.antidotesUsed;
+        target.stonesThrown = snapshot.stonesThrown;
+        target.timesDowned = snapshot.timesDowned;
     }
 
     static void restoreEnemies(LevelManager levelManager, RoomPersistenceManager.EnemySnapshot[] snapshots) {
@@ -164,6 +191,20 @@ final class GameRoomSnapshotSupport {
             snapshot.antidoteStationProgressStates[i] = antidoteStation.getProgress();
         }
         snapshot.exitUnlocked = levelManager.isExitUnlocked();
+        return snapshot;
+    }
+
+    private static RoomPersistenceManager.StatsSnapshot captureStats(NetMessages.PlayerStats stats) {
+        if (stats == null) {
+            return null;
+        }
+        RoomPersistenceManager.StatsSnapshot snapshot = new RoomPersistenceManager.StatsSnapshot();
+        snapshot.playerId = stats.playerId;
+        snapshot.elapsedSeconds = stats.elapsedSeconds;
+        snapshot.generatorsRepaired = stats.generatorsRepaired;
+        snapshot.antidotesUsed = stats.antidotesUsed;
+        snapshot.stonesThrown = stats.stonesThrown;
+        snapshot.timesDowned = stats.timesDowned;
         return snapshot;
     }
 
