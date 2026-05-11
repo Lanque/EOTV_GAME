@@ -68,6 +68,7 @@ public class GameRoom {
     private Player guestPlayerEntity;
     private String restoreCode;
     private String restoreCodeHash;
+    private RoomPersistenceManager.PlayerSnapshot pendingHostSnapshot;
     private RoomPersistenceManager.PlayerSnapshot pendingGuestSnapshot;
 
     private final Map<Integer, NetMessages.InputState> latestInputs = new ConcurrentHashMap<>();
@@ -214,7 +215,12 @@ public class GameRoom {
             return false;
         }
         attachGuest(guest, role);
-        sendLobbyStateToParticipants();
+        if (gameStarted) {
+            sendLobbyJoined(guest, false, resolveLobbyMessage(false));
+            sendStartGame(guest, GUEST_ID, guestRole);
+        } else {
+            sendLobbyStateToParticipants();
+        }
         return true;
     }
 
@@ -225,13 +231,16 @@ public class GameRoom {
     private void promoteJoinerToHost(Connection guest, Player.Role role) {
         hostConnection = guest;
         connectionToPlayerId.put(guest.getID(), HOST_ID);
-        hostRole = role != null ? role : defaultOppositeRole(guestRole);
+        hostRole = resolvePromotedHostRole(role);
 
         float spawnX = levelManager.getPlayerSpawnX();
         float spawnY = levelManager.getPlayerSpawnY();
-        hostPlayerEntity = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnX, spawnY);
-        hostPlayerEntity.setActionListener(createActionListener(levelManager));
-        hostPlayerEntity.setRole(hostRole);
+        hostPlayerEntity = buildPlayer(levelManager, spawnX, spawnY, hostRole, null);
+        if (pendingHostSnapshot != null) {
+            GameRoomSnapshotSupport.applyPlayerSnapshot(hostPlayerEntity, pendingHostSnapshot);
+            pendingHostSnapshot = null;
+        }
+        hostRole = hostPlayerEntity.getRole();
         players.put(HOST_ID, hostPlayerEntity);
 
         if (gameStarted) {
@@ -251,12 +260,12 @@ public class GameRoom {
         float spawnY = levelManager.getPlayerSpawnY();
         GameLog.debug(LOG_SOURCE, "Guest player spawning at (" + (spawnX + SPAWN_OFFSET_X) + ", " + spawnY + ").");
 
-        guestPlayerEntity = new Player(levelManager.getWorld(), levelManager.getRayHandler(), spawnX + SPAWN_OFFSET_X, spawnY);
-        guestPlayerEntity.setActionListener(createActionListener(levelManager));
+        guestPlayerEntity = buildPlayer(levelManager, spawnX + SPAWN_OFFSET_X, spawnY, guestRole, null);
         if (pendingGuestSnapshot != null) {
             GameRoomSnapshotSupport.applyPlayerSnapshot(guestPlayerEntity, pendingGuestSnapshot);
             pendingGuestSnapshot = null;
         }
+        guestRole = guestPlayerEntity.getRole();
         players.put(GUEST_ID, guestPlayerEntity);
     }
 
@@ -265,6 +274,16 @@ public class GameRoom {
             return role;
         }
         return defaultOppositeRole(hostRole);
+    }
+
+    private Player.Role resolvePromotedHostRole(Player.Role requestedRole) {
+        if (requestedRole != null && requestedRole != guestRole) {
+            return requestedRole;
+        }
+        if (pendingHostSnapshot != null && pendingHostSnapshot.role != null && pendingHostSnapshot.role != guestRole) {
+            return pendingHostSnapshot.role;
+        }
+        return defaultOppositeRole(guestRole);
     }
 
     private void sendJoinFailure(Connection guest, String message) {
@@ -341,12 +360,11 @@ public class GameRoom {
             guestRole = null;
         }
         if (playerId == HOST_ID) {
+            pendingHostSnapshot = GameRoomSnapshotSupport.capturePlayerSnapshot(hostPlayerEntity);
             hostConnection = null;
             hostPlayerEntity = null;
             hostRole = null;
             gameStarted = gameStarted && guestPlayerEntity != null;
-            gameOver = false;
-            victory = false;
         }
         players.remove(playerId);
         antidoteTimers.remove(playerId);
@@ -506,6 +524,9 @@ public class GameRoom {
                     restoreCodeHash,
                     hostPlayerEntity,
                     guestPlayerEntity,
+                    elapsedSeconds,
+                    hostStats,
+                    guestStats,
                     levelManager,
                     gameOver,
                     victory
@@ -589,6 +610,9 @@ public class GameRoom {
                     restoreCodeHash,
                     hostPlayerEntity,
                     guestPlayerEntity,
+                    elapsedSeconds,
+                    hostStats,
+                    guestStats,
                     levelManager,
                     gameOver,
                     victory
@@ -1031,9 +1055,13 @@ public class GameRoom {
         itemTracker = transition.getItemTracker();
         rebuildRoomSystems();
         players.clear();
+        pendingHostSnapshot = null;
+        pendingGuestSnapshot = null;
 
         hostPlayerEntity = transition.getHostPlayer();
-        players.put(HOST_ID, hostPlayerEntity);
+        if (hostPlayerEntity != null) {
+            players.put(HOST_ID, hostPlayerEntity);
+        }
         guestPlayerEntity = transition.getGuestPlayer();
         if (guestPlayerEntity != null) {
             players.put(GUEST_ID, guestPlayerEntity);
@@ -1069,6 +1097,8 @@ public class GameRoom {
         itemTracker = new RoomItemTracker(levelManager.getItems());
         rebuildRoomSystems();
         players.clear();
+        pendingHostSnapshot = null;
+        pendingGuestSnapshot = null;
 
         float spawnX = levelManager.getPlayerSpawnX();
         float spawnY = levelManager.getPlayerSpawnY();
@@ -1116,6 +1146,7 @@ public class GameRoom {
         currentLevelIndex = GameLevelRegistry.clampLevelIndex(snapshot.currentLevelIndex);
         hostRole = snapshot.hostPlayer != null && snapshot.hostPlayer.role != null ? snapshot.hostPlayer.role : hostRole;
         guestRole = snapshot.guestPlayer != null && snapshot.guestPlayer.role != null ? snapshot.guestPlayer.role : guestRole;
+        pendingHostSnapshot = snapshot.hostPlayer;
         pendingGuestSnapshot = snapshot.guestPlayer;
         levelManager = levelCoordinator.createLevelManager(currentLevelIndex);
         stoneManager = createStoneManager(levelManager);
@@ -1156,6 +1187,7 @@ public class GameRoom {
         if (hostPlayerEntity != null) {
             GameRoomSnapshotSupport.applyPlayerSnapshot(hostPlayerEntity, snapshot.hostPlayer);
             players.put(HOST_ID, hostPlayerEntity);
+            pendingHostSnapshot = null;
         }
 
         guestPlayerEntity = guestConnection == null ? null : buildPlayer(
@@ -1173,6 +1205,11 @@ public class GameRoom {
 
         gameOver = snapshot.gameOver;
         victory = snapshot.victory;
+        elapsedSeconds = Math.max(0f, snapshot.elapsedSeconds);
+        GameRoomSnapshotSupport.applyStats(hostStats, snapshot.hostStats, elapsedSeconds);
+        GameRoomSnapshotSupport.applyStats(guestStats, snapshot.guestStats, elapsedSeconds);
+        hostWasDowned = hostPlayerEntity != null && hostPlayerEntity.isDowned();
+        guestWasDowned = guestPlayerEntity != null && guestPlayerEntity.isDowned();
         objectiveAutosaveTriggered = levelManager.areAllObjectivesCompleted();
         reviveTimerHost = 0f;
         reviveTimerGuest = 0f;
@@ -1203,6 +1240,7 @@ public class GameRoom {
         pendingToggleLight.clear();
         throwQueue.clear();
         antidoteTimers.clear();
+        pendingHostSnapshot = null;
         pendingGuestSnapshot = null;
         antidoteSystem = null;
     }

@@ -12,7 +12,7 @@ import java.util.stream.Stream;
 
 final class RoomPersistenceManager {
     private static final Json JSON = new Json();
-    private static final int SAVE_VERSION = 3;
+    private static final int SAVE_VERSION = 4;
     private static final Path SAVE_DIRECTORY = Paths.get("server-saves");
 
     RoomSnapshot loadByRestoreCodeHash(String restoreCodeHash) throws IOException {
@@ -114,6 +114,9 @@ final class RoomPersistenceManager {
         public String restoreCodeHash;
         public PlayerSnapshot hostPlayer;
         public PlayerSnapshot guestPlayer;
+        public float elapsedSeconds;
+        public StatsSnapshot hostStats;
+        public StatsSnapshot guestStats;
         public WorldSnapshot world;
         public EnemySnapshot[] enemies;
         public boolean gameOver;
@@ -168,5 +171,14 @@ final class RoomPersistenceManager {
         public boolean active;
         public boolean chasing;
         public boolean stunned;
+    }
+
+    static final class StatsSnapshot {
+        public int playerId;
+        public float elapsedSeconds;
+        public int generatorsRepaired;
+        public int antidotesUsed;
+        public int stonesThrown;
+        public int timesDowned;
     }
 }
