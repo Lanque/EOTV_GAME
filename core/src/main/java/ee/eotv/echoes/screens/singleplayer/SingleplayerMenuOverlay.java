@@ -5,22 +5,27 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.utils.Align;
+import ee.eotv.echoes.managers.SaveManager;
 import ee.eotv.echoes.net.NetMessages;
 import ee.eotv.echoes.ui.theme.MenuButtonFactory;
+
+import java.util.ArrayList;
 
 public final class SingleplayerMenuOverlay {
     public interface Actions {
         void onResume();
         void onSave();
-        void onLoad();
+        void onLoadSave(String saveId);
         void onDeleteSave();
         void onSettings();
         void onExitToMenu();
         void onRestartLevel();
+        void onTryAgain();
     }
 
     private final Stage stage;
@@ -29,15 +34,26 @@ public final class SingleplayerMenuOverlay {
     private final Table pauseTable;
     private final Table victoryTable;
     private final Table gameOverTable;
+    private final Table loadTable;
+    private final Table loadEntriesTable;
+    private final Table confirmTable;
+    private final ScrollPane scrollPane;
+    private Label confirmMsgLabel;
     private Table victoryStatsTable;
+    private Runnable confirmAction;
+    private Runnable onCancelAction;
 
     public SingleplayerMenuOverlay(Stage stage, Skin skin, Actions actions) {
         this.stage = stage;
         this.skin = skin;
         this.actions = actions;
         this.pauseTable = createPauseMenu();
+        this.loadEntriesTable = new Table();
+        this.scrollPane = createScrollPane();
+        this.loadTable = createLoadMenu();
         this.victoryTable = createVictoryMenu();
         this.gameOverTable = createGameOverMenu();
+        this.confirmTable = createConfirmMenu();
     }
 
     public Table getPauseTable() {
@@ -50,6 +66,71 @@ public final class SingleplayerMenuOverlay {
 
     public Table getGameOverTable() {
         return gameOverTable;
+    }
+
+    public void refreshLoadMenu() {
+        loadEntriesTable.clearChildren();
+        loadEntriesTable.defaults().pad(10f).center();
+
+        ArrayList<SaveManager.SaveSlotSummary> saveSlots = SaveManager.listSaveSlots();
+        if (saveSlots.isEmpty()) {
+            Label emptyLabel = createLabel("No saves available", new Color(0.82f, 0.88f, 0.95f, 1f));
+            emptyLabel.setFontScale(0.34f);
+            loadEntriesTable.add(emptyLabel).padTop(12f).row();
+            return;
+        }
+
+        for (SaveManager.SaveSlotSummary saveSlot : saveSlots) {
+            final String saveId = saveSlot.id;
+            Table row = new Table();
+            row.defaults().pad(4f);
+
+            TextButton loadBtn = MenuButtonFactory.createButton(saveSlot.summary, skin, () -> actions.onLoadSave(saveId));
+            loadBtn.getLabel().setFontScale(0.26f);
+            loadBtn.getLabel().setWrap(true);
+            loadBtn.getLabel().setAlignment(Align.center);
+            loadBtn.getLabelCell().width(380f).padLeft(15f).padRight(15f).center();
+
+            TextButton deleteBtn = MenuButtonFactory.createButton("X", skin, () -> 
+                showConfirmation("Delete this save permanently?", () -> {
+                    SaveManager.deleteSave(saveId);
+                    refreshLoadMenu();
+                    showLoadMenu();
+                }, this::showLoadMenu)
+            );
+            deleteBtn.getLabel().setFontScale(0.32f);
+            deleteBtn.getLabel().setColor(Color.RED);
+            deleteBtn.getLabel().setAlignment(Align.center);
+
+            row.add(loadBtn).width(410f).minHeight(58f);
+            row.add(deleteBtn).width(58f).height(58f);
+            
+            loadEntriesTable.add(row).width(480f).center().row();
+        }
+    }
+
+    public void showLoadMenu() {
+        hidePauseMenus();
+        refreshLoadMenu();
+        loadTable.setVisible(true);
+        stage.getViewport().apply(true); // Force viewport update
+        stage.setScrollFocus(scrollPane);
+    }
+
+    public void showPauseMenu() {
+        hidePauseMenus();
+        pauseTable.setVisible(true);
+        stage.getViewport().apply(true); // Force viewport update
+        stage.setScrollFocus(null);
+        onCancelAction = null;
+    }
+
+    public void hidePauseMenus() {
+        loadTable.setVisible(false);
+        pauseTable.setVisible(false);
+        confirmTable.setVisible(false);
+        if (victoryTable != null) victoryTable.setVisible(false);
+        if (gameOverTable != null) gameOverTable.setVisible(false);
     }
 
     public void setVictoryStats(NetMessages.PlayerStats stats) {
@@ -65,6 +146,8 @@ public final class SingleplayerMenuOverlay {
         }
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        
+        stage.getViewport().apply(); // Ensure correct viewport before drawing
         stage.act(delta);
         stage.draw();
     }
@@ -75,18 +158,101 @@ public final class SingleplayerMenuOverlay {
         table.setVisible(false);
 
         TextButton resumeBtn = MenuButtonFactory.createButton("RESUME", skin, actions::onResume);
-        TextButton saveBtn = MenuButtonFactory.createButton("SAVE GAME", skin, actions::onSave);
-        TextButton loadBtn = MenuButtonFactory.createButton("LOAD GAME", skin, actions::onLoad);
-        TextButton clearSaveBtn = MenuButtonFactory.createButton("DELETE SAVE", skin, actions::onDeleteSave);
+        TextButton saveBtn = MenuButtonFactory.createButton("SAVE GAME", skin, () -> {
+            actions.onSave();
+            refreshLoadMenu();
+        });
+        TextButton loadBtn = MenuButtonFactory.createButton("LOAD GAME", skin, this::showLoadMenu);
+        TextButton restartLevelBtn = MenuButtonFactory.createButton("RESTART LEVEL", skin, () -> 
+            showConfirmation("Restart level? Progress will be lost.", actions::onRestartLevel));
         TextButton settingsBtn = MenuButtonFactory.createButton("SETTINGS", skin, actions::onSettings);
-        TextButton exitBtn = MenuButtonFactory.createButton("EXIT TO MENU", skin, actions::onExitToMenu);
+        TextButton exitBtn = MenuButtonFactory.createButton("EXIT TO MENU", skin, () -> 
+            showConfirmation("Exit to menu? Progress will be lost.", actions::onExitToMenu));
 
-        table.add(resumeBtn).width(200).height(50).pad(10).row();
-        table.add(saveBtn).width(200).height(50).pad(10).row();
-        table.add(loadBtn).width(200).height(50).pad(10).row();
-        table.add(clearSaveBtn).width(200).height(50).pad(10).row();
-        table.add(settingsBtn).width(200).height(50).pad(10).row();
-        table.add(exitBtn).width(200).height(50).pad(10);
+        table.add(resumeBtn).width(240).height(50).pad(8).row();
+        table.add(saveBtn).width(240).height(50).pad(8).row();
+        table.add(loadBtn).width(240).height(50).pad(8).row();
+        table.add(restartLevelBtn).width(240).height(50).pad(8).row();
+        table.add(settingsBtn).width(240).height(50).pad(8).row();
+        table.add(exitBtn).width(240).height(50).pad(8);
+        stage.addActor(table);
+        return table;
+    }
+
+    private void showConfirmation(String message, Runnable action) {
+        showConfirmation(message, action, this::showPauseMenu);
+    }
+
+    private void showConfirmation(String message, Runnable action, Runnable onCancel) {
+        hidePauseMenus();
+        confirmAction = action;
+        onCancelAction = onCancel;
+        confirmMsgLabel.setText(message);
+        confirmTable.setVisible(true);
+    }
+
+    private Table createConfirmMenu() {
+        Table table = new Table();
+        table.setFillParent(true);
+        table.setVisible(false);
+        // Dim the background
+        table.setBackground(skin.newDrawable("white", 0f, 0f, 0f, 0.6f));
+
+        Table card = new Table();
+        card.setBackground(skin.newDrawable("white", 0.08f, 0.1f, 0.14f, 0.96f));
+        card.pad(32f);
+
+        confirmMsgLabel = createLabel("Are you sure?", Color.WHITE);
+        confirmMsgLabel.setFontScale(0.42f);
+        confirmMsgLabel.setWrap(true);
+        confirmMsgLabel.setAlignment(Align.center);
+
+        TextButton yesBtn = MenuButtonFactory.createButton("YES", skin, () -> {
+            if (confirmAction != null) confirmAction.run();
+        });
+        TextButton noBtn = MenuButtonFactory.createButton("NO", skin, () -> {
+            if (onCancelAction != null) onCancelAction.run();
+            else showPauseMenu();
+        });
+
+        card.add(confirmMsgLabel).width(440f).padBottom(24f).row();
+        Table buttons = new Table();
+        buttons.add(yesBtn).width(160f).height(50f).padRight(20f);
+        buttons.add(noBtn).width(160f).height(50f);
+        card.add(buttons);
+
+        table.add(card);
+        stage.addActor(table);
+        return table;
+    }
+
+    private ScrollPane createScrollPane() {
+        ScrollPane scrollPane = new ScrollPane(loadEntriesTable, skin);
+        scrollPane.setFadeScrollBars(false);
+        scrollPane.setOverscroll(false, false);
+        scrollPane.setScrollingDisabled(true, false);
+        return scrollPane;
+    }
+
+    private Table createLoadMenu() {
+        Table table = new Table();
+        table.setFillParent(true);
+        table.setVisible(false);
+
+        Label title = createLabel("LOAD GAME", Color.WHITE);
+        title.setFontScale(0.64f);
+        title.setAlignment(Align.center);
+
+        TextButton backButton = MenuButtonFactory.createButton("BACK", skin, this::showPauseMenu);
+
+        Table content = new Table();
+        content.setBackground(skin.newDrawable("white", 0.08f, 0.1f, 0.14f, 0.94f));
+        content.pad(18f);
+        content.add(title).padBottom(14f).row();
+        content.add(scrollPane).width(600f).height(360f).padBottom(14f).row();
+        content.add(backButton).width(220f).height(50f);
+
+        table.add(content);
         stage.addActor(table);
         return table;
     }
@@ -190,7 +356,7 @@ public final class SingleplayerMenuOverlay {
 
         Label loseLabel = new Label("GAME OVER", new Label.LabelStyle(skin.getFont("default"), Color.RED));
         loseLabel.setFontScale(2.0f);
-        TextButton restartBtn = MenuButtonFactory.createButton("TRY AGAIN", skin, actions::onRestartLevel);
+        TextButton restartBtn = MenuButtonFactory.createButton("TRY AGAIN", skin, actions::onTryAgain);
         TextButton exitBtn = MenuButtonFactory.createButton("EXIT TO MENU", skin, actions::onExitToMenu);
 
         table.add(loseLabel).padBottom(50).row();

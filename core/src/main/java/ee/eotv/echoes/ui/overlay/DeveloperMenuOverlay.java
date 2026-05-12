@@ -29,7 +29,8 @@ public class DeveloperMenuOverlay {
         REPAIR_ALL_GENERATORS,
         ACTIVATE_ALL_LEVERS,
         ACTIVATE_ALL_SOUND_PLATES,
-        UNLOCK_EXIT
+        UNLOCK_EXIT,
+        TOGGLE_ANTIDOTE
     }
 
     public interface Handler {
@@ -74,6 +75,7 @@ public class DeveloperMenuOverlay {
 
         addButton(panel, skin, "INF DYNAMO", handler, Action.TOGGLE_INFINITE_DYNAMO);
         addButton(panel, skin, "UNLOCK EXIT", handler, Action.UNLOCK_EXIT);
+        addButton(panel, skin, "ANTIDOTE", handler, Action.TOGGLE_ANTIDOTE);
         addButton(panel, skin, "REPAIR GENS", handler, Action.REPAIR_ALL_GENERATORS);
         addButton(panel, skin, "ACTIVATE LEVERS", handler, Action.ACTIVATE_ALL_LEVERS);
         addButton(panel, skin, "ACTIVATE PLATES", handler, Action.ACTIVATE_ALL_SOUND_PLATES);

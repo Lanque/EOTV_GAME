@@ -106,6 +106,16 @@ public class LabEnemy extends Enemy {
         setActive(false);
     }
 
+    public void setDead(boolean dead) {
+        this.dead = dead;
+        if (dead) {
+            body.setUserData("LAB_ENEMY_DEAD");
+            setActive(false);
+        } else if (!stunned) {
+            body.setUserData("LAB_ENEMY");
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Update
     // -------------------------------------------------------------------------

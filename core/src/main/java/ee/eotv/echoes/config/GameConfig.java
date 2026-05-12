@@ -31,9 +31,9 @@ public final class GameConfig {
         public static final float WALK_ANIM_FRAME = 0.15f;
         public static final float RUN_ECHO_RADIUS = 32f;
         public static final float WALK_ECHO_RADIUS = 18f;
-        public static final float FLASHLIGHT_MAX_CHARGE = 140f;
-        public static final float FLASHLIGHT_DRAIN_PER_SECOND = 6.2f;
-        public static final float FLASHLIGHT_CHARGE_PER_SECOND = 30f;
+        public static final float FLASHLIGHT_MAX_CHARGE = 60f;
+        public static final float FLASHLIGHT_DRAIN_PER_SECOND = 1.0f;
+        public static final float FLASHLIGHT_CHARGE_PER_SECOND = 12.5f;
         public static final float DYNAMO_PULSE_RADIUS = 15f;
 
         public static final float MOVE_EPSILON = 0.1f;
@@ -53,7 +53,7 @@ public final class GameConfig {
         public static final float ARRIVE_DISTANCE = 0.45f;
         public static final float PATROL_WAIT = 1.1f;
         public static final float INVESTIGATE_DURATION = 4.0f;
-        public static final float CHASE_MEMORY_DURATION = 1.8f;
+        public static final float CHASE_MEMORY_DURATION = 4.5f;
         private Enemy() {}
     }
 
@@ -81,7 +81,7 @@ public final class GameConfig {
         public static final float TRAVEL_TIME = 0.6f;
         public static final float BODY_RADIUS = 0.1f;
         public static final float DENSITY = 2.0f;
-        public static final float ECHO_RADIUS = 15f;
+        public static final float ECHO_RADIUS = 10f;
         private Stone() {}
     }
 

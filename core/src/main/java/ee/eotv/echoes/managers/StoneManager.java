@@ -26,6 +26,9 @@ import java.util.ArrayList;
 import java.util.Iterator;
 
 public class StoneManager {
+    private static final float STONE_IMPACT_ALERT_RADIUS = 18f;
+    private static final float STONE_IMPACT_AGGRO_DURATION = 3f;
+
     public interface StoneImpactListener {
         void onStoneImpact(float x, float y, float radius, Color color, boolean enemyHit);
     }
@@ -322,13 +325,13 @@ public class StoneManager {
 
     private void resolveStoneImpact(Iterator<Stone> iter, Stone stone, float impactX, float impactY, boolean enemyHit) {
         Color echoColor = new Color(0.4f, 0.7f, 1f, 1f);
-        levelManager.addStoneEcho(impactX, impactY, 11f, echoColor);
+        levelManager.addStoneEcho(impactX, impactY, STONE_IMPACT_ALERT_RADIUS, echoColor);
         if (impactListener == null && soundManager != null) soundManager.playHit();
         if (levelManager != null) {
-            levelManager.alertEnemies(impactX, impactY, 11f);
+            levelManager.alertEnemies(impactX, impactY, STONE_IMPACT_ALERT_RADIUS, STONE_IMPACT_AGGRO_DURATION, true);
         }
         if (impactListener != null) {
-            impactListener.onStoneImpact(impactX, impactY, 11f, echoColor, enemyHit);
+            impactListener.onStoneImpact(impactX, impactY, STONE_IMPACT_ALERT_RADIUS, echoColor, enemyHit);
         }
         Item spawnedStone = levelManager.spawnItem(Item.Type.STONE, impactX, impactY, true);
         if (spawnedItemListener != null) {

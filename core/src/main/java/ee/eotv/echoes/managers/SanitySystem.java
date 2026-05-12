@@ -7,13 +7,13 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 public class SanitySystem {
-    private static final float SANITY_DARKNESS_DECAY = 1.35f;
-    private static final float SANITY_ISOLATION_DECAY = 0.85f;
+    private static final float SANITY_DARKNESS_DECAY = 0.4f;
+    private static final float SANITY_ISOLATION_DECAY = 0.25f;
     private static final float SANITY_LIGHT_REGEN = 0.35f;
     private static final float SANITY_SAFEZONE_REGEN = 4.8f;
     private static final float SANITY_TEAM_REGEN = 1.4f;
     private static final float SANITY_TEAM_LIGHT_BONUS_REGEN = 1.6f;
-    private static final float SANITY_THREAT_DECAY = 4.25f;
+    private static final float SANITY_THREAT_DECAY = 3.0f;
 
     public static final class Context {
         private boolean hasTeammate;

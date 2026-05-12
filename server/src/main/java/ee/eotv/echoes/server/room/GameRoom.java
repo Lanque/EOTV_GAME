@@ -586,9 +586,6 @@ public class GameRoom {
     }
 
     private void maybeAutosaveEndState(boolean wasGameOver, boolean wasVictory) {
-        if (!wasGameOver && gameOver) {
-            autosaveRoom("game over");
-        }
         if (!wasVictory && victory) {
             autosaveRoom("victory");
         }
@@ -1082,6 +1079,15 @@ public class GameRoom {
     }
 
     private void restartCurrentLevel() {
+        RoomPersistenceManager.RoomSnapshot restartSnapshot = loadRestartSnapshot();
+        if (restartSnapshot != null) {
+            restoreSnapshot(restartSnapshot);
+            gameStarted = hostPlayerEntity != null || guestPlayerEntity != null;
+            gameOver = false;
+            victory = false;
+            return;
+        }
+
         if (hostPlayerEntity != null) {
             hostPlayerEntity.dispose();
         }
@@ -1127,6 +1133,22 @@ public class GameRoom {
         throwQueue.clear();
         tick = 0L;
         resetRunStats();
+    }
+
+    private RoomPersistenceManager.RoomSnapshot loadRestartSnapshot() {
+        if (restoreCodeHash == null || restoreCodeHash.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            RoomPersistenceManager.RoomSnapshot snapshot = persistenceManager.loadByRestoreCodeHash(restoreCodeHash);
+            if (snapshot == null || snapshot.gameOver || snapshot.victory) {
+                return null;
+            }
+            return snapshot;
+        } catch (IOException e) {
+            GameLog.error(LOG_SOURCE, "Failed to load restart snapshot for room " + id + ".", e);
+            return null;
+        }
     }
 
     private void restoreSnapshot(RoomPersistenceManager.RoomSnapshot snapshot) {
