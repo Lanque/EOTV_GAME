@@ -23,6 +23,30 @@ The tension comes from limited visibility, enemy pursuit, sound-reactive threats
 ## How to Play
 <img width="626" height="349" alt="image" src="https://github.com/user-attachments/assets/67479f14-28be-4332-aaa9-f4e5e32c5581" />
 
+## Ready-to-Run Version
+
+The easiest way to play **Echoes of the Void** is to download the pre-built executable from the Releases page. You do not need to install Java to play this version.
+
+1. Navigate to the **Releases** section on the right side of this GitHub repository.
+2. Click on the latest release (e.g., **v1.0 - TalTech Final Submission**).
+3. Download the `EchoesOfTheVoid-Windows.zip` file under the **Assets** dropdown.
+4. Extract the `.zip` file anywhere on your computer.
+5. Open the extracted folder and run `EchoesOfTheVoid.exe`.
+
+### Controls Reminder
+* **W, A, S, D** - Move
+* **Shift** - Run (consumes stamina)
+* **E** - Interact, repair, pull lever, revive
+* **F** - Toggle flashlight (Flashlight role only)
+* **Left Mouse Button** - Charge and throw a stone (Stones role only)
+* **Escape** - Pause menu
+
+---
+
+## Running from Source (For Developers)
+
+If you wish to inspect the code or build the project yourself, ensure you have **Java 17 or newer** installed.
+
 ### Singleplayer
 
 1. Launch the client.
