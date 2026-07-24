@@ -22,6 +22,7 @@ The tension comes from limited visibility, enemy pursuit, sound-reactive threats
 
 ## How to Play
 <img width="626" height="349" alt="image" src="https://github.com/user-attachments/assets/67479f14-28be-4332-aaa9-f4e5e32c5581" />
+
 ### Singleplayer
 
 1. Launch the client.
