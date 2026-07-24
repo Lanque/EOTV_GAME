@@ -2,6 +2,11 @@
 
 ## Echoes of the Void
 
+<img width="641" height="362" alt="image" src="https://github.com/user-attachments/assets/e4bf77fa-faff-4a53-bf9e-ad74547326ad" />
+
+<img width="626" height="349" alt="image" src="https://github.com/user-attachments/assets/67479f14-28be-4332-aaa9-f4e5e32c5581" />
+
+
 `Echoes of the Void` is a 2D top-down survival horror game that can be played both solo and as a two-player online co-op experience. Players explore a dark facility, avoid enemies, manage stamina and sanity, and complete level objectives to unlock the exit.
 
 This repository contains both the client and the dedicated server. There is no separate client/server repository for this project.
