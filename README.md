@@ -1,8 +1,9 @@
 # ITI0301-2026
 
 ## Echoes of the Void
+<img width="2430" height="1348" alt="Gemini_Generated_Image_h21idoh21idoh21i" src="https://github.com/user-attachments/assets/07c6cecc-1fb0-424e-a1f4-d2eb6997697d" />
 
-<img width="641" height="362" alt="image" src="https://github.com/user-attachments/assets/e4bf77fa-faff-4a53-bf9e-ad74547326ad" />
+<img width="632" height="348" alt="image" src="https://github.com/user-attachments/assets/016f7a24-aaca-497b-973c-98e3e4363848" />
 
 <img width="626" height="349" alt="image" src="https://github.com/user-attachments/assets/67479f14-28be-4332-aaa9-f4e5e32c5581" />
 
